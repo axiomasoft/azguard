@@ -6,6 +6,11 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+### Fixed
+- Allow the matching Core `0.8` release in the Composer dependency constraint,
+  while retaining the previously declared Core `0.3` compatibility. Consumers
+  using Core and Filament `0.8.0` no longer need a Core version alias.
+
 ### Added
 - **Opt-in page/widget access enforcement (F13).** New `HasAzGuardPage` and
   `HasAzGuardWidget` traits override Filament's `canAccess()` / `canView()`
