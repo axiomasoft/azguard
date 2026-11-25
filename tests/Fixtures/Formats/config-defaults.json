@@ -1,0 +1,116 @@
+{
+    "environment": [
+        "AZGUARD_BUILD_ID",
+        "AZGUARD_CACHE_KEY_ID",
+        "AZGUARD_CACHE_NAMESPACE",
+        "AZGUARD_CACHE_SIGNING_KEY",
+        "AZGUARD_DB_CONNECTION"
+    ],
+    "retired": {
+        "defaults.gate": {
+            "present_now": false,
+            "retired_by": "P2.5"
+        }
+    },
+    "azguard": {
+        "panels": {
+            "providers": []
+        },
+        "defaults": {
+            "models": {
+                "role_grant": "AzGuard\\Storage\\Models\\RoleGrant",
+                "permission_grant": "AzGuard\\Storage\\Models\\PermissionGrant",
+                "permission": "AzGuard\\Storage\\Models\\Permission"
+            },
+            "resource_prefix": true,
+            "cache": {
+                "store": null,
+                "ttl": 300,
+                "generation": 1
+            },
+            "consistency": {
+                "reads": "primary",
+                "state_refresh": "request"
+            },
+            "trace_decisions": false,
+            "tenants": {
+                "resolvers": []
+            },
+            "scopes": {
+                "resolvers": []
+            }
+        },
+        "gate": {
+            "enabled": true
+        },
+        "decision_sets": {
+            "max_subjects": 500
+        },
+        "schedule": {
+            "enabled": true,
+            "prune_expired": "daily"
+        },
+        "cache": {
+            "max_memo_entries": 1024,
+            "max_state_entries": 1024,
+            "namespace": null,
+            "signing_key": null,
+            "key_id": "active",
+            "previous_keys": []
+        },
+        "catalog": {
+            "build_id": null,
+            "cache_path": null
+        },
+        "storages": {
+            "default": {
+                "connection": null,
+                "table_prefix": "azg_",
+                "host_keys": null
+            }
+        },
+        "ids": {
+            "host_keys": "string"
+        },
+        "sources": [],
+        "discovery": {
+            "permissions": "Permissions",
+            "policies": "Policies",
+            "roles": "Roles",
+            "scopes": "Scopes",
+            "abilities": "Abilities",
+            "queries": "Queries",
+            "shared": "Shared"
+        },
+        "scaffold": {
+            "namespace": "App\\Guards",
+            "path": "app/Guards"
+        }
+    },
+    "azguard-filament": {
+        "guard_panel": null,
+        "manages": null,
+        "enforce": true,
+        "definitions": "enums",
+        "authority": "grants",
+        "abilities": [
+            "view_any",
+            "view",
+            "create",
+            "update",
+            "delete",
+            "delete_any",
+            "force_delete",
+            "force_delete_any",
+            "restore",
+            "restore_any",
+            "replicate",
+            "reorder"
+        ],
+        "exclude": {
+            "resources": [],
+            "pages": [],
+            "widgets": []
+        }
+    }
+}

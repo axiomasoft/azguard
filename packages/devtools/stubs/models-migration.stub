@@ -1,0 +1,30 @@
+<?php
+
+declare(strict_types=1);
+
+use AzGuard\AzGuard;
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        $storage = app(AzGuard::class)->storage('{{ storage }}');
+        $schema = Schema::connection($storage->connection);
+
+        // One column for each Field of the grant models in {{ panel }}: Field::string('reason') is $table->string('reason')->nullable().
+        $schema->table($storage->prefix.'role_grants', function (Blueprint $table): void {
+            //
+        });
+        $schema->table($storage->prefix.'permission_grants', function (Blueprint $table): void {
+            //
+        });
+    }
+
+    public function down(): void
+    {
+        //
+    }
+};

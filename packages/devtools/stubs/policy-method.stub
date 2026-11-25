@@ -1,0 +1,6 @@
+    #[Decides({{ enum }}::{{ case }})]
+    public function {{ method }}(Model $user, mixed $resource = null): bool
+    {
+        // {{ comment }}
+        return {{ result }};
+    }

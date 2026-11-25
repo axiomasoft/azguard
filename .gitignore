@@ -1,0 +1,71 @@
+# IDE & OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# PHP & Composer
+vendor/
+.php-cs-fixer.cache
+.phpunit.result.cache
+.phpunit.cache/
+.pestphp-laravel-unit-test-result-cache
+packages/*/composer.lock
+
+# Quality tools
+__pycache__/
+*.pyc
+.rector_cache/
+build/
+pint.json.bak
+
+# VitePress (documentation)
+node_modules/
+docs/.vitepress/dist/
+docs/.vitepress/cache/
+
+# Tests and logs
+storage/*.log
+.env
+tests/temp/
+
+# Personal AI and editor tooling: never part of the repository
+.claude/
+.agents/
+.serena/
+.swissknifeman/
+.cursorrules
+.mcp.json
+packages/core/core
+packages/filament/filament
+skills-lock.json
+AI-OPTIMIZATION.md
+docs/05_AI/
+ideas/
+CLAUDE.md
+AGENTS.md
+*.bak
+.tmp*
+.grok/
+.codex/
+.cursor/
+.swissknife/
+.swissknife.json
+.swissknife*.json
+.skm*/
+.gemini/
+.windsurf/
+.aider*
+.continue/
+.mcp.json.*
+CLAUDE.local.md
+GEMINI.md
+*.last
+# Local planning, agent receipts and run logs are development infrastructure.
+/Analysis/
+/plans/
+
+# Raw samples and the SQLite file of the load bench
+/bench/.runs/
+# Pinned security tools (bin/security-tools.sh)
+var/tools/

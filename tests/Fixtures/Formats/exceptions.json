@@ -1,0 +1,376 @@
+{
+    "exceptions": {
+        "AmbiguousPanelException": {
+            "class": "AzGuard\\Exceptions\\Definitions\\AmbiguousPanelException",
+            "parent": "AzGuard\\Exceptions\\Definitions\\DefinitionException",
+            "abstract": false,
+            "final": true,
+            "code": "ambiguous_panel"
+        },
+        "AssignmentScopeNotAcceptedException": {
+            "class": "AzGuard\\Exceptions\\Changes\\AssignmentScopeNotAcceptedException",
+            "parent": "AzGuard\\Exceptions\\Changes\\ChangeException",
+            "abstract": false,
+            "final": true,
+            "code": "context_not_accepted"
+        },
+        "AssignmentScopeRequiredException": {
+            "class": "AzGuard\\Exceptions\\Changes\\AssignmentScopeRequiredException",
+            "parent": "AzGuard\\Exceptions\\Changes\\ChangeException",
+            "abstract": false,
+            "final": true,
+            "code": "context_required"
+        },
+        "AuthorizationEngineException": {
+            "class": "AzGuard\\Exceptions\\Authorization\\AuthorizationEngineException",
+            "parent": "AzGuard\\Exceptions\\AzGuardException",
+            "abstract": true,
+            "final": false,
+            "code": null
+        },
+        "AzGuardException": {
+            "class": "AzGuard\\Exceptions\\AzGuardException",
+            "parent": "Packman\\Errors\\Exceptions\\CodedException",
+            "abstract": true,
+            "final": false,
+            "code": null
+        },
+        "ChangeCancelledException": {
+            "class": "AzGuard\\Exceptions\\Changes\\ChangeCancelledException",
+            "parent": "AzGuard\\Exceptions\\Changes\\ChangeException",
+            "abstract": false,
+            "final": true,
+            "code": "change_cancelled"
+        },
+        "ChangeException": {
+            "class": "AzGuard\\Exceptions\\Changes\\ChangeException",
+            "parent": "AzGuard\\Exceptions\\AzGuardException",
+            "abstract": true,
+            "final": false,
+            "code": null
+        },
+        "ConfigurationException": {
+            "class": "AzGuard\\Exceptions\\Configuration\\ConfigurationException",
+            "parent": "AzGuard\\Exceptions\\AzGuardException",
+            "abstract": true,
+            "final": false,
+            "code": null
+        },
+        "ConflictingPanelException": {
+            "class": "AzGuard\\Exceptions\\Definitions\\ConflictingPanelException",
+            "parent": "AzGuard\\Exceptions\\Definitions\\DefinitionException",
+            "abstract": false,
+            "final": true,
+            "code": "conflicting_panel"
+        },
+        "ConsistencyException": {
+            "class": "AzGuard\\Exceptions\\Authorization\\ConsistencyException",
+            "parent": "AzGuard\\Exceptions\\Authorization\\AuthorizationEngineException",
+            "abstract": false,
+            "final": true,
+            "code": "consistency"
+        },
+        "DecisionFailedException": {
+            "class": "AzGuard\\Laravel\\Http\\DecisionFailedException",
+            "parent": "Symfony\\Component\\HttpKernel\\Exception\\HttpException",
+            "abstract": false,
+            "final": true,
+            "code": null
+        },
+        "DecisionSetTooLargeException": {
+            "class": "AzGuard\\Exceptions\\Authorization\\DecisionSetTooLargeException",
+            "parent": "AzGuard\\Exceptions\\Authorization\\AuthorizationEngineException",
+            "abstract": false,
+            "final": true,
+            "code": "decision_set_too_large"
+        },
+        "DefaultPanelConflictException": {
+            "class": "AzGuard\\Exceptions\\Definitions\\DefaultPanelConflictException",
+            "parent": "AzGuard\\Exceptions\\Definitions\\DefinitionException",
+            "abstract": false,
+            "final": true,
+            "code": "default_panel_conflict"
+        },
+        "DefinitionException": {
+            "class": "AzGuard\\Exceptions\\Definitions\\DefinitionException",
+            "parent": "AzGuard\\Exceptions\\AzGuardException",
+            "abstract": false,
+            "final": false,
+            "code": "definition"
+        },
+        "DirectoryScanLimitException": {
+            "class": "AzGuard\\Exceptions\\Definitions\\DirectoryScanLimitException",
+            "parent": "AzGuard\\Exceptions\\AzGuardException",
+            "abstract": false,
+            "final": true,
+            "code": "directory_scan_limit"
+        },
+        "DuplicatePanelException": {
+            "class": "AzGuard\\Exceptions\\Definitions\\DuplicatePanelException",
+            "parent": "AzGuard\\Exceptions\\Definitions\\DefinitionException",
+            "abstract": false,
+            "final": true,
+            "code": "duplicate_panel"
+        },
+        "DuplicatePermissionException": {
+            "class": "AzGuard\\Exceptions\\Definitions\\DuplicatePermissionException",
+            "parent": "AzGuard\\Exceptions\\Definitions\\DefinitionException",
+            "abstract": false,
+            "final": true,
+            "code": "duplicate_permission"
+        },
+        "DuplicatePolicyBindingException": {
+            "class": "AzGuard\\Exceptions\\Definitions\\DuplicatePolicyBindingException",
+            "parent": "AzGuard\\Exceptions\\Definitions\\DefinitionException",
+            "abstract": false,
+            "final": true,
+            "code": "duplicate_policy_binding"
+        },
+        "DuplicateRoleException": {
+            "class": "AzGuard\\Exceptions\\Definitions\\DuplicateRoleException",
+            "parent": "AzGuard\\Exceptions\\Definitions\\DefinitionException",
+            "abstract": false,
+            "final": true,
+            "code": "duplicate_role"
+        },
+        "InvalidAssignmentScopeException": {
+            "class": "AzGuard\\Exceptions\\Identity\\InvalidAssignmentScopeException",
+            "parent": "AzGuard\\Exceptions\\Identity\\InvalidIdentityException",
+            "abstract": false,
+            "final": true,
+            "code": "invalid_context"
+        },
+        "InvalidChangeFieldsException": {
+            "class": "AzGuard\\Exceptions\\Changes\\InvalidChangeFieldsException",
+            "parent": "AzGuard\\Exceptions\\Changes\\ChangeException",
+            "abstract": false,
+            "final": true,
+            "code": "invalid_change_fields"
+        },
+        "InvalidConfigurationException": {
+            "class": "AzGuard\\Exceptions\\Configuration\\InvalidConfigurationException",
+            "parent": "AzGuard\\Exceptions\\Configuration\\ConfigurationException",
+            "abstract": false,
+            "final": true,
+            "code": "invalid_configuration"
+        },
+        "InvalidIdentityException": {
+            "class": "AzGuard\\Exceptions\\Identity\\InvalidIdentityException",
+            "parent": "AzGuard\\Exceptions\\AzGuardException",
+            "abstract": false,
+            "final": false,
+            "code": "invalid_identity"
+        },
+        "InvalidPanelIdException": {
+            "class": "AzGuard\\Exceptions\\Identity\\InvalidPanelIdException",
+            "parent": "AzGuard\\Exceptions\\Identity\\InvalidIdentityException",
+            "abstract": false,
+            "final": true,
+            "code": "invalid_panel_id"
+        },
+        "InvalidPermissionKeyException": {
+            "class": "AzGuard\\Exceptions\\Identity\\InvalidPermissionKeyException",
+            "parent": "AzGuard\\Exceptions\\Identity\\InvalidIdentityException",
+            "abstract": false,
+            "final": true,
+            "code": "invalid_permission_key"
+        },
+        "InvalidPolicyStructureException": {
+            "class": "AzGuard\\Exceptions\\Definitions\\InvalidPolicyStructureException",
+            "parent": "AzGuard\\Exceptions\\Definitions\\DefinitionException",
+            "abstract": false,
+            "final": true,
+            "code": "invalid_policy_structure"
+        },
+        "InvalidRoleKeyException": {
+            "class": "AzGuard\\Exceptions\\Identity\\InvalidRoleKeyException",
+            "parent": "AzGuard\\Exceptions\\Identity\\InvalidIdentityException",
+            "abstract": false,
+            "final": true,
+            "code": "invalid_role_key"
+        },
+        "InvalidSourceContributionException": {
+            "class": "AzGuard\\Exceptions\\Authorization\\InvalidSourceContributionException",
+            "parent": "AzGuard\\Exceptions\\Authorization\\AuthorizationEngineException",
+            "abstract": false,
+            "final": true,
+            "code": "invalid_source_contribution"
+        },
+        "MissingPermissionCheckException": {
+            "class": "AzGuard\\Exceptions\\Configuration\\MissingPermissionCheckException",
+            "parent": "AzGuard\\Exceptions\\Configuration\\ConfigurationException",
+            "abstract": false,
+            "final": true,
+            "code": "missing_permission_check"
+        },
+        "PanelNotResolvedException": {
+            "class": "AzGuard\\Exceptions\\Definitions\\PanelNotResolvedException",
+            "parent": "AzGuard\\Exceptions\\Definitions\\DefinitionException",
+            "abstract": false,
+            "final": true,
+            "code": "panel_not_resolved"
+        },
+        "PanelNotWritableException": {
+            "class": "AzGuard\\Exceptions\\Changes\\PanelNotWritableException",
+            "parent": "AzGuard\\Exceptions\\Changes\\ChangeException",
+            "abstract": false,
+            "final": true,
+            "code": "panel_not_writable"
+        },
+        "PermissionNotGrantableException": {
+            "class": "AzGuard\\Exceptions\\Changes\\PermissionNotGrantableException",
+            "parent": "AzGuard\\Exceptions\\Changes\\ChangeException",
+            "abstract": false,
+            "final": true,
+            "code": "permission_not_grantable"
+        },
+        "PluginConflictException": {
+            "class": "AzGuard\\Exceptions\\Plugins\\PluginConflictException",
+            "parent": "AzGuard\\Exceptions\\Plugins\\PluginException",
+            "abstract": false,
+            "final": true,
+            "code": "plugin_conflict"
+        },
+        "PluginException": {
+            "class": "AzGuard\\Exceptions\\Plugins\\PluginException",
+            "parent": "AzGuard\\Exceptions\\AzGuardException",
+            "abstract": true,
+            "final": false,
+            "code": null
+        },
+        "PrefixConflictException": {
+            "class": "AzGuard\\Exceptions\\Definitions\\PrefixConflictException",
+            "parent": "AzGuard\\Exceptions\\Definitions\\DefinitionException",
+            "abstract": false,
+            "final": true,
+            "code": "prefix_conflict"
+        },
+        "RecursionDetectedException": {
+            "class": "AzGuard\\Exceptions\\Authorization\\RecursionDetectedException",
+            "parent": "Packman\\Errors\\Exceptions\\CodedException",
+            "abstract": false,
+            "final": true,
+            "code": null
+        },
+        "RegistryFrozenException": {
+            "class": "AzGuard\\Exceptions\\Definitions\\RegistryFrozenException",
+            "parent": "AzGuard\\Exceptions\\Definitions\\DefinitionException",
+            "abstract": false,
+            "final": true,
+            "code": "registry_frozen"
+        },
+        "RoleNotGrantableException": {
+            "class": "AzGuard\\Exceptions\\Changes\\RoleNotGrantableException",
+            "parent": "AzGuard\\Exceptions\\Changes\\ChangeException",
+            "abstract": false,
+            "final": true,
+            "code": "role_not_grantable"
+        },
+        "StaleSelectionException": {
+            "class": "AzGuard\\Exceptions\\Changes\\StaleSelectionException",
+            "parent": "AzGuard\\Exceptions\\Changes\\ChangeException",
+            "abstract": false,
+            "final": true,
+            "code": "stale_selection"
+        },
+        "StorageException": {
+            "class": "AzGuard\\Exceptions\\Storage\\StorageException",
+            "parent": "AzGuard\\Exceptions\\AzGuardException",
+            "abstract": true,
+            "final": false,
+            "code": null
+        },
+        "StorageMismatchException": {
+            "class": "AzGuard\\Exceptions\\Storage\\StorageMismatchException",
+            "parent": "AzGuard\\Exceptions\\Storage\\StorageException",
+            "abstract": false,
+            "final": true,
+            "code": "storage_mismatch"
+        },
+        "SubjectNotAcceptedException": {
+            "class": "AzGuard\\Exceptions\\Definitions\\SubjectNotAcceptedException",
+            "parent": "AzGuard\\Exceptions\\Definitions\\DefinitionException",
+            "abstract": false,
+            "final": true,
+            "code": "subject_not_accepted"
+        },
+        "TenantMismatchException": {
+            "class": "AzGuard\\Exceptions\\Changes\\TenantMismatchException",
+            "parent": "AzGuard\\Exceptions\\Changes\\ChangeException",
+            "abstract": false,
+            "final": true,
+            "code": "tenant_mismatch"
+        },
+        "TenantRequiredException": {
+            "class": "AzGuard\\Exceptions\\Changes\\TenantRequiredException",
+            "parent": "AzGuard\\Exceptions\\Changes\\ChangeException",
+            "abstract": false,
+            "final": true,
+            "code": "tenant_required"
+        },
+        "UnknownPanelException": {
+            "class": "AzGuard\\Exceptions\\Definitions\\UnknownPanelException",
+            "parent": "AzGuard\\Exceptions\\Definitions\\DefinitionException",
+            "abstract": false,
+            "final": true,
+            "code": "unknown_panel"
+        },
+        "UnknownPermissionException": {
+            "class": "AzGuard\\Exceptions\\Changes\\UnknownPermissionException",
+            "parent": "AzGuard\\Exceptions\\Changes\\ChangeException",
+            "abstract": false,
+            "final": true,
+            "code": "unknown_permission"
+        },
+        "UnknownRoleException": {
+            "class": "AzGuard\\Exceptions\\Changes\\UnknownRoleException",
+            "parent": "AzGuard\\Exceptions\\Changes\\ChangeException",
+            "abstract": false,
+            "final": true,
+            "code": "unknown_role"
+        },
+        "UnknownSourceException": {
+            "class": "AzGuard\\Exceptions\\Definitions\\UnknownSourceException",
+            "parent": "AzGuard\\Exceptions\\Definitions\\DefinitionException",
+            "abstract": false,
+            "final": true,
+            "code": "unknown_source"
+        },
+        "UnsupportedDirectWriteException": {
+            "class": "AzGuard\\Exceptions\\Storage\\UnsupportedDirectWriteException",
+            "parent": "AzGuard\\Exceptions\\Storage\\StorageException",
+            "abstract": false,
+            "final": true,
+            "code": "unsupported_direct_write"
+        },
+        "VisibilityNotSupportedException": {
+            "class": "AzGuard\\Exceptions\\Authorization\\VisibilityNotSupportedException",
+            "parent": "Packman\\Errors\\Exceptions\\CodedException",
+            "abstract": false,
+            "final": true,
+            "code": null
+        },
+        "WriterConflictException": {
+            "class": "AzGuard\\Exceptions\\Definitions\\WriterConflictException",
+            "parent": "AzGuard\\Exceptions\\Definitions\\DefinitionException",
+            "abstract": false,
+            "final": true,
+            "code": "writer_conflict"
+        }
+    },
+    "invalid_configuration_checks": [
+        "authority_read",
+        "authority_transaction",
+        "cache_ttl",
+        "changing",
+        "enum",
+        "filament",
+        "filament_enforce",
+        "filament_relation_ability",
+        "host_keys",
+        "panel_state",
+        "permission",
+        "storage",
+        "tenant_scope"
+    ]
+}

@@ -1,0 +1,44 @@
+{
+  "tools": {
+    "zizmor": {
+      "version": "1.31.1",
+      "kind": "binary",
+      "url": "https://github.com/zizmorcore/zizmor/releases/download/v1.31.1/zizmor-x86_64-unknown-linux-gnu.tar.gz",
+      "sha256": "d185f726bdaf92df78273217dfdd24ebcd6b0ef48cf3ce776ff5762b6e138c99",
+      "bin": "zizmor"
+    },
+    "osv-scanner": {
+      "version": "2.7.0",
+      "kind": "binary",
+      "url": "https://github.com/google/osv-scanner/releases/download/v2.7.0/osv-scanner_linux_amd64",
+      "sha256": "160c6253e2922e9e0a6a9771c5c4c40a4b3c6090b34a3cdd5e80c96cc2e4218b",
+      "bin": "osv-scanner"
+    },
+    "semgrep": {
+      "version": "1.181.0",
+      "kind": "docker",
+      "image": "semgrep/semgrep@sha256:81474464c1f07483ba0682a44787fd93c91397419762a04abe2bafaae396304b"
+    },
+    "gitleaks": {
+      "version": "8.30.1",
+      "kind": "binary",
+      "url": "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz",
+      "sha256": "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb",
+      "bin": "gitleaks"
+    },
+    "cyclonedx-cli": {
+      "version": "0.29.2",
+      "kind": "binary",
+      "url": "https://github.com/CycloneDX/cyclonedx-cli/releases/download/v0.29.2/cyclonedx-linux-x64",
+      "sha256": "6c5ed6321ee3bb3c268b6d19477dbcd5509a757f118bed4b6508fe9fbbdc2a5b",
+      "bin": "cyclonedx-cli"
+    },
+    "syft": {
+      "version": "1.54.1",
+      "kind": "binary",
+      "url": "https://github.com/anchore/syft/releases/download/v1.54.1/syft_1.54.1_linux_amd64.tar.gz",
+      "sha256": "c069905b391cc4c20a5ba65ad5c10be2a7ba074f8ea6ad203e24d14e303dad47",
+      "bin": "syft"
+    }
+  }
+}

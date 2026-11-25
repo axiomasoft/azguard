@@ -1,0 +1,104 @@
+{
+    "_comment": "Zone map: one source for Pest groups (tests/Pest.php), `composer test:changed` (bin/test-changed.php) and tests/Arch/ZonesMapTest.php. `src` and `tests` are relative to the repository and to tests/. `uses` lists the zones whose code the zone depends on: a change there re-runs this zone too. `database` lists the test directories whose result depends on the database engine; only they run on PostgreSQL, MySQL and MariaDB (group `database`).",
+    "zones": {
+        "kernel": {
+            "src": ["packages/core/src/Kernel", "packages/core/src/Attributes", "packages/core/src/Errors", "packages/core/src/Exceptions", "packages/core/src/Support", "packages/core/src/Contracts", "packages/core/src/Context", "packages/core/src/Tenancy"],
+            "tests": ["Unit/Kernel", "Unit/Exceptions", "Unit/Contracts", "Unit/Fuzz", "Feature/Support"],
+            "uses": []
+        },
+        "catalog": {
+            "src": ["packages/core/src/Catalog", "packages/core/src/Panels", "packages/core/src/Roles", "packages/core/src/Permissions", "packages/core/src/Configuration", "packages/core/src/Plugins", "packages/core/src/Policies", "packages/core/src/Schema", "packages/core/src/Events"],
+            "tests": ["Unit/Catalog", "Unit/Panels", "Unit/Roles", "Unit/Configuration", "Unit/Plugins", "Unit/Schema", "Unit/Policies", "Feature/Catalog", "Feature/Panels", "Feature/Configuration", "Feature/Plugins", "Feature/Policies", "Feature/Schema", "Feature/Events", "Feature/Modules"],
+            "uses": ["kernel"]
+        },
+        "storage": {
+            "src": ["packages/core/src/Storage"],
+            "tests": ["Unit/Storage", "Feature/Storage"],
+            "uses": ["kernel"]
+        },
+        "sources": {
+            "src": ["packages/core/src/Sources"],
+            "tests": ["Unit/Sources", "Feature/Sources", "Contracts/Sources", "Contracts/Resolvers"],
+            "uses": ["kernel", "catalog", "storage"]
+        },
+        "changes": {
+            "src": ["packages/core/src/Changes"],
+            "tests": ["Unit/Changes", "Feature/Changes", "Contracts/Hooks"],
+            "uses": ["kernel", "catalog", "storage", "sources"]
+        },
+        "authorization": {
+            "src": ["packages/core/src/Authorization", "packages/core/src/Concerns", "packages/core/src/Facades"],
+            "tests": ["Unit/Authorization", "Unit/Facades", "Feature/Authorization", "Feature/Gate", "Feature/Http", "Feature/InactiveCost", "Feature/Concerns", "Feature/Facade", "Contracts/Restrictions"],
+            "uses": ["kernel", "catalog", "storage", "sources"]
+        },
+        "visibility": {
+            "src": ["packages/core/src/Directories", "packages/core/src/Authorization/Visibility.php"],
+            "tests": ["Unit/Directories", "Feature/Visibility", "Feature/Directories", "Feature/Parity"],
+            "uses": ["kernel", "authorization", "storage", "sources", "scopes"]
+        },
+        "testing-kit": {
+            "src": ["packages/core/src/Testing"],
+            "tests": ["Feature/Testing", "Contracts/Plugins", "Contracts/Consumer", "Contracts/NegativeFixturesTest.php"],
+            "uses": ["kernel", "storage", "sources", "changes", "authorization"]
+        },
+        "scopes": {
+            "src": ["packages/scopes"],
+            "tests": ["Modules/Scopes"],
+            "uses": ["kernel", "catalog", "storage", "sources", "authorization"]
+        },
+        "audit": {
+            "src": ["packages/audit"],
+            "tests": ["Modules/Audit"],
+            "uses": ["kernel", "catalog", "storage", "sources", "changes"]
+        },
+        "devtools": {
+            "src": ["packages/devtools"],
+            "tests": ["Modules/DevTools"],
+            "uses": ["kernel", "catalog", "storage", "sources", "changes", "testing-kit"]
+        },
+        "console": {
+            "src": ["packages/core/src/Laravel", "packages/core/src/Diagnostics", "packages/core/src/Extensions", "packages/core/src/AzGuard.php", "packages/core/src/AzGuardServiceProvider.php", "packages/core/src/AzGuardStorageRegistrar.php"],
+            "tests": ["Feature/Console", "Feature/Diagnostics", "Feature/Extensions", "Feature/Laravel", "Feature/Activation", "Feature/ServiceProviderTest.php", "Unit/ServiceProviderContractTest.php"],
+            "uses": ["kernel", "catalog", "storage", "sources", "changes", "authorization", "visibility", "testing-kit", "scopes", "audit", "devtools"]
+        },
+        "filament": {
+            "src": ["packages/filament/src"],
+            "tests": ["Feature/Filament"],
+            "uses": ["kernel", "catalog", "storage", "sources", "changes", "authorization", "visibility", "scopes"]
+        },
+        "bench": {
+            "src": ["bench"],
+            "tests": ["Feature/Bench"],
+            "uses": ["kernel", "authorization", "storage", "scopes"]
+        },
+        "engines": {
+            "src": [],
+            "tests": ["Engines"],
+            "uses": ["storage", "sources", "changes", "visibility", "audit"]
+        },
+        "acceptance": {
+            "src": [],
+            "tests": ["Acceptance"],
+            "uses": ["kernel", "catalog", "storage", "sources", "changes", "authorization", "visibility", "filament", "scopes", "audit"],
+            "tail": true
+        },
+        "regression": {
+            "src": [],
+            "tests": ["Regression"],
+            "uses": ["kernel", "catalog", "storage", "sources", "changes", "authorization", "visibility", "scopes", "audit"],
+            "tail": true
+        },
+        "arch": {
+            "src": [],
+            "tests": ["Arch"],
+            "uses": [],
+            "always": true,
+            "tail": true
+        }
+    },
+    "database": [
+        "Feature/Extensions/PostgresIntegrationTest.php", "Feature/Storage", "Feature/Sources/Database", "Feature/Changes", "Feature/Visibility", "Feature/Directories",
+        "Feature/Parity", "Feature/Activation", "Contracts", "Modules/Scopes/Contracts", "Modules/Audit/Contracts", "Engines"
+    ],
+    "global": ["composer.json", "composer.lock", "phpunit.xml", "tests/Pest.php", "tests/TestCase.php", "tests/zones.json", "bin/test-changed.php", "tests/Support", "tests/Fixtures", "packages/core/composer.json", "packages/scopes/composer.json", "packages/audit/composer.json", "packages/devtools/composer.json", "packages/filament/composer.json"]
+}

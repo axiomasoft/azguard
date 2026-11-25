@@ -1,0 +1,1236 @@
+{
+    "azguard:audit:migration": {
+        "synopsis": "<storage>",
+        "definition": {
+            "arguments": {
+                "storage": {
+                    "position": 0,
+                    "required": true,
+                    "array": false
+                }
+            },
+            "options": []
+        },
+        "exit_codes": {
+            "success": 0,
+            "exists": 2,
+            "default storage": 2,
+            "unknown storage": 2
+        }
+    },
+    "azguard:audit:prune": {
+        "synopsis": "[--panel [PANEL]] [--before [BEFORE]] [--force]",
+        "definition": {
+            "arguments": [],
+            "options": {
+                "panel": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "before": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "force": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "success": 0,
+            "production without --force": 2,
+            "unknown panel": 2
+        }
+    },
+    "azguard:catalog:cache": {
+        "synopsis": "",
+        "definition": {
+            "arguments": [],
+            "options": []
+        },
+        "exit_codes": {
+            "success": 0
+        }
+    },
+    "azguard:catalog:clear": {
+        "synopsis": "",
+        "definition": {
+            "arguments": [],
+            "options": []
+        },
+        "exit_codes": {
+            "success": 0
+        }
+    },
+    "azguard:catalog:list": {
+        "synopsis": "[--panel [PANEL]] [--tenant [TENANT]] [--json]",
+        "definition": {
+            "arguments": [],
+            "options": {
+                "panel": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "tenant": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "json": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "success": 0,
+            "missing tenant": 2,
+            "unknown panel": 2
+        }
+    },
+    "azguard:doctor": {
+        "synopsis": "[--panel [PANEL]] [--storage [STORAGE]] [--production] [--json]",
+        "definition": {
+            "arguments": [],
+            "options": {
+                "panel": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": true
+                },
+                "storage": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": true
+                },
+                "production": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                },
+                "json": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "no errors": 0,
+            "error findings": 1,
+            "unknown panel": 2,
+            "unknown storage": 2
+        }
+    },
+    "azguard:explain": {
+        "synopsis": "[--panel [PANEL]] [--tenant [TENANT]] [--context [CONTEXT]] [--json] [--] <subject> <permission>",
+        "definition": {
+            "arguments": {
+                "subject": {
+                    "position": 0,
+                    "required": true,
+                    "array": false
+                },
+                "permission": {
+                    "position": 1,
+                    "required": true,
+                    "array": false
+                }
+            },
+            "options": {
+                "panel": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "tenant": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "context": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "json": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "success": 0,
+            "unknown subject": 2,
+            "malformed subject": 2
+        }
+    },
+    "azguard:filament:generate": {
+        "synopsis": "[--filament-panel [FILAMENT-PANEL]] [--panel [PANEL]] [--authority [AUTHORITY]] [--with-policy] [--only [ONLY]] [--force] [--dry-run]",
+        "definition": {
+            "arguments": [],
+            "options": {
+                "filament-panel": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "panel": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "authority": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "with-policy": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                },
+                "only": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": true
+                },
+                "force": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                },
+                "dry-run": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "invalid --authority": 2
+        }
+    },
+    "azguard:grants:list": {
+        "synopsis": "[--panel [PANEL]] [--tenant [TENANT]] [--json] [--] <subject>",
+        "definition": {
+            "arguments": {
+                "subject": {
+                    "position": 0,
+                    "required": true,
+                    "array": false
+                }
+            },
+            "options": {
+                "panel": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "tenant": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "json": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "success": 0,
+            "unknown panel": 2
+        }
+    },
+    "azguard:grants:prune": {
+        "synopsis": "[--panel [PANEL]] [--tenant [TENANT]] [--before [BEFORE]] [--dry-run]",
+        "definition": {
+            "arguments": [],
+            "options": {
+                "panel": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "tenant": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "before": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "dry-run": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "success": 0,
+            "malformed --before": 2,
+            "unknown panel": 2
+        }
+    },
+    "azguard:install": {
+        "synopsis": "[--migrate] [--force] [--connection [CONNECTION]] [--host-keys [HOST-KEYS]] [--panel [PANEL]]",
+        "definition": {
+            "arguments": [],
+            "options": {
+                "migrate": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                },
+                "force": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                },
+                "connection": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "host-keys": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "panel": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "success": 0,
+            "unknown host keys": 2
+        }
+    },
+    "azguard:make:models": {
+        "synopsis": "[--storage [STORAGE]] [--force] [--] <panel>",
+        "definition": {
+            "arguments": {
+                "panel": {
+                    "position": 0,
+                    "required": true,
+                    "array": false
+                }
+            },
+            "options": {
+                "storage": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "force": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "success": 0,
+            "unknown storage": 2
+        }
+    },
+    "azguard:make:panel": {
+        "synopsis": "[--model [MODEL]] [--force] [--] <panel>",
+        "definition": {
+            "arguments": {
+                "panel": {
+                    "position": 0,
+                    "required": true,
+                    "array": false
+                }
+            },
+            "options": {
+                "model": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "force": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "success": 0,
+            "exists without --force": 1,
+            "name normalised to a class": 0
+        }
+    },
+    "azguard:make:permission": {
+        "synopsis": "[--model [MODEL]] [--authority [AUTHORITY]] [--case [CASE]] [--policy] [--abilities] [--force] [--] <panel> <group>",
+        "definition": {
+            "arguments": {
+                "panel": {
+                    "position": 0,
+                    "required": true,
+                    "array": false
+                },
+                "group": {
+                    "position": 1,
+                    "required": true,
+                    "array": false
+                }
+            },
+            "options": {
+                "model": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "authority": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "case": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": true
+                },
+                "policy": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                },
+                "abilities": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                },
+                "force": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "success": 0,
+            "exists without --force": 1
+        }
+    },
+    "azguard:make:pipe": {
+        "synopsis": "[--panel [PANEL]] [--shared] [--force] [--] <name>",
+        "definition": {
+            "arguments": {
+                "name": {
+                    "position": 0,
+                    "required": true,
+                    "array": false
+                }
+            },
+            "options": {
+                "panel": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "shared": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                },
+                "force": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "success": 0,
+            "exists without --force": 1
+        }
+    },
+    "azguard:make:plugin": {
+        "synopsis": "[--panel [PANEL]] [--shared] [--force] [--] <name>",
+        "definition": {
+            "arguments": {
+                "name": {
+                    "position": 0,
+                    "required": true,
+                    "array": false
+                }
+            },
+            "options": {
+                "panel": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "shared": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                },
+                "force": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "success": 0,
+            "exists without --force": 1
+        }
+    },
+    "azguard:make:policy": {
+        "synopsis": "[--enum [ENUM]] [--force] [--] <panel> <group>",
+        "definition": {
+            "arguments": {
+                "panel": {
+                    "position": 0,
+                    "required": true,
+                    "array": false
+                },
+                "group": {
+                    "position": 1,
+                    "required": true,
+                    "array": false
+                }
+            },
+            "options": {
+                "enum": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "force": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "success": 0,
+            "exists without --force": 1,
+            "group without a permission enum": 2
+        }
+    },
+    "azguard:make:restriction": {
+        "synopsis": "[--panel [PANEL]] [--shared] [--force] [--] <name>",
+        "definition": {
+            "arguments": {
+                "name": {
+                    "position": 0,
+                    "required": true,
+                    "array": false
+                }
+            },
+            "options": {
+                "panel": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "shared": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                },
+                "force": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "success": 0,
+            "exists without --force": 1
+        }
+    },
+    "azguard:make:role": {
+        "synopsis": "[--force] [--] <panel> <name>",
+        "definition": {
+            "arguments": {
+                "panel": {
+                    "position": 0,
+                    "required": true,
+                    "array": false
+                },
+                "name": {
+                    "position": 1,
+                    "required": true,
+                    "array": false
+                }
+            },
+            "options": {
+                "force": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "success": 0,
+            "exists without --force": 1
+        }
+    },
+    "azguard:make:source": {
+        "synopsis": "[--panel [PANEL]] [--shared] [--grants] [--permissions] [--roles] [--policies] [--force] [--] <name>",
+        "definition": {
+            "arguments": {
+                "name": {
+                    "position": 0,
+                    "required": true,
+                    "array": false
+                }
+            },
+            "options": {
+                "panel": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "shared": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                },
+                "grants": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                },
+                "permissions": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                },
+                "roles": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                },
+                "policies": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                },
+                "force": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "success": 0,
+            "exists without --force": 1
+        }
+    },
+    "azguard:panels:list": {
+        "synopsis": "[--settings] [--sources] [--schema] [--json]",
+        "definition": {
+            "arguments": [],
+            "options": {
+                "settings": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                },
+                "sources": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                },
+                "schema": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                },
+                "json": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "success": 0
+        }
+    },
+    "azguard:permissions:create": {
+        "synopsis": "[--panel [PANEL]] [--label [LABEL]] [--group [GROUP]] [--tenant [TENANT]] [--] <name>",
+        "definition": {
+            "arguments": {
+                "name": {
+                    "position": 0,
+                    "required": true,
+                    "array": false
+                }
+            },
+            "options": {
+                "panel": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "label": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "group": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "tenant": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "success": 0,
+            "exists": 1,
+            "missing tenant": 2
+        }
+    },
+    "azguard:permissions:delete": {
+        "synopsis": "[--panel [PANEL]] [--tenant [TENANT]] [--force] [--] <name>",
+        "definition": {
+            "arguments": {
+                "name": {
+                    "position": 0,
+                    "required": true,
+                    "array": false
+                }
+            },
+            "options": {
+                "panel": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "tenant": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "force": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "success": 0,
+            "unknown permission": 1
+        }
+    },
+    "azguard:permissions:grant": {
+        "synopsis": "[--panel [PANEL]] [--on [ON]] [--until [UNTIL]] [--field [FIELD]] [--tenant [TENANT]] [--origin [ORIGIN]] [--] <subject> <permission>",
+        "definition": {
+            "arguments": {
+                "subject": {
+                    "position": 0,
+                    "required": true,
+                    "array": false
+                },
+                "permission": {
+                    "position": 1,
+                    "required": true,
+                    "array": false
+                }
+            },
+            "options": {
+                "panel": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "on": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "until": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "field": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": true
+                },
+                "tenant": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "origin": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "success": 0,
+            "unknown permission": 1,
+            "malformed --until": 2
+        }
+    },
+    "azguard:permissions:revoke": {
+        "synopsis": "[--panel [PANEL]] [--on [ON]] [--tenant [TENANT]] [--origin [ORIGIN]] [--] <subject> <permission>",
+        "definition": {
+            "arguments": {
+                "subject": {
+                    "position": 0,
+                    "required": true,
+                    "array": false
+                },
+                "permission": {
+                    "position": 1,
+                    "required": true,
+                    "array": false
+                }
+            },
+            "options": {
+                "panel": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "on": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "tenant": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "origin": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "success": 0,
+            "missing tenant": 2
+        }
+    },
+    "azguard:permissions:show": {
+        "synopsis": "[--panel [PANEL]] [--on [ON]] [--tenant [TENANT]] [--json] [--] <subject>",
+        "definition": {
+            "arguments": {
+                "subject": {
+                    "position": 0,
+                    "required": true,
+                    "array": false
+                }
+            },
+            "options": {
+                "panel": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "on": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "tenant": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "json": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "success": 0,
+            "missing tenant": 2
+        }
+    },
+    "azguard:roles:grant": {
+        "synopsis": "[--panel [PANEL]] [--on [ON]] [--until [UNTIL]] [--field [FIELD]] [--tenant [TENANT]] [--origin [ORIGIN]] [--] <subject> <role>",
+        "definition": {
+            "arguments": {
+                "subject": {
+                    "position": 0,
+                    "required": true,
+                    "array": false
+                },
+                "role": {
+                    "position": 1,
+                    "required": true,
+                    "array": false
+                }
+            },
+            "options": {
+                "panel": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "on": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "until": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "field": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": true
+                },
+                "tenant": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "origin": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "success": 0,
+            "unknown role": 1,
+            "unknown panel": 2
+        }
+    },
+    "azguard:roles:list": {
+        "synopsis": "[--panel [PANEL]] [--tenant [TENANT]] [--json]",
+        "definition": {
+            "arguments": [],
+            "options": {
+                "panel": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "tenant": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "json": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "success": 0,
+            "unknown panel": 2
+        }
+    },
+    "azguard:roles:rename-key": {
+        "synopsis": "[--panel [PANEL]] [--tenant [TENANT]] [--dry-run] [--force] [--] <role> <new>",
+        "definition": {
+            "arguments": {
+                "role": {
+                    "position": 0,
+                    "required": true,
+                    "array": false
+                },
+                "new": {
+                    "position": 1,
+                    "required": true,
+                    "array": false
+                }
+            },
+            "options": {
+                "panel": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "tenant": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "dry-run": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                },
+                "force": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "dry run": 0,
+            "target is not a former key": 1,
+            "missing tenant": 2
+        }
+    },
+    "azguard:roles:revoke": {
+        "synopsis": "[--panel [PANEL]] [--on [ON]] [--tenant [TENANT]] [--origin [ORIGIN]] [--] <subject> <role>",
+        "definition": {
+            "arguments": {
+                "subject": {
+                    "position": 0,
+                    "required": true,
+                    "array": false
+                },
+                "role": {
+                    "position": 1,
+                    "required": true,
+                    "array": false
+                }
+            },
+            "options": {
+                "panel": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "on": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "tenant": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "origin": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "success": 0,
+            "unknown panel": 2
+        }
+    },
+    "azguard:sources:list": {
+        "synopsis": "[--json]",
+        "definition": {
+            "arguments": [],
+            "options": {
+                "json": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "success": 0
+        }
+    },
+    "azguard:state:reset": {
+        "synopsis": "[--force] [--] <panel>",
+        "definition": {
+            "arguments": {
+                "panel": {
+                    "position": 0,
+                    "required": true,
+                    "array": false
+                }
+            },
+            "options": {
+                "force": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "success": 0,
+            "unknown panel": 2,
+            "production without --force": 2
+        }
+    },
+    "azguard:storage:migration": {
+        "synopsis": "<name>",
+        "definition": {
+            "arguments": {
+                "name": {
+                    "position": 0,
+                    "required": true,
+                    "array": false
+                }
+            },
+            "options": []
+        },
+        "exit_codes": {
+            "success": 0,
+            "default storage": 2,
+            "unknown storage": 2
+        }
+    },
+    "azguard:stubs": {
+        "synopsis": "[--force]",
+        "definition": {
+            "arguments": [],
+            "options": {
+                "force": {
+                    "shortcut": null,
+                    "value": "none",
+                    "negatable": false,
+                    "array": false
+                }
+            }
+        },
+        "exit_codes": {
+            "success": 0,
+            "published again without --force keeps them": 0
+        }
+    }
+}

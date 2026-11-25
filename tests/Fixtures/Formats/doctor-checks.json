@@ -1,0 +1,253 @@
+{
+    "severities": [
+        "error",
+        "warning"
+    ],
+    "failed_check_id": "<key>.failed",
+    "checks": {
+        "AzGuard\\Audit\\Internal\\Checks\\AuditTableExists": {
+            "key": "audit.table",
+            "finding_ids": {
+                "literal": [],
+                "uses_key": true
+            }
+        },
+        "AzGuard\\Diagnostics\\Internal\\Checks\\CacheIntegrity": {
+            "key": "cache.integrity",
+            "finding_ids": {
+                "literal": [
+                    "cache.memory",
+                    "cache.redis",
+                    "cache.signing",
+                    "cache.transport",
+                    "cache.ttl"
+                ],
+                "uses_key": false
+            }
+        },
+        "AzGuard\\Diagnostics\\Internal\\Checks\\CacheStore": {
+            "key": "cache.store",
+            "finding_ids": {
+                "literal": [
+                    "cache.store"
+                ],
+                "uses_key": false
+            }
+        },
+        "AzGuard\\Diagnostics\\Internal\\Checks\\CatalogBuildId": {
+            "key": "catalog.build_id",
+            "finding_ids": {
+                "literal": [],
+                "uses_key": true
+            }
+        },
+        "AzGuard\\Diagnostics\\Internal\\Checks\\CatalogCached": {
+            "key": "catalog.cached",
+            "finding_ids": {
+                "literal": [],
+                "uses_key": true
+            }
+        },
+        "AzGuard\\Diagnostics\\Internal\\Checks\\CatalogCollisions": {
+            "key": "catalog.collisions",
+            "finding_ids": {
+                "literal": [
+                    "catalog.collisions"
+                ],
+                "uses_key": true
+            }
+        },
+        "AzGuard\\Diagnostics\\Internal\\Checks\\ConfigValid": {
+            "key": "config.valid",
+            "finding_ids": {
+                "literal": [
+                    "config.valid"
+                ],
+                "uses_key": true
+            }
+        },
+        "AzGuard\\Diagnostics\\Internal\\Checks\\ConsistencyReads": {
+            "key": "consistency.reads",
+            "finding_ids": {
+                "literal": [
+                    "consistency.reads"
+                ],
+                "uses_key": false
+            }
+        },
+        "AzGuard\\Diagnostics\\Internal\\Checks\\DecisionFieldsInMeta": {
+            "key": "fields.meta",
+            "finding_ids": {
+                "literal": [],
+                "uses_key": true
+            }
+        },
+        "AzGuard\\Diagnostics\\Internal\\Checks\\DirectWrites": {
+            "key": "direct_writes",
+            "finding_ids": {
+                "literal": [
+                    "direct_writes"
+                ],
+                "uses_key": false
+            }
+        },
+        "AzGuard\\Diagnostics\\Internal\\Checks\\DiscoveryCached": {
+            "key": "panels.policies",
+            "finding_ids": {
+                "literal": [
+                    "panels.policies"
+                ],
+                "uses_key": false
+            }
+        },
+        "AzGuard\\Diagnostics\\Internal\\Checks\\GrantsDead": {
+            "key": "grants.dead",
+            "finding_ids": {
+                "literal": [],
+                "uses_key": true
+            }
+        },
+        "AzGuard\\Diagnostics\\Internal\\Checks\\ModelColumns": {
+            "key": "storage.schema",
+            "finding_ids": {
+                "literal": [],
+                "uses_key": true
+            }
+        },
+        "AzGuard\\Diagnostics\\Internal\\Checks\\MorphIdentity": {
+            "key": "morph.identity",
+            "finding_ids": {
+                "literal": [],
+                "uses_key": true
+            }
+        },
+        "AzGuard\\Diagnostics\\Internal\\Checks\\PanelsPlugins": {
+            "key": "panels.plugins",
+            "finding_ids": {
+                "literal": [
+                    "panels.plugins"
+                ],
+                "uses_key": false
+            }
+        },
+        "AzGuard\\Diagnostics\\Internal\\Checks\\PanelsPolicies": {
+            "key": "panels.policies",
+            "finding_ids": {
+                "literal": [
+                    "panels.policies"
+                ],
+                "uses_key": false
+            }
+        },
+        "AzGuard\\Diagnostics\\Internal\\Checks\\PanelsRelations": {
+            "key": "panels.relations",
+            "finding_ids": {
+                "literal": [
+                    "panels.relations"
+                ],
+                "uses_key": false
+            }
+        },
+        "AzGuard\\Diagnostics\\Internal\\Checks\\PanelsSources": {
+            "key": "panels.sources",
+            "finding_ids": {
+                "literal": [
+                    "panels.sources",
+                    "panels.sources.cache",
+                    "panels.sources.visibility"
+                ],
+                "uses_key": false
+            }
+        },
+        "AzGuard\\Diagnostics\\Internal\\Checks\\PanelsValid": {
+            "key": "panels.valid",
+            "finding_ids": {
+                "literal": [
+                    "panels.valid"
+                ],
+                "uses_key": false
+            }
+        },
+        "AzGuard\\Diagnostics\\Internal\\Checks\\PoliciesComplete": {
+            "key": "policies.complete",
+            "finding_ids": {
+                "literal": [
+                    "policies.complete"
+                ],
+                "uses_key": false
+            }
+        },
+        "AzGuard\\Diagnostics\\Internal\\Checks\\RolesKeys": {
+            "key": "roles.keys",
+            "finding_ids": {
+                "literal": [
+                    "roles.keys"
+                ],
+                "uses_key": false
+            }
+        },
+        "AzGuard\\Diagnostics\\Internal\\Checks\\RolesOrphaned": {
+            "key": "roles.orphaned",
+            "finding_ids": {
+                "literal": [],
+                "uses_key": true
+            }
+        },
+        "AzGuard\\Diagnostics\\Internal\\Checks\\RoutesChecks": {
+            "key": "routes.checks",
+            "finding_ids": {
+                "literal": [],
+                "uses_key": true
+            }
+        },
+        "AzGuard\\Diagnostics\\Internal\\Checks\\StorageMigrated": {
+            "key": "storage.migrated",
+            "finding_ids": {
+                "literal": [],
+                "uses_key": true
+            }
+        },
+        "AzGuard\\Diagnostics\\Internal\\Checks\\StorageSchema": {
+            "key": "storage.schema",
+            "finding_ids": {
+                "literal": [],
+                "uses_key": true
+            }
+        },
+        "AzGuard\\Diagnostics\\Internal\\Checks\\StorageSqlite": {
+            "key": "storage.sqlite",
+            "finding_ids": {
+                "literal": [],
+                "uses_key": true
+            }
+        },
+        "AzGuard\\Diagnostics\\Internal\\Checks\\TenantMembershipConfigured": {
+            "key": "membership.configured",
+            "finding_ids": {
+                "literal": [
+                    "membership.configured"
+                ],
+                "uses_key": false
+            }
+        },
+        "AzGuard\\Filament\\Diagnostics\\FilamentDefinitionsCheck": {
+            "key": "filament.definitions",
+            "finding_ids": {
+                "literal": [
+                    "filament.missing_definition",
+                    "filament.stale_definition"
+                ],
+                "uses_key": false
+            }
+        },
+        "AzGuard\\Scopes\\Internal\\Checks\\ScopeMembershipConfigured": {
+            "key": "scopes.membership",
+            "finding_ids": {
+                "literal": [
+                    "membership.configured"
+                ],
+                "uses_key": false
+            }
+        }
+    }
+}

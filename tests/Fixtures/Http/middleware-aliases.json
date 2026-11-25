@@ -1,0 +1,4 @@
+{
+    "azguard.can": "AzGuard\\Laravel\\Internal\\Http\\Middleware\\CheckPermission",
+    "azguard.panel": "AzGuard\\Laravel\\Internal\\Http\\Middleware\\EnterPanel"
+}

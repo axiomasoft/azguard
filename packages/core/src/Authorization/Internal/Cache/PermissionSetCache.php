@@ -1,0 +1,387 @@
+<?php
+
+declare(strict_types=1);
+
+namespace AzGuard\Authorization\Internal\Cache;
+
+use AzGuard\Configuration\Internal\AzGuardConfig;
+use AzGuard\Contracts\Sources\Volatility;
+use AzGuard\Kernel\Decision\CodeStateToken;
+use AzGuard\Kernel\Decision\Grant;
+use AzGuard\Kernel\Decision\RoleContribution;
+use AzGuard\Kernel\Decision\StateToken;
+use AzGuard\Kernel\Identity\AccessScope;
+use AzGuard\Kernel\Identity\AssignmentScopeRef;
+use AzGuard\Kernel\Identity\IdentityCodec;
+use AzGuard\Kernel\Identity\PermissionPattern;
+use AzGuard\Kernel\Identity\RoleKey;
+use AzGuard\Kernel\Identity\SubjectRef;
+use AzGuard\Kernel\Identity\TenantRef;
+use AzGuard\Kernel\Internal\Narrow;
+use AzGuard\Panels\Panel;
+use DateTimeImmutable;
+use Illuminate\Cache\ArrayStore;
+use Illuminate\Cache\RedisStore;
+use Illuminate\Contracts\Cache\Factory;
+use Illuminate\Contracts\Config\Repository;
+use Illuminate\Redis\Connections\PhpRedisConnection;
+use Illuminate\Redis\Connections\PredisConnection;
+use Illuminate\Support\Carbon;
+use Packman\Attributes\Internal;
+use Throwable;
+use UnexpectedValueException;
+
+/** @internal Request/job memo and revision-keyed store of raw authority; never a decision cache. */
+#[Internal]
+final class PermissionSetCache
+{
+    private const int DEFAULT_SHARED_TTL = 300;
+
+    /** @var array<string, array{items: list<Grant|RoleContribution>, validUntil: DateTimeImmutable}> */
+    private array $sets = [];
+
+    /** @var array<string, StateToken> */
+    private array $states = [];
+
+    /** @var array<string, string> */
+    private array $panels = [];
+
+    private readonly int $maxMemoEntries;
+
+    private readonly int $maxStateEntries;
+
+    private readonly Repository $config;
+
+    public function __construct(private readonly Factory $stores, ?Repository $config = null)
+    {
+        $this->config = $config ?? app('config');
+        $this->maxMemoEntries = AzGuardConfig::cacheMemoLimit($this->config, 'max_memo_entries');
+        $this->maxStateEntries = AzGuardConfig::cacheMemoLimit($this->config, 'max_state_entries');
+    }
+
+    public function forgetPanel(string $panel): void
+    {
+        foreach ($this->panels as $key => $id) {
+            if ($id === $panel) {
+                unset($this->sets[$key], $this->panels[$key]);
+            }
+        }
+        foreach ($this->states as $key => $state) {
+            if ($state->panel() === $panel) {
+                unset($this->states[$key]);
+            }
+        }
+    }
+
+    /** @param list<AccessScope> $scopes */
+    public static function key(StateToken|CodeStateToken $state, SubjectRef $subject, TenantRef $tenant, array $scopes, string $source, string $readMode, string $authority, int $generation, ?Repository $config = null): string
+    {
+        $contexts = array_map(static fn (AccessScope $scope): string => IdentityCodec::compose([$scope]), $scopes);
+        sort($contexts, SORT_STRING);
+        // ContributionKey (audits/2026-10-09-consistency-design.md, step 4): with the subject's revision the key names
+        // what the contributions depend on (incarnation, epoch, revision) and never the panel version, so a write of
+        // another subject keeps it. A state without a revision (an opaque source state) keys by its version.
+        $revision = match (true) {
+            $state instanceof StateToken && $state->subjectRevision() !== null => ['subject', $state->storageId(), $state->panel(), $state->incarnation(),
+                $state->epoch(), $state->subjectRevision(), $state->generation(), $state->fingerprint()],
+            $state instanceof StateToken => ['storage', $state->storageId(), $state->panel(), $state->incarnation(), $state->version(), $state->epoch(),
+                $state->generation(), $state->fingerprint()],
+            default => ['code', $state->panel(), $state->buildId(), $state->fingerprint()],
+        };
+
+        return 'azguard:sets:v2:'.IdentityCodec::digest([AzGuardConfig::cacheNamespace($config ?? app('config')), $revision, $generation, $subject, $tenant, array_values(array_unique($contexts)), $source, $readMode, $authority]);
+    }
+
+    /** @return list<Grant|RoleContribution>|null */
+    public function get(string $key, Panel $panel, Volatility $volatility, bool $fenced, DateTimeImmutable $now): ?array
+    {
+        if ($volatility === Volatility::Volatile) {
+            return null;
+        }
+        $entry = $this->sets[$key] ?? null;
+        $store = $panel->settings()->cacheStore();
+
+        $signer = SignedEnvelope::fromConfig($this->config);
+
+        if ($entry === null && $volatility === Volatility::Stable && $fenced && $store !== null && $signer !== null) {
+            $raw = null;
+
+            try {
+                $repository = $this->stores->store($store);
+                $raw = $this->readEnvelope($repository->getStore(), $key);
+                $envelope = $signer->decode($this->unwrapEnvelope($raw), $key, $now);
+                $stored = $envelope === null ? null : $this->decode($envelope['payload']);
+
+                if ($stored !== null && count($stored) === 2 && isset($stored['items'], $stored['validUntil']) && is_array($stored['items'])
+                && array_is_list($stored['items']) && $stored['validUntil'] instanceof DateTimeImmutable
+                && $stored['validUntil']->format('U.u') === $envelope['validUntil']->format('U.u')) {
+                    // Every item must be a contribution; one of another type discards the whole entry.
+                    $items = [];
+                    foreach ($stored['items'] as $item) {
+                        if (! $item instanceof Grant && ! $item instanceof RoleContribution) {
+                            $items = null;
+
+                            break;
+                        }
+                        // Keep the factory values: validation alone leaves serialized field references attached.
+                        $scope = Narrow::instance(IdentityCodec::decode(IdentityCodec::encode($item->scope)), AccessScope::class, 'cached scope');
+                        $role = $item->role === null ? null : Narrow::instance(IdentityCodec::decode(IdentityCodec::encode($item->role)), RoleKey::class, 'cached role');
+
+                        if ($item instanceof Grant) {
+                            $pattern = Narrow::instance(IdentityCodec::decode(IdentityCodec::encode($item->pattern)), PermissionPattern::class, 'cached pattern');
+                            $item = Grant::of($pattern, $item->source, $scope, $role, $item->origin, $item->expiresAt, $item->fields());
+                        } elseif ($role !== null) {
+                            $item = RoleContribution::of($role, $scope, $item->source, $item->origin, $item->expiresAt, $item->fields());
+                        } else {
+                            $items = null;
+
+                            break;
+                        }
+                        $items[] = $item;
+                    }
+                    $entry = $items === null ? null : ['items' => $items, 'validUntil' => $envelope['validUntil']];
+                }
+
+                if ($raw !== null && $entry === null) {
+                    $this->forgetEnvelope($repository->getStore(), $key, $raw);
+                }
+            } catch (Throwable) {
+                // A cache failure is a miss; the authoritative source still decides the outcome.
+                $entry = null;
+
+                if ($raw !== null) {
+                    try {
+                        $this->forgetEnvelope($this->stores->store($store)->getStore(), $key, $raw);
+                    } catch (Throwable) {
+                        // Best effort only.
+                    }
+                }
+            }
+        }
+
+        if ($entry === null || $entry['validUntil'] <= $now) {
+            unset($this->sets[$key], $this->panels[$key]);
+
+            return null;
+        }
+        $this->rememberSet($key, $entry, $panel->id());
+
+        return array_values(array_filter($entry['items'], static fn (Grant|RoleContribution $item): bool => $item->activeAt($now)));
+    }
+
+    /** @param list<Grant|RoleContribution> $items */
+    public function put(string $key, Panel $panel, Volatility $volatility, bool $fenced, array $items, DateTimeImmutable $now): void
+    {
+        if ($volatility === Volatility::Volatile) {
+            return;
+        }
+        $effectiveTtl = min(max(1, $panel->settings()->cacheTtl() ?? self::DEFAULT_SHARED_TTL), SignedEnvelope::MAX_TTL);
+        $validUntil = $now->modify('+'.$effectiveTtl.' seconds');
+        $items = array_values(array_filter($items, static fn (Grant|RoleContribution $item): bool => $item->activeAt($now)));
+        foreach ($items as $item) {
+            if ($item->expiresAt !== null && $item->expiresAt < $validUntil) {
+                $validUntil = $item->expiresAt;
+            }
+        }
+        $entry = ['items' => $items, 'validUntil' => $validUntil];
+        $this->rememberSet($key, $entry, $panel->id());
+        $store = $panel->settings()->cacheStore();
+
+        $signer = SignedEnvelope::fromConfig($this->config);
+
+        if ($volatility === Volatility::Stable && $fenced && $store !== null && $signer !== null) {
+            $sharedEntry = ['items' => $items, 'validUntil' => $validUntil];
+            $envelope = $signer->encode($key, serialize($sharedEntry), $now, $validUntil);
+
+            if ($envelope !== null) {
+                try {
+                    $repository = $this->stores->store($store);
+
+                    if ($this->supportsStore($repository->getStore())) {
+                        $repository->put($key, $envelope, $validUntil);
+                    }
+                } catch (Throwable) {
+                    // Shared storage is optional; the local entry remains valid.
+                }
+            }
+        }
+    }
+
+    /** Laravel's generic cache get may deserialize an attacker-controlled object before we can verify the MAC. */
+    private function supportsStore(mixed $store): bool
+    {
+        if ($store instanceof ArrayStore) {
+            return true;
+        }
+
+        if (! $store instanceof RedisStore) {
+            return false;
+        }
+        $connection = $store->connection();
+
+        return ($connection instanceof PhpRedisConnection && ! $connection->serialized() && ! $connection->compressed())
+            || $connection instanceof PredisConnection;
+    }
+
+    private function readEnvelope(mixed $store, string $key): mixed
+    {
+        if (! $this->supportsStore($store)) {
+            return null;
+        }
+
+        if ($store instanceof ArrayStore) {
+            // all(false) reads raw bytes without deserializing them before MAC verification.
+            $item = $this->arrayItem($store->all(false)[$key] ?? null);
+
+            if ($item === null) {
+                return null;
+            }
+
+            if ((float) $item['expiresAt'] !== 0.0 && Carbon::now()->getPreciseTimestamp(3) / 1000 >= $item['expiresAt']) {
+                $store->forget($key);
+
+                return null;
+            }
+
+            return $item['value'];
+        }
+
+        if ($store instanceof RedisStore) {
+            $connection = $store->connection();
+            $redisKey = $store->getPrefix().$key;
+            $maxBytes = SignedEnvelope::MAX_BYTES + 32;
+            $script = "if redis.call('STRLEN', KEYS[1]) <= tonumber(ARGV[1]) then return redis.call('GET', KEYS[1]) end redis.call('DEL', KEYS[1]) return false";
+
+            if ($connection::class === PhpRedisConnection::class) {
+                $value = $connection->eval($script, 1, $redisKey, $maxBytes);
+
+                return $value === true ? $connection->get($redisKey) : $value;
+            }
+
+            if ($connection instanceof PredisConnection) {
+                return $connection->command('eval', [$script, 1, $redisKey, $maxBytes]);
+            }
+
+            return $connection instanceof PhpRedisConnection ? $connection->get($redisKey) : null;
+        }
+
+        return null;
+    }
+
+    /** Remove only the rejected bytes, never a concurrent writer's replacement. */
+    private function forgetEnvelope(mixed $store, string $key, mixed $raw): void
+    {
+        if ($store instanceof ArrayStore) {
+            if (($this->arrayItem($store->all(false)[$key] ?? null)['value'] ?? null) === $raw) {
+                $store->forget($key);
+            }
+        } elseif ($store instanceof RedisStore && is_string($raw) && $this->supportsStore($store)) {
+            $connection = $store->connection();
+            $script = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
+
+            if ($connection instanceof PhpRedisConnection) {
+                $connection->eval($script, 1, $store->getPrefix().$key, $raw);
+            } elseif ($connection instanceof PredisConnection) {
+                $connection->command('eval', [$script, 1, $store->getPrefix().$key, $raw]);
+            }
+        }
+    }
+
+    /** @return array{value: mixed, expiresAt: float|int}|null */
+    private function arrayItem(mixed $item): ?array
+    {
+        // Validate raw storage even when corruption violates ArrayStore's documented entry shape.
+        if ($item === null) {
+            return null;
+        }
+
+        if (! is_array($item) || ! array_key_exists('value', $item) || ! isset($item['expiresAt'])
+            || (! is_int($item['expiresAt']) && ! is_float($item['expiresAt']))) {
+            throw new UnexpectedValueException('Invalid array cache entry.');
+        }
+
+        return ['value' => $item['value'], 'expiresAt' => $item['expiresAt']];
+    }
+
+    private function unwrapEnvelope(mixed $raw): mixed
+    {
+        if ($raw === null || (is_string($raw) && str_starts_with($raw, '{'))) {
+            return $raw;
+        }
+
+        // Laravel wraps strings with PHP serialization. Parse only that exact primitive, never unserialize it.
+        if (! is_string($raw) || strlen($raw) > SignedEnvelope::MAX_BYTES + 32
+            || preg_match('/\As:(0|[1-9][0-9]{0,6}):"/', $raw, $match) !== 1) {
+            return false;
+        }
+        $offset = strlen($match[0]);
+        $length = (int) $match[1];
+
+        if ($length > SignedEnvelope::MAX_BYTES || strlen($raw) !== $offset + $length + 2
+            || ! str_ends_with($raw, '";')) {
+            return false;
+        }
+
+        return substr($raw, $offset, $length);
+    }
+
+    /**
+     * The shared store keeps the entry as a string, because Laravel 13 unserializes cached values with
+     * `cache.serializable_classes` false by default and would turn every object of an array entry into an
+     * incomplete class; only the kernel value objects of a set are allowed back.
+     *
+     * @return array<mixed>|null
+     */
+    private function decode(mixed $stored): ?array
+    {
+        if (! is_string($stored)) {
+            return null;
+        }
+        $entry = @unserialize($stored, ['max_depth' => 64, 'allowed_classes' => [
+            Grant::class, RoleContribution::class, PermissionPattern::class, RoleKey::class, AccessScope::class,
+            TenantRef::class, AssignmentScopeRef::class, DateTimeImmutable::class,
+        ]]);
+
+        return is_array($entry) ? $entry : null;
+    }
+
+    public function state(string $key): ?StateToken
+    {
+        $state = $this->states[$key] ?? null;
+
+        if ($state !== null) {
+            unset($this->states[$key]);
+            $this->states[$key] = $state;
+        }
+
+        return $state;
+    }
+
+    public function rememberState(string $key, StateToken $state): void
+    {
+        unset($this->states[$key]);
+        $this->states[$key] = $state;
+
+        if (count($this->states) > $this->maxStateEntries) {
+            unset($this->states[array_key_first($this->states)]);
+        }
+    }
+
+    public function forgetState(string $key): void
+    {
+        unset($this->states[$key]);
+    }
+
+    /** @param array{items: list<Grant|RoleContribution>, validUntil: DateTimeImmutable} $entry */
+    private function rememberSet(string $key, array $entry, string $panel): void
+    {
+        unset($this->sets[$key], $this->panels[$key]);
+        $this->sets[$key] = $entry;
+        $this->panels[$key] = $panel;
+
+        if (count($this->sets) > $this->maxMemoEntries) {
+            $oldest = array_key_first($this->sets);
+            unset($this->sets[$oldest], $this->panels[$oldest]);
+        }
+    }
+}

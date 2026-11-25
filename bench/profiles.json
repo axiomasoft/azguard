@@ -1,0 +1,19 @@
+{
+    "schema": "urn:azguard:bench:profiles:1",
+    "note": "The single list of load profiles and of their order; bench/bin/run.php --profile=all runs them in this order.",
+    "profiles": [
+        {"id": "checks-concurrent", "class": "AzGuardBench\\Load\\Profiles\\ConcurrentChecks", "primary_op": "check"},
+        {"id": "large-sets", "class": "AzGuardBench\\Load\\Profiles\\LargeSets", "primary_op": "miss"},
+        {"id": "visible-at-scale", "class": "AzGuardBench\\Load\\Profiles\\VisibleAtScale", "primary_op": "page"},
+        {"id": "filament-pagination", "class": "AzGuardBench\\Load\\Profiles\\FilamentPagination", "primary_op": "page"},
+        {"id": "cache-cold-warm", "class": "AzGuardBench\\Load\\Profiles\\CacheColdWarm", "primary_op": "warm_store"},
+        {"id": "cache-churn", "class": "AzGuardBench\\Load\\Profiles\\CacheChurn", "primary_op": "cycle"},
+        {"id": "automatic-roles", "class": "AzGuardBench\\Load\\Profiles\\AutomaticRoles", "primary_op": "check"},
+        {"id": "lock-contention", "class": "AzGuardBench\\Load\\Profiles\\LockContention", "primary_op": "check"},
+        {"id": "grant-revoke-load", "class": "AzGuardBench\\Load\\Profiles\\GrantRevokeLoad", "primary_op": "check_under_writes"},
+        {"id": "consistency-load", "class": "AzGuardBench\\Load\\Profiles\\ConsistencyLoad", "primary_op": "check"},
+        {"id": "multi-tenant", "class": "AzGuardBench\\Load\\Profiles\\MultiTenant", "primary_op": "member"},
+        {"id": "decision-set", "class": "AzGuardBench\\Load\\Profiles\\DecisionSetSize", "primary_op": "set"},
+        {"id": "visibility-branches", "class": "AzGuardBench\\Load\\Profiles\\VisibilityBranches", "primary_op": "visible"}
+    ]
+}

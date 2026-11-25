@@ -1,0 +1,778 @@
+{
+    "types": [
+        {
+            "fqcn": "AzGuard\\Catalog\\Internal\\CacheState",
+            "kinds": [
+                "enum"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Changes\\ChangeStatus",
+            "kinds": [
+                "enum"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Changes\\ChangeType",
+            "kinds": [
+                "enum"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Changes\\EffectKind",
+            "kinds": [
+                "enum"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Context\\AssignmentScopeMode",
+            "kinds": [
+                "enum"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Context\\AssignmentScopePhase",
+            "kinds": [
+                "enum"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Contracts\\Sources\\Volatility",
+            "kinds": [
+                "enum"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Diagnostics\\Severity",
+            "kinds": [
+                "enum"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Errors\\AzGuardErrorCode",
+            "kinds": [
+                "enum"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Events\\AccessEvent",
+            "kinds": [
+                "event"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Events\\Access\\AccessDecided",
+            "kinds": [
+                "event"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Events\\Access\\PanelStateTouched",
+            "kinds": [
+                "event"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Events\\Changes\\GrantExpired",
+            "kinds": [
+                "event"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Events\\Changes\\PermissionGrantUpdated",
+            "kinds": [
+                "event"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Events\\Changes\\PermissionGranted",
+            "kinds": [
+                "event"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Events\\Changes\\PermissionRevoked",
+            "kinds": [
+                "event"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Events\\Changes\\RoleGrantUpdated",
+            "kinds": [
+                "event"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Events\\Changes\\RoleGranted",
+            "kinds": [
+                "event"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Events\\Changes\\RoleRevoked",
+            "kinds": [
+                "event"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Events\\EventType",
+            "kinds": [
+                "enum"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Events\\Internal\\EventObservers",
+            "kinds": [
+                "event"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Events\\Permissions\\PermissionCreated",
+            "kinds": [
+                "event"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Events\\Permissions\\PermissionDeleted",
+            "kinds": [
+                "event"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Events\\Permissions\\PermissionUpdated",
+            "kinds": [
+                "event"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Authorization\\AuthorizationEngineException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Authorization\\ConsistencyException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Authorization\\DecisionSetTooLargeException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Authorization\\InvalidSourceContributionException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Authorization\\RecursionDetectedException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Authorization\\VisibilityNotSupportedException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\AzGuardException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Changes\\AssignmentScopeNotAcceptedException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Changes\\AssignmentScopeRequiredException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Changes\\ChangeCancelledException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Changes\\ChangeException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Changes\\InvalidChangeFieldsException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Changes\\PanelNotWritableException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Changes\\PermissionNotGrantableException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Changes\\RoleNotGrantableException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Changes\\StaleSelectionException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Changes\\TenantMismatchException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Changes\\TenantRequiredException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Changes\\UnknownPermissionException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Changes\\UnknownRoleException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Configuration\\ConfigurationException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Configuration\\InvalidConfigurationException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Configuration\\MissingPermissionCheckException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Definitions\\AmbiguousPanelException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Definitions\\ConflictingPanelException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Definitions\\DefaultPanelConflictException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Definitions\\DefinitionException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Definitions\\DirectoryScanLimitException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Definitions\\DuplicatePanelException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Definitions\\DuplicatePermissionException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Definitions\\DuplicatePolicyBindingException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Definitions\\DuplicateRoleException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Definitions\\InvalidPolicyStructureException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Definitions\\PanelNotResolvedException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Definitions\\PrefixConflictException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Definitions\\RegistryFrozenException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Definitions\\SubjectNotAcceptedException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Definitions\\UnknownPanelException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Definitions\\UnknownSourceException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Definitions\\WriterConflictException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Identity\\InvalidAssignmentScopeException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Identity\\InvalidIdentityException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Identity\\InvalidPanelIdException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Identity\\InvalidPermissionKeyException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Identity\\InvalidRoleKeyException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Plugins\\PluginConflictException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Plugins\\PluginException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Storage\\StorageException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Storage\\StorageMismatchException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Exceptions\\Storage\\UnsupportedDirectWriteException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Filament\\Exports\\AuthorizedExportCsv",
+            "kinds": [
+                "__serialize"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Filament\\Exports\\AuthorizedPrepareCsvExport",
+            "kinds": [
+                "__serialize"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Filament\\FilamentDefinitions",
+            "kinds": [
+                "enum"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Filament\\Internal\\Authorization\\FilamentSurface",
+            "kinds": [
+                "enum"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Filament\\Internal\\Exports\\ChecksPrepareCsvExport",
+            "kinds": [
+                "__serialize"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Kernel\\Decision\\AccessPredicate",
+            "kinds": [
+                "kernel_value"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Kernel\\Decision\\AccessRequest",
+            "kinds": [
+                "kernel_value"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Kernel\\Decision\\BeforeResult",
+            "kinds": [
+                "enum",
+                "kernel_value"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Kernel\\Decision\\CodeStateToken",
+            "kinds": [
+                "kernel_value"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Kernel\\Decision\\Decision",
+            "kinds": [
+                "kernel_value"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Kernel\\Decision\\DecisionReason",
+            "kinds": [
+                "enum",
+                "kernel_value"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Kernel\\Decision\\DecisionSet",
+            "kinds": [
+                "kernel_value"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Kernel\\Decision\\Effect",
+            "kinds": [
+                "enum",
+                "kernel_value"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Kernel\\Decision\\Explanation",
+            "kinds": [
+                "kernel_value"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Kernel\\Decision\\FailureKind",
+            "kinds": [
+                "enum",
+                "kernel_value"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Kernel\\Decision\\Grant",
+            "kinds": [
+                "kernel_value"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Kernel\\Decision\\PermissionAuthority",
+            "kinds": [
+                "enum",
+                "kernel_value"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Kernel\\Decision\\RestrictionResult",
+            "kinds": [
+                "kernel_value"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Kernel\\Decision\\RoleContribution",
+            "kinds": [
+                "kernel_value"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Kernel\\Decision\\StateToken",
+            "kinds": [
+                "kernel_value"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Kernel\\Grammar\\PermissionGrammar",
+            "kinds": [
+                "kernel_value"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Kernel\\Identity\\AccessScope",
+            "kinds": [
+                "kernel_value"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Kernel\\Identity\\ActorRef",
+            "kinds": [
+                "kernel_value"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Kernel\\Identity\\AnyAssignmentScope",
+            "kinds": [
+                "kernel_value"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Kernel\\Identity\\AssignmentScopeRef",
+            "kinds": [
+                "kernel_value"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Kernel\\Identity\\IdentityCodec",
+            "kinds": [
+                "kernel_value"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Kernel\\Identity\\PermissionKey",
+            "kinds": [
+                "kernel_value",
+                "json_serializable"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Kernel\\Identity\\PermissionPattern",
+            "kinds": [
+                "kernel_value"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Kernel\\Identity\\RoleKey",
+            "kinds": [
+                "kernel_value"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Kernel\\Identity\\SubjectRef",
+            "kinds": [
+                "kernel_value"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Kernel\\Identity\\TenantRef",
+            "kinds": [
+                "kernel_value"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Kernel\\Internal\\Narrow",
+            "kinds": [
+                "kernel_value"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Kernel\\Internal\\PatternMatcher",
+            "kinds": [
+                "kernel_value"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Kernel\\Permissions\\PermissionSet",
+            "kinds": [
+                "kernel_value"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Laravel\\Console\\InvalidCommandInput",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Laravel\\Http\\DecisionFailedException",
+            "kinds": [
+                "exception"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Panels\\Reads",
+            "kinds": [
+                "enum"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Panels\\StateRefresh",
+            "kinds": [
+                "enum"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Schema\\AssignmentScopeBindingSchema",
+            "kinds": [
+                "json_serializable"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Schema\\AssignmentScopeTypeSchema",
+            "kinds": [
+                "json_serializable"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Schema\\FieldSchema",
+            "kinds": [
+                "json_serializable"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Schema\\FieldTarget",
+            "kinds": [
+                "enum"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Schema\\PanelSchema",
+            "kinds": [
+                "json_serializable"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Schema\\PermissionSchema",
+            "kinds": [
+                "json_serializable"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Schema\\RoleSchema",
+            "kinds": [
+                "json_serializable"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Schema\\SubjectTypeSchema",
+            "kinds": [
+                "json_serializable"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Schema\\TenantTypeSchema",
+            "kinds": [
+                "json_serializable"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Storage\\Models\\Permission",
+            "kinds": [
+                "json_serializable"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Storage\\Models\\PermissionGrant",
+            "kinds": [
+                "json_serializable"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Storage\\Models\\RoleGrant",
+            "kinds": [
+                "json_serializable"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Tenancy\\TenantMode",
+            "kinds": [
+                "enum"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Testing\\FakeSubject",
+            "kinds": [
+                "json_serializable"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Testing\\Internal\\Contracts\\ContractPermission",
+            "kinds": [
+                "enum"
+            ]
+        },
+        {
+            "fqcn": "AzGuard\\Testing\\Internal\\Contracts\\OtherPermission",
+            "kinds": [
+                "enum"
+            ]
+        }
+    ]
+}

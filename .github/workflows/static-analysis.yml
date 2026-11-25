@@ -1,0 +1,68 @@
+name: Static Analysis
+
+on:
+  push:
+    branches: [main, 'feat/**', 'fix/**', 'hotfix/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  # release.yml qualifies every tag with this workflow.
+  workflow_call:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  larastan:
+    name: Larastan (PHPStan level 9)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout Packman
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: axiomasoft/packman
+          ref: v0.1.1
+          path: build/ci/packman
+          persist-credentials: false
+
+      - name: Expose the sibling Composer repository
+        run: ln -sT "$GITHUB_WORKSPACE/build/ci/packman" "$GITHUB_WORKSPACE/../packman"
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.4'
+          tools: composer:v2
+          coverage: none
+
+      - name: Get Composer cache directory
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> $GITHUB_OUTPUT
+
+      - name: Cache Composer
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: ${{ runner.os }}-composer-phpstan-${{ hashFiles('composer.lock', '**/composer.json') }}
+          restore-keys: |
+            ${{ runner.os }}-composer-phpstan-
+            ${{ runner.os }}-composer-
+
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-interaction --no-progress
+
+      - name: Run Larastan
+        run: vendor/bin/phpstan analyse -c phpstan.neon --memory-limit=1G --no-progress
+
+      - name: Type coverage (Pest)
+        run: composer test:types
