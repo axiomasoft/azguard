@@ -12,8 +12,15 @@ use AzGuard\Kernel\Identity\AccessScope;
 use AzGuard\Kernel\Identity\SubjectRef;
 use AzGuard\Kernel\Identity\TenantRef;
 use AzGuard\Panels\PanelBuilder;
+use AzGuard\Panels\StateRefresh;
+use AzGuard\Sources\Database\DatabaseSource;
+use AzGuard\Storage\Schema\StorageSchema;
 use AzGuard\Tests\Fixtures\Authorization\AuthorizationWorld;
+use AzGuard\Tests\Fixtures\Authorization\Cache\CacheWorld;
 use AzGuard\Tests\Fixtures\Authorization\Cache\FencedCacheSource;
+use AzGuard\Tests\Fixtures\Sources\Database\DatabaseWorld;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Support\Facades\DB;
 
 final class TestMutableSaltProvider implements CacheKeySaltProvider
 {
@@ -98,3 +105,40 @@ it('invalidates cached permission sets on salt change while remaining compatible
     expect($engine->decide($panel, $request)->allowed())->toBeFalse()
         ->and($source->grantReads)->toBe(2);
 });
+
+it('skips cache publication when a host salt changes during source materialization', function (): void {
+    app()->instance(CacheKeySaltProvider::class, new TestMutableSaltProvider);
+    $source = new FencedCacheSource;
+    $source->reuse = Volatility::Stable;
+    $source->read = static function () use ($source): iterable {
+        yield AuthorizationWorld::grant();
+        TestMutableSaltProvider::$dimensions['epoch'] = '2';
+        $source->read = null;
+    };
+    [$engine, $panel, $request] = AuthorizationWorld::compile($source, static fn (PanelBuilder $builder): PanelBuilder => $builder->cache('array'));
+
+    expect($engine->decide($panel, $request)->allowed())->toBeTrue()
+        ->and($engine->decide($panel, $request)->allowed())->toBeFalse()
+        ->and($source->grantReads)->toBe(2);
+});
+
+it('skips database cache publication when a host salt changes during the assignment read', function (bool $batch): void {
+    app()->instance(CacheKeySaltProvider::class, new TestMutableSaltProvider);
+    app(StorageSchema::class)->create('default');
+    DatabaseWorld::insert('permission', [DatabaseWorld::row('permission')]);
+    [$engine, $panel] = CacheWorld::database(DatabaseSource::make(), StateRefresh::Check);
+    $request = DatabaseWorld::request();
+    $reads = 0;
+    DB::listen(static function (QueryExecuted $query) use (&$reads): void {
+        if (str_starts_with(strtolower($query->sql), 'select') && str_contains($query->sql, 'azg_role_grants') && ++$reads === 1) {
+            TestMutableSaltProvider::$dimensions['epoch'] = '2';
+        }
+    });
+
+    $decision = $batch ? $engine->decideMany([$request])->get(0) : $engine->decide($panel, $request);
+
+    expect($decision->allowed())->toBeTrue()
+        ->and($reads)->toBe(1)
+        ->and($engine->decide($panel, $request)->allowed())->toBeTrue()
+        ->and($reads)->toBe(2);
+})->with([false, true]);

@@ -353,7 +353,8 @@ final class PredicateCompiler
             return ['uuid', '{'.implode(',', array_map(strtolower(...), $values)).'}'];
         }
 
-        if (in_array($columnType, ['varchar', 'character varying', 'text', 'bpchar', 'char', 'character'], true)) {
+        // Fixed-width character types need native IN equality, which ignores trailing spaces.
+        if (in_array($columnType, ['varchar', 'character varying', 'text'], true)) {
             if (! array_all($values, static fn (mixed $item): bool => is_string($item) && ! str_contains($item, "\0"))) {
                 return null;
             }

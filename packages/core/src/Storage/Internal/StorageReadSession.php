@@ -265,6 +265,11 @@ final class StorageReadSession
     /** @internal Ensures storage_state matches inside a snapshot when a transaction context initializer is configured. */
     public function ensureSchema(): void
     {
+        if ($this->schemaChecked) {
+            $this->assertUsable();
+
+            return;
+        }
         $this->inContextSnapshot(function (): void {
             $this->assertSchema();
         });

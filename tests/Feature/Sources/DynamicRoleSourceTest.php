@@ -12,6 +12,8 @@ use AzGuard\Diagnostics\DoctorContext;
 use AzGuard\Diagnostics\Internal\Checks\PanelsSources;
 use AzGuard\Exceptions\Authorization\ConsistencyException;
 use AzGuard\Exceptions\Authorization\VisibilityNotSupportedException;
+use AzGuard\Kernel\Decision\AccessRequest;
+use AzGuard\Kernel\Decision\DecisionReason;
 use AzGuard\Kernel\Identity\AssignmentScopeRef;
 use AzGuard\Kernel\Identity\PermissionKey;
 use AzGuard\Kernel\Identity\SubjectRef;
@@ -36,6 +38,9 @@ final class TestDynamicRoleSource implements DynamicRoleSource
     public int $revisionCalls = 0;
 
     public ?int $bumpAfterRevisionCalls = null;
+
+    /** @var array<string, int> */
+    public array $projectRevisions = [];
 
     /** @var list<int> */
     public array $allowedProjects = [1];
@@ -66,7 +71,7 @@ final class TestDynamicRoleSource implements DynamicRoleSource
             $this->allowedProjects = [];
         }
 
-        return $this->revision;
+        return $this->projectRevisions[$context->scope()->context->id() ?? ''] ?? $this->revision;
     }
 
     public function grants(SubjectRef $subject, array $scopes, EvaluationContext $context): iterable
@@ -238,4 +243,27 @@ it('publishes grants under the exact catalogRevision verified by fenced() even i
     app()->forgetScopedInstances();
     expect($azguard->panel('admin')->for($user)->hasPermission('orders.view', $clientOne))->toBeFalse()
         ->and($racingSource->grantReads)->toBe(2);
+});
+
+it('resolves catalog revisions separately for scopes sharing one batch attempt', function (): void {
+    $source = new TestDynamicRoleSource;
+    $source->allowedProjects = [1, 2];
+    $source->projectRevisions = ['1' => 7, '2' => 7];
+    [, $panel, $engine] = W::compile(new VisibilitySource, static fn (PanelBuilder $builder): PanelBuilder => $builder->cache('array'), extra: [$source]);
+    $permission = PermissionKey::of('admin', 'orders.view');
+    $one = AccessRequest::for(W::subject(), $permission)->inScope(W::scope(1));
+    $two = AccessRequest::for(W::subject(), $permission)->inScope(W::scope(2));
+
+    expect($engine->decide($panel, $two)->reason)->toBe(DecisionReason::Granted);
+    $source->projectRevisions['2'] = 8;
+    $source->allowedProjects = [1];
+
+    $set = $engine->decideMany([$one, $two]);
+    expect($set->get(0)->reason)->toBe(DecisionReason::Granted)
+        ->and($set->get(1)->reason)->toBe(DecisionReason::NotGranted)
+        ->and($source->grantReads)->toBe(3);
+
+    expect($engine->decide($panel, $one)->reason)->toBe(DecisionReason::Granted)
+        ->and($engine->decide($panel, $two)->reason)->toBe(DecisionReason::NotGranted)
+        ->and($source->grantReads)->toBe(3);
 });

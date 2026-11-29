@@ -296,3 +296,30 @@ it('passes non-null panel on single-panel reads and runs distinct initializer co
     expect(fn () => $sessionA->snapshot(static fn (): null => null, [$sessionB]))
         ->toThrow(InvalidConfigurationException::class);
 });
+
+it('reuses a checked schema without opening a snapshot and still rejects an unknown transaction', function (): void {
+    seedDynamicSqliteConnections();
+    config()->set('azguard.storages.default', [
+        'connection' => 'tenant_a',
+        'transaction_initializer' => TestDynamicTransactionInitializer::class,
+    ]);
+    app()->forgetInstance(AzGuardConfig::class);
+    app()->forgetInstance(StorageRegistry::class);
+    app(StorageSchema::class)->create('default');
+    $storage = app(StorageRegistry::class)->get('default');
+    $session = $storage->readSession(Reads::Primary, 'admin');
+
+    $session->ensureSchema();
+    $session->ensureSchema();
+
+    expect(TestDynamicTransactionInitializer::$events)->toBe(['initialize:sqlite:admin']);
+
+    $connection = $storage->connection();
+    $connection->beginTransaction();
+
+    try {
+        expect($session->ensureSchema(...))->toThrow(InvalidConfigurationException::class, 'unrecognized transaction');
+    } finally {
+        $connection->rollBack();
+    }
+});

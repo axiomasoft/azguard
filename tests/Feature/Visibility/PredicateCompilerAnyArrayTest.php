@@ -123,12 +123,12 @@ it('selects PG ANY only for compatible column and element types and retains wher
     expect(DB::connection()->getDriverName())->toBe('pgsql');
 
     Schema::dropIfExists('pg_array_compat');
-    DB::statement('CREATE TABLE pg_array_compat (id bigint primary key, published_on date null, tag varchar(64) null, payload jsonb null)');
+    DB::statement('CREATE TABLE pg_array_compat (id bigint primary key, published_on date null, tag varchar(64) null, code char(8) null, payload jsonb null)');
 
     try {
         DB::table('pg_array_compat')->insert([
-            ['id' => 1, 'published_on' => '2026-01-15', 'tag' => '1', 'payload' => '"00000000-0000-4000-8000-000000000001"'],
-            ['id' => 9223372036854775807, 'published_on' => '2026-02-20', 'tag' => '2', 'payload' => '"other"'],
+            ['id' => 1, 'published_on' => '2026-01-15', 'tag' => '1', 'code' => 'A', 'payload' => '"00000000-0000-4000-8000-000000000001"'],
+            ['id' => 9223372036854775807, 'published_on' => '2026-02-20', 'tag' => '2', 'code' => 'B', 'payload' => '"other"'],
         ]);
 
         $model = new class extends Model
@@ -146,6 +146,12 @@ it('selects PG ANY only for compatible column and element types and retains wher
         $dateQuery = $compiler->constrain($model->newQuery(), P::in('published_on', ['2026-01-15']));
         expect($dateQuery->toSql())->not->toContain('ANY(?::text[])')
             ->and($dateQuery->pluck('id')->all())->toBe([1]);
+
+        $padded = P::in('code', ['A ', 'C']);
+        $fixedWidth = $compiler->constrain($model->newQuery(), $padded);
+        expect($fixedWidth->toSql())->toContain('in (?, ?)')
+            ->and($fixedWidth->pluck('id')->all())->toBe([1])
+            ->and($compiler->constrain($model->newQuery(), P::not($padded))->pluck('id')->all())->toBe([9223372036854775807]);
 
         // Bigint column with valid signed 64-bit max string uses = ANY(?::bigint[]).
         $maxIntQuery = $compiler->constrain($model->newQuery(), P::in('id', ['9223372036854775807']));
