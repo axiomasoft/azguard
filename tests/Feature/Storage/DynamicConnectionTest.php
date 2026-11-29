@@ -2,11 +2,15 @@
 
 declare(strict_types=1);
 
+use AzGuard\Authorization\Internal\Authorizer;
 use AzGuard\AzGuard;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Contracts\Storage\TransactionContextInitializer;
 use AzGuard\Exceptions\Configuration\InvalidConfigurationException;
+use AzGuard\Kernel\Decision\AccessRequest;
 use AzGuard\Kernel\Decision\DecisionReason;
+use AzGuard\Kernel\Identity\PermissionKey;
+use AzGuard\Kernel\Identity\SubjectRef;
 use AzGuard\Panels\Internal\PanelRegistry;
 use AzGuard\Panels\PanelBuilder;
 use AzGuard\Panels\Reads;
@@ -17,6 +21,7 @@ use AzGuard\Storage\Internal\StorageRegistry;
 use AzGuard\Storage\Schema\StorageSchema;
 use AzGuard\Tests\Fixtures\Panels\AdminPanel;
 use AzGuard\Tests\Fixtures\Panels\BootsPanels;
+use AzGuard\Tests\Fixtures\Panels\CabinetPanel;
 use AzGuard\Tests\Fixtures\Panels\FixturePanel;
 use AzGuard\Tests\Fixtures\Panels\PanelWorld;
 use AzGuard\Tests\Fixtures\Panels\User;
@@ -215,4 +220,79 @@ it('runs transaction initializer before lockPanel on every retry attempt and pre
     }
 
     expect(TestDynamicConnectionResolver::$activeConnection)->toBe($beforeTenant);
+});
+
+it('passes non-null panel on single-panel reads and runs distinct initializer contexts in sequential snapshots on a shared PDO', function (): void {
+    seedDynamicSqliteConnections();
+
+    config()->set('azguard.storages', [
+        'default' => [
+            'connection' => 'tenant_a',
+            'connection_resolver' => null,
+            'transaction_initializer' => TestDynamicTransactionInitializer::class,
+            'table_prefix' => 'azg_',
+            'host_keys' => 'string',
+        ],
+        'reporting' => [
+            'connection' => 'tenant_a',
+            'connection_resolver' => null,
+            'transaction_initializer' => TestDynamicTransactionInitializer::class,
+            'table_prefix' => 'rep_',
+            'host_keys' => 'string',
+        ],
+    ]);
+    app()->forgetInstance(AzGuardConfig::class);
+    app()->forgetInstance(StorageRegistry::class);
+
+    app(StorageSchema::class)->create('default');
+    app(StorageSchema::class)->create('reporting');
+
+    [, , $registry] = PanelWorld::compile([
+        AdminPanel::class => static fn (PanelBuilder $panel): PanelBuilder => $panel
+            ->for(User::class)
+            ->default()
+            ->resourcePrefix(false)
+            ->permissions([DatabasePermission::class, DatabaseSource::make()])
+            ->policies([PolicyBinding::for(DatabasePermission::Policy, DatabasePolicy::class)]),
+        CabinetPanel::class => static fn (PanelBuilder $panel): PanelBuilder => $panel
+            ->for(User::class)
+            ->resourcePrefix(false)
+            ->permissions([DatabasePermission::class, DatabaseSource::make()->storage('reporting')])
+            ->policies([PolicyBinding::for(DatabasePermission::Policy, DatabasePolicy::class)]),
+    ]);
+    app()->instance(PanelRegistry::class, $registry);
+    app()->forgetInstance(Authorizer::class);
+
+    $user = User::on('tenant_a')->findOrFail(1);
+    $azguard = app(AzGuard::class);
+
+    // Single-panel read must pass the known panel id to TransactionContextInitializer.
+    TestDynamicTransactionInitializer::$events = [];
+    expect($azguard->panel('admin')->for($user)->hasPermission(DatabasePermission::View))->toBeFalse()
+        ->and(TestDynamicTransactionInitializer::$events)->not->toBeEmpty()
+        ->and(TestDynamicTransactionInitializer::$events[0])->toBe('initialize:sqlite:admin');
+
+    // Grant in reporting storage only, then evaluate both panels in one decideMany() sharing the same PDO.
+    $azguard->actingAs('batch-ctx-test', fn () => $azguard->panel('cabinet')->for($user)->grantPermission(DatabasePermission::View));
+
+    TestDynamicTransactionInitializer::$events = [];
+    app()->forgetScopedInstances();
+    $subject = SubjectRef::of('user', '1');
+    $set = app(Authorizer::class)->decideMany([
+        AccessRequest::for($subject, PermissionKey::of('admin', DatabasePermission::View->value)),
+        AccessRequest::for($subject, PermissionKey::of('cabinet', DatabasePermission::View->value)),
+    ]);
+
+    expect($set->get(0)->allowed())->toBeFalse()
+        ->and($set->get(1)->allowed())->toBeTrue()
+        ->and(TestDynamicTransactionInitializer::$events)->toContain('initialize:sqlite:admin', 'initialize:sqlite:cabinet');
+
+    // Direct StorageReadSession::snapshot() refuses mixing distinct initializer contexts on one snapshot.
+    $storageDefault = app(StorageRegistry::class)->get('default');
+    $storageReporting = app(StorageRegistry::class)->get('reporting');
+    $sessionA = $storageDefault->readSession(Reads::Primary, 'admin');
+    $sessionB = $storageReporting->readSession(Reads::Primary, 'cabinet');
+
+    expect(fn () => $sessionA->snapshot(static fn (): null => null, [$sessionB]))
+        ->toThrow(InvalidConfigurationException::class);
 });

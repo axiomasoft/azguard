@@ -118,3 +118,53 @@ it('compiles 1500 UUID IN predicates as single-bind = ANY(?::uuid[]) on PG 19 an
         Schema::dropIfExists('pg_array_items');
     }
 })->group('pg');
+
+it('selects PG ANY only for compatible column and element types and retains whereIn for dates, 64-bit string bounds, and mismatched types', function (): void {
+    expect(DB::connection()->getDriverName())->toBe('pgsql');
+
+    Schema::dropIfExists('pg_array_compat');
+    DB::statement('CREATE TABLE pg_array_compat (id bigint primary key, published_on date null, tag varchar(64) null, payload jsonb null)');
+
+    try {
+        DB::table('pg_array_compat')->insert([
+            ['id' => 1, 'published_on' => '2026-01-15', 'tag' => '1', 'payload' => '"00000000-0000-4000-8000-000000000001"'],
+            ['id' => 9223372036854775807, 'published_on' => '2026-02-20', 'tag' => '2', 'payload' => '"other"'],
+        ]);
+
+        $model = new class extends Model
+        {
+            protected $table = 'pg_array_compat';
+
+            public $timestamps = false;
+
+            protected $guarded = [];
+        };
+
+        $compiler = new PredicateCompiler;
+
+        // Date column with ISO date strings retains whereIn instead of emitting invalid text[] comparison.
+        $dateQuery = $compiler->constrain($model->newQuery(), P::in('published_on', ['2026-01-15']));
+        expect($dateQuery->toSql())->not->toContain('ANY(?::text[])')
+            ->and($dateQuery->pluck('id')->all())->toBe([1]);
+
+        // Bigint column with valid signed 64-bit max string uses = ANY(?::bigint[]).
+        $maxIntQuery = $compiler->constrain($model->newQuery(), P::in('id', ['9223372036854775807']));
+        expect($maxIntQuery->toSql())->toContain('= ANY(?::bigint[])')
+            ->and($maxIntQuery->pluck('id')->all())->toBe([9223372036854775807]);
+
+        // Overflow integer string (> 64-bit signed max) falls back cleanly instead of emitting text[].
+        $overflowSql = $compiler->constrain($model->newQuery(), P::in('id', ['9223372036854775808']))->toSql();
+        expect($overflowSql)->not->toContain('ANY(?::text[])')
+            ->and($overflowSql)->not->toContain('ANY(?::bigint[])');
+
+        // Text/varchar column with integer elements retains whereIn instead of emitting bigint[].
+        $intOnVarcharSql = $compiler->constrain($model->newQuery(), P::in('tag', [1, 2]))->toSql();
+        expect($intOnVarcharSql)->not->toContain('ANY(?::bigint[])');
+
+        // Non-UUID jsonb column with UUID string retains whereIn instead of emitting uuid[].
+        $uuidOnJsonbSql = $compiler->constrain($model->newQuery(), P::in('payload', ['00000000-0000-4000-8000-000000000001']))->toSql();
+        expect($uuidOnJsonbSql)->not->toContain('ANY(?::uuid[])');
+    } finally {
+        Schema::dropIfExists('pg_array_compat');
+    }
+})->group('pg');

@@ -73,6 +73,9 @@ final class ReadAttempt
     /** @var array<string, StateToken> the state each fenced source was materialized at, by source id */
     private array $observed = [];
 
+    /** @var array<string, string> the catalog revision each DynamicRoleSource was materialized at, by source id */
+    private array $observedRevisions = [];
+
     /** @var array<int|string, array{key: string, source: ProvidesGrants|ProvidesRoleGrants, items: list<Grant|RoleContribution>}> */
     private array $pending = [];
 
@@ -299,9 +302,9 @@ final class ReadAttempt
 
                     continue;
                 }
-                // A PDO can host only one snapshot at a time. Different logical read modes on the same
-                // handle must see the same snapshot, while retaining their own state and cache identities.
-                $groups[$session->handleIdentity()][] = [$attempt, $source, $requests[0][0]->subject(), $requests];
+                // A PDO can host only one snapshot at a time, and distinct initializer contexts
+                // require sequential snapshots on that handle so transaction-local state never bleeds.
+                $groups[$session->handleIdentity()."\0".$session->contextIdentity()][] = [$attempt, $source, $requests[0][0]->subject(), $requests];
             }
         }
         foreach ($groups as $members) {
@@ -481,7 +484,7 @@ final class ReadAttempt
             if ($source instanceof DatabaseSource) {
                 $items = $this->databaseItems($source, $request, $frame);
             } else {
-                $items = $this->fenced($source, fn (): array => $this->external($source, $request, $frame, $trace));
+                $items = $this->fenced($source, fn (): array => $this->external($source, $request, $frame, $trace), $frame);
             }
             foreach ($items as $item) {
                 if ($source instanceof DatabaseSource) {
@@ -566,7 +569,7 @@ final class ReadAttempt
             } elseif ($source instanceof FolderSource) {
                 $selections = $source->exactSelections($request->subject(), $type, $frame);
             } else {
-                $selection = $this->fenced($source, fn (): ?AssignmentScopeSelection => $source->contextsCovering($request->subject(), $request->permission(), $type ?? 'global', $frame));
+                $selection = $this->fenced($source, fn (): ?AssignmentScopeSelection => $source->contextsCovering($request->subject(), $request->permission(), $type ?? 'global', $frame), $frame);
                 $selections = [$selection];
             }
 
@@ -744,7 +747,7 @@ final class ReadAttempt
         }
 
         if ($source instanceof DynamicRoleSource) {
-            $saltDimensions['source:catalog_revision'] = (string) $source->catalogRevision($context);
+            $saltDimensions['source:catalog_revision'] = $this->observedRevisions[$source->id()] ?? (string) $source->catalogRevision($context);
         }
 
         return PermissionSetCache::key(
@@ -779,6 +782,17 @@ final class ReadAttempt
         $this->states[$source->id()] = $state;
     }
 
+    private function observeRevision(Source $source, string $revision): void
+    {
+        $previous = $this->observedRevisions[$source->id()] ?? null;
+
+        if ($previous !== null && $previous !== $revision) {
+            throw new ConsistencyException('The source changed between two reads of one operation.');
+        }
+
+        $this->observedRevisions[$source->id()] = $revision;
+    }
+
     private static function sameEpoch(StateToken $a, StateToken $b): bool
     {
         return $a->storageId() === $b->storageId() && $a->panel() === $b->panel() && $a->incarnation() === $b->incarnation()
@@ -794,26 +808,32 @@ final class ReadAttempt
      * @param  Closure(): T  $read
      * @return T
      */
-    private function fenced(Source $source, Closure $read): mixed
+    private function fenced(Source $source, Closure $read, ?EvaluationFrame $frame = null): mixed
     {
         if (! $source instanceof FencesReads && ! $source instanceof DynamicRoleSource) {
             return $read();
         }
+        $contextBase = $frame ?? $this->initial;
         $earlier = $source instanceof FencesReads ? $this->unread($source) : null;
         for ($attempt = 0; $attempt < 3; $attempt++) {
             $before = $source instanceof FencesReads
                 ? ($attempt === 0 && $earlier !== null ? $earlier : $source->state($this->initial->panel(), $this->initial->scope()->tenant))
                 : null;
-            $revision = $source instanceof DynamicRoleSource ? (string) $source->catalogRevision($this->initial) : null;
+            $revisionContext = $source instanceof DynamicRoleSource ? $contextBase->withState($before ?? $contextBase->state()) : null;
+            $revision = $source instanceof DynamicRoleSource && $revisionContext !== null ? (string) $source->catalogRevision($revisionContext) : null;
             $result = $read();
 
             $stateUnchanged = ! ($source instanceof FencesReads)
                 || ($before !== null && $before->equals($source->state($this->initial->panel(), $this->initial->scope()->tenant)));
-            $revisionUnchanged = $revision === null || $revision === (string) $source->catalogRevision($this->initial);
+            $revisionUnchanged = ! ($source instanceof DynamicRoleSource) || $revisionContext === null || $revision === (string) $source->catalogRevision($revisionContext);
 
             if ($stateUnchanged && $revisionUnchanged) {
                 if ($before !== null) {
                     $this->observe($source, $before);
+                }
+
+                if ($revision !== null) {
+                    $this->observeRevision($source, $revision);
                 }
 
                 return $result;

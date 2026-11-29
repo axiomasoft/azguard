@@ -9,7 +9,7 @@ use Packman\Attributes\Internal;
 use ReflectionProperty;
 use RuntimeException;
 
-/** Query construction only; the unguarded core query executes after validation. */
+/** Query building only; the unguarded core query executes after validation. */
 #[Internal]
 final class PredicateQuery extends Builder
 {

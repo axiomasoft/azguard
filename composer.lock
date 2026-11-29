@@ -77,7 +77,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/core",
-                "reference": "fbf752731bbc335ac739e3e95c34133c77525e9e"
+                "reference": "75007e44f5d674fa550c262a2ac1b627b705f372"
             },
             "require": {
                 "axiomasoft/packman": "^0.1",
@@ -94,7 +94,7 @@
                 "illuminate/queue": "^13.0",
                 "illuminate/routing": "^13.0",
                 "illuminate/support": "^13.0",
-                "php": "^8.4"
+                "php": ">=8.4 <8.7"
             },
             "suggest": {
                 "dragonmantank/cron-expression": "Required to validate cron expressions and run Laravel scheduled maintenance without laravel/framework."
@@ -189,7 +189,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/audit",
-                "reference": "374bbef823178d82e6218d58205a2051217f4294"
+                "reference": "ffbede341d9e2c96567844bad0ff4c364f57e6ab"
             },
             "require": {
                 "axiomasoft/azguard": "^2.0",
@@ -201,7 +201,7 @@
                 "illuminate/database": "^13.0",
                 "illuminate/filesystem": "^13.0",
                 "illuminate/support": "^13.0",
-                "php": "^8.4"
+                "php": ">=8.4 <8.7"
             },
             "type": "library",
             "extra": {
@@ -263,7 +263,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/filament",
-                "reference": "360065d40e8269d0da4b42a70a2abf1afb522ae4"
+                "reference": "a2b2d55749849d9d532971961744ed7cea2694bb"
             },
             "require": {
                 "axiomasoft/azguard": "^2.0",
@@ -271,7 +271,7 @@
                 "axiomasoft/packman-filament": "^0.1",
                 "axiomasoft/packman-plugins": "^0.1.1",
                 "filament/filament": "^5.8.4",
-                "php": "^8.4"
+                "php": ">=8.4 <8.7"
             },
             "type": "library",
             "extra": {
@@ -338,7 +338,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/scopes",
-                "reference": "28cda4b8924a4d2719819a7dd268be0928efa0c4"
+                "reference": "e84c9b2c84c2c43722ad6d6f5ae285f48ea61537"
             },
             "require": {
                 "axiomasoft/azguard": "^2.0",
@@ -346,7 +346,7 @@
                 "axiomasoft/packman-plugins": "^0.1.1",
                 "illuminate/contracts": "^13.0",
                 "illuminate/database": "^13.0",
-                "php": "^8.4"
+                "php": ">=8.4 <8.7"
             },
             "type": "library",
             "extra": {
@@ -8903,7 +8903,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/devtools",
-                "reference": "98a835a8d04a5e7da9cdce8b676bacb27907fc51"
+                "reference": "4ead2282812339b2c41c1c772d81d5e1ec804a58"
             },
             "require": {
                 "axiomasoft/azguard": "^2.0",
@@ -8914,7 +8914,7 @@
                 "illuminate/contracts": "^13.0",
                 "illuminate/filesystem": "^13.0",
                 "illuminate/support": "^13.0",
-                "php": "^8.4",
+                "php": ">=8.4 <8.7",
                 "symfony/process": "^7.0|^8.0"
             },
             "type": "library",

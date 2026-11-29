@@ -43,8 +43,15 @@ final class StorageReadSession
     private bool $inSnapshot = false;
 
     /** @param Closure(string, ?string): Model $models */
-    public function __construct(private readonly Storage $storage, private readonly Reads $reads, private readonly Closure $models)
-    {
+    public function __construct(
+        private readonly Storage $storage,
+        private readonly Reads $reads,
+        private readonly Closure $models,
+        private readonly ?string $panel = null,
+    ) {
+        if ($panel !== null) {
+            PermissionGrammar::assertPanelId($panel);
+        }
         $authority = $storage->connection();
         $this->sourceConnection = $authority;
         $this->transaction = $storage->authorityTransaction();
@@ -109,6 +116,20 @@ final class StorageReadSession
         return $this->transaction === null && $this->baselineIdentity === null && ! $this->inSnapshot;
     }
 
+    public function panel(): ?string
+    {
+        return $this->panel;
+    }
+
+    public function contextIdentity(): string
+    {
+        if (! $this->storage->hasTransactionInitializer()) {
+            return 'plain';
+        }
+
+        return IdentityCodec::compose([spl_object_id($this->storage), $this->panel]);
+    }
+
     /**
      * Runs `$read` in one read-only snapshot transaction on the pinned PDO (audits/2026-10-09-consistency-design.md,
      * step 2), so every row it reads belongs to one committed state:
@@ -130,16 +151,21 @@ final class StorageReadSession
      * @param  list<self>  $participants  logical sessions sharing this physical handle
      * @return T
      */
-    public function snapshot(Closure $read, array $participants = []): mixed
+    public function snapshot(Closure $read, array $participants = [], ?string $panel = null): mixed
     {
         $this->assertIsolation();
         $sessions = [spl_object_id($this) => $this];
         foreach ($participants as $session) {
             $sessions[spl_object_id($session)] = $session;
         }
+        $context = $this->contextIdentity();
         foreach ($sessions as $session) {
             if (! $session->canSnapshot() || $session->pdo !== $this->pdo) {
                 throw InvalidConfigurationException::failing('authority_transaction', 'Snapshot participants need the same handle without an open transaction.');
+            }
+
+            if ($session->contextIdentity() !== $context) {
+                throw InvalidConfigurationException::failing('authority_transaction', 'Snapshot participants cannot mix distinct transaction initializer contexts.');
             }
             $session->assertNoTransaction($session->pdo);
         }
@@ -156,14 +182,8 @@ final class StorageReadSession
         $committed = false;
 
         try {
-            $initialized = [];
-            foreach ($sessions as $session) {
-                $storageId = spl_object_id($session->storage);
-
-                if (! isset($initialized[$storageId])) {
-                    $session->storage->initializeTransactionContext($this->connection);
-                    $initialized[$storageId] = true;
-                }
+            if ($this->storage->hasTransactionInitializer()) {
+                $this->storage->initializeTransactionContext($this->connection, $panel ?? $this->panel);
             }
 
             $result = $read();
@@ -198,6 +218,13 @@ final class StorageReadSession
         $this->assertNoTransaction($this->pdo);
 
         return $this->connection->table($this->storage->prefix().$base);
+    }
+
+    public function query(): Builder
+    {
+        $this->assertNoTransaction($this->pdo);
+
+        return $this->connection->query();
     }
 
     /** Stable route namespace; credentials are never retained in a cache entry. */
@@ -261,7 +288,7 @@ final class StorageReadSession
             $row = $this->table('panel_state')->where('panel', $panel)->first();
 
             return $row === null ? null : PanelState::fromRow($row);
-        });
+        }, $panel);
     }
 
     /**
@@ -287,7 +314,7 @@ final class StorageReadSession
                 ->first(['ps.panel', 'ps.version', 'ps.incarnation', 'ps.updated_at', 'ps.epoch', 'sr.revision']);
 
             return $row === null ? [null, 0] : [PanelState::fromRow($row), Narrow::int($row->revision ?? 0, 'subject_revisions.revision')];
-        });
+        }, $panel);
     }
 
     /**
@@ -330,7 +357,7 @@ final class StorageReadSession
             }
 
             return [$state, $revisions];
-        });
+        }, $panel);
     }
 
     /**
@@ -339,10 +366,10 @@ final class StorageReadSession
      * @param  Closure(): T  $read
      * @return T
      */
-    private function inContextSnapshot(Closure $read): mixed
+    private function inContextSnapshot(Closure $read, ?string $panel = null): mixed
     {
         if ($this->canSnapshot() && $this->storage->hasTransactionInitializer()) {
-            return $this->snapshot($read);
+            return $this->snapshot($read, panel: $panel);
         }
 
         return $read();

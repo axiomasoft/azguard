@@ -321,31 +321,53 @@ final class PredicateCompiler
      */
     private function postgresAnyArray(array $values, string $columnType): ?array
     {
-        if (array_all($values, static fn (mixed $item): bool => is_int($item))) {
-            return ['bigint', '{'.implode(',', $values).'}'];
+        if (in_array($columnType, ['int2', 'int4', 'int8', 'smallint', 'integer', 'bigint'], true)) {
+            $integers = [];
+            foreach ($values as $item) {
+                if (is_int($item)) {
+                    $integers[] = (string) $item;
+
+                    continue;
+                }
+
+                if (is_string($item)
+                    && preg_match('/\A(?:0|-?[1-9][0-9]{0,18})\z/', $item) === 1
+                    && filter_var($item, FILTER_VALIDATE_INT) !== false) {
+                    $integers[] = $item;
+
+                    continue;
+                }
+
+                return null;
+            }
+
+            return ['bigint', '{'.implode(',', $integers).'}'];
         }
 
-        if (! array_all($values, static fn (mixed $item): bool => is_string($item) && ! str_contains($item, "\0"))) {
-            return null;
+        if ($columnType === 'uuid') {
+            if (! array_all($values, static fn (mixed $item): bool => is_string($item) && preg_match('/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i', $item) === 1)) {
+                return null;
+            }
+
+            /** @var non-empty-list<string> $values */
+            return ['uuid', '{'.implode(',', array_map(strtolower(...), $values)).'}'];
         }
 
-        /** @var non-empty-list<string> $values */
-        if (in_array($columnType, ['int2', 'int4', 'int8', 'smallint', 'integer', 'bigint'], true)
-            && array_all($values, static fn (string $item): bool => preg_match('/\A(?:0|-?[1-9][0-9]{0,17})\z/', $item) === 1)) {
-            return ['bigint', '{'.implode(',', $values).'}'];
+        if (in_array($columnType, ['varchar', 'character varying', 'text', 'bpchar', 'char', 'character'], true)) {
+            if (! array_all($values, static fn (mixed $item): bool => is_string($item) && ! str_contains($item, "\0"))) {
+                return null;
+            }
+
+            /** @var non-empty-list<string> $values */
+            $quoted = array_map(
+                static fn (string $item): string => '"'.str_replace(['\\', '"'], ['\\\\', '\\"'], $item).'"',
+                $values,
+            );
+
+            return ['text', '{'.implode(',', $quoted).'}'];
         }
 
-        if (! in_array($columnType, ['varchar', 'character varying', 'text', 'bpchar', 'char', 'character', 'citext'], true)
-            && array_all($values, static fn (string $item): bool => preg_match('/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i', $item) === 1)) {
-            return ['uuid', '{'.implode(',', array_map('strtolower', $values)).'}'];
-        }
-
-        $quoted = array_map(
-            static fn (string $item): string => '"'.str_replace(['\\', '"'], ['\\\\', '\\"'], $item).'"',
-            $values,
-        );
-
-        return ['text', '{'.implode(',', $quoted).'}'];
+        return null;
     }
 
     private function relation(Model $model, string $path): Model

@@ -41,7 +41,7 @@
                 "stable_cache": {
                     "status": "unsupported",
                     "basis": "static_declaration",
-                    "reason": "Cross-request permission-set reuse requires grant authority, Stable volatility, FencesReads and a configured cache store; request reuse is separate.",
+                    "reason": "Cross-request permission-set reuse requires grant authority, Stable volatility, FencesReads or DynamicRoleSource and a configured cache store; request reuse is separate.",
                     "test_reference": "tests/Feature/Diagnostics/SourceCapabilitiesTest.php"
                 },
                 "tenant_inheritance": {
@@ -91,7 +91,7 @@
                 "stable_cache": {
                     "status": "conditional",
                     "basis": "static_declaration",
-                    "reason": "Cross-request permission-set reuse requires grant authority, Stable volatility, FencesReads and a configured cache store; request reuse is separate.",
+                    "reason": "Cross-request permission-set reuse requires grant authority, Stable volatility, FencesReads or DynamicRoleSource and a configured cache store; request reuse is separate.",
                     "test_reference": "tests/Feature/Diagnostics/SourceCapabilitiesTest.php"
                 },
                 "tenant_inheritance": {
@@ -138,7 +138,7 @@
                 "stable_cache": {
                     "status": "unsupported",
                     "basis": "static_declaration",
-                    "reason": "Cross-request permission-set reuse requires grant authority, Stable volatility, FencesReads and a configured cache store; request reuse is separate.",
+                    "reason": "Cross-request permission-set reuse requires grant authority, Stable volatility, FencesReads or DynamicRoleSource and a configured cache store; request reuse is separate.",
                     "test_reference": "tests/Feature/Diagnostics/SourceCapabilitiesTest.php"
                 },
                 "tenant_inheritance": {
@@ -184,7 +184,7 @@
                 "stable_cache": {
                     "status": "unsupported",
                     "basis": "static_declaration",
-                    "reason": "Cross-request permission-set reuse requires grant authority, Stable volatility, FencesReads and a configured cache store; request reuse is separate.",
+                    "reason": "Cross-request permission-set reuse requires grant authority, Stable volatility, FencesReads or DynamicRoleSource and a configured cache store; request reuse is separate.",
                     "test_reference": "tests/Feature/Diagnostics/SourceCapabilitiesTest.php"
                 },
                 "tenant_inheritance": {
@@ -230,7 +230,7 @@
                 "stable_cache": {
                     "status": "unsupported",
                     "basis": "static_declaration",
-                    "reason": "Cross-request permission-set reuse requires grant authority, Stable volatility, FencesReads and a configured cache store; request reuse is separate.",
+                    "reason": "Cross-request permission-set reuse requires grant authority, Stable volatility, FencesReads or DynamicRoleSource and a configured cache store; request reuse is separate.",
                     "test_reference": "tests/Feature/Diagnostics/SourceCapabilitiesTest.php"
                 },
                 "tenant_inheritance": {
@@ -273,7 +273,7 @@
                 "stable_cache": {
                     "status": "unsupported",
                     "basis": "static_declaration",
-                    "reason": "Cross-request permission-set reuse requires grant authority, Stable volatility, FencesReads and a configured cache store; request reuse is separate.",
+                    "reason": "Cross-request permission-set reuse requires grant authority, Stable volatility, FencesReads or DynamicRoleSource and a configured cache store; request reuse is separate.",
                     "test_reference": "tests/Feature/Diagnostics/SourceCapabilitiesTest.php"
                 },
                 "tenant_inheritance": {
@@ -321,7 +321,7 @@
                 "stable_cache": {
                     "status": "unsupported",
                     "basis": "static_declaration",
-                    "reason": "Cross-request permission-set reuse requires grant authority, Stable volatility, FencesReads and a configured cache store; request reuse is separate.",
+                    "reason": "Cross-request permission-set reuse requires grant authority, Stable volatility, FencesReads or DynamicRoleSource and a configured cache store; request reuse is separate.",
                     "test_reference": "tests/Feature/Diagnostics/SourceCapabilitiesTest.php"
                 },
                 "tenant_inheritance": {
@@ -368,7 +368,7 @@
                 "stable_cache": {
                     "status": "unsupported",
                     "basis": "static_declaration",
-                    "reason": "Cross-request permission-set reuse requires grant authority, Stable volatility, FencesReads and a configured cache store; request reuse is separate.",
+                    "reason": "Cross-request permission-set reuse requires grant authority, Stable volatility, FencesReads or DynamicRoleSource and a configured cache store; request reuse is separate.",
                     "test_reference": "tests/Feature/Diagnostics/SourceCapabilitiesTest.php"
                 },
                 "tenant_inheritance": {
@@ -417,7 +417,7 @@
                 "stable_cache": {
                     "status": "conditional",
                     "basis": "static_declaration",
-                    "reason": "Cross-request permission-set reuse requires grant authority, Stable volatility, FencesReads and a configured cache store; request reuse is separate.",
+                    "reason": "Cross-request permission-set reuse requires grant authority, Stable volatility, FencesReads or DynamicRoleSource and a configured cache store; request reuse is separate.",
                     "test_reference": "tests/Feature/Diagnostics/SourceCapabilitiesTest.php"
                 },
                 "tenant_inheritance": {
@@ -468,7 +468,7 @@
                 "stable_cache": {
                     "status": "unsupported",
                     "basis": "static_declaration",
-                    "reason": "Cross-request permission-set reuse requires grant authority, Stable volatility, FencesReads and a configured cache store; request reuse is separate.",
+                    "reason": "Cross-request permission-set reuse requires grant authority, Stable volatility, FencesReads or DynamicRoleSource and a configured cache store; request reuse is separate.",
                     "test_reference": "tests/Feature/Diagnostics/SourceCapabilitiesTest.php"
                 },
                 "tenant_inheritance": {

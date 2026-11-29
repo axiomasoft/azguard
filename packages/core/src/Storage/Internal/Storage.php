@@ -127,9 +127,9 @@ final class Storage
     }
 
     /** @internal Consumed authority reads share one PDO for their complete fence. */
-    public function readSession(Reads $reads): StorageReadSession
+    public function readSession(Reads $reads, ?string $panel = null): StorageReadSession
     {
-        return new StorageReadSession($this, $reads, fn (string $kind, ?string $class): Model => $this->makeModel($kind, $class));
+        return new StorageReadSession($this, $reads, fn (string $kind, ?string $class): Model => $this->makeModel($kind, $class), $panel);
     }
 
     /** @internal Only the storage's currently registered capability can authorize tentative reads. */
@@ -312,7 +312,7 @@ final class Storage
         $connection = $this->connection();
 
         if ($this->transactionInitializer !== null && $connection->transactionLevel() === 0) {
-            return $this->readSession(Reads::Primary)->state($panel);
+            return $this->readSession(Reads::Primary, $panel)->state($panel);
         }
 
         $this->assertSchema($connection);

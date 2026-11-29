@@ -11,7 +11,7 @@ declare(strict_types=1);
 function documentedConstraints(): array
 {
     $composer = json_decode((string) file_get_contents(dirname(__DIR__, 2).'/packages/core/composer.json'), true, flags: JSON_THROW_ON_ERROR);
-    preg_match('/\^(\d+\.\d+)/', $composer['require']['php'], $php);
+    preg_match('/(?:\^|>=)(\d+\.\d+)/', $composer['require']['php'], $php);
     $laravel = [];
 
     foreach ($composer['require'] as $package => $constraint) {

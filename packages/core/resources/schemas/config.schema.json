@@ -304,8 +304,8 @@
                 },
                 "storages": {
                     "type": "object",
-                    "properties": {
-                        "default": {
+                    "patternProperties": {
+                        "^[a-z][a-z0-9_-]{0,63}$": {
                             "type": "object",
                             "properties": {
                                 "connection": {

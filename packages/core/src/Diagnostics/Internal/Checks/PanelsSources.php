@@ -123,7 +123,7 @@ final readonly class PanelsSources implements DoctorCheck
             }
 
             if ($authority && $source->volatility === Volatility::Stable && ! is_a($source->class, FencesReads::class, true) && ! is_a($source->class, DynamicRoleSource::class, true)) {
-                $findings[] = DoctorFinding::warning('panels.sources.cache', 'Source '.$source->id.' declares Stable without FencesReads; cross-request permission-set caching is unavailable.', $scope,
+                $findings[] = DoctorFinding::warning('panels.sources.cache', 'Source '.$source->id.' declares Stable without FencesReads or DynamicRoleSource; cross-request permission-set caching is unavailable.', $scope,
                     ['source' => $source->id, 'capability' => 'stable_cache', 'reason' => 'stable_unfenced']);
             }
 

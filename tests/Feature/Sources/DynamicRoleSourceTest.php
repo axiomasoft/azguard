@@ -33,6 +33,10 @@ final class TestDynamicRoleSource implements DynamicRoleSource
 
     public int $queryReads = 0;
 
+    public int $revisionCalls = 0;
+
+    public ?int $bumpAfterRevisionCalls = null;
+
     /** @var list<int> */
     public array $allowedProjects = [1];
 
@@ -55,6 +59,13 @@ final class TestDynamicRoleSource implements DynamicRoleSource
 
     public function catalogRevision(EvaluationContext $context): int|string
     {
+        $this->revisionCalls++;
+
+        if ($this->bumpAfterRevisionCalls !== null && $this->revisionCalls >= $this->bumpAfterRevisionCalls && $this->revision === 'rev-1') {
+            $this->revision = 'rev-2';
+            $this->allowedProjects = [];
+        }
+
         return $this->revision;
     }
 
@@ -132,7 +143,8 @@ it('evaluates DynamicRoleSource across scalar check, Visibility::visibleTo, and 
 
     expect($dynamicDesc)->not->toBeNull()
         ->and($dynamicDesc->matrix['exact_visibility']['status'])->toBe('conditional')
-        ->and($dynamicDesc->matrix['stable_cache']['status'])->toBe('conditional');
+        ->and($dynamicDesc->matrix['stable_cache']['status'])->toBe('conditional')
+        ->and($dynamicDesc->matrix['stable_cache']['reason'])->toContain('FencesReads', 'DynamicRoleSource');
 
     // Doctor check PanelsSources emits zero warnings about Stable without FencesReads for DynamicRoleSource.
     $findings = iterator_to_array((new PanelsSources(app(PanelRegistry::class)))->run(new DoctorContext([$panel], [], false)), false);
@@ -205,4 +217,25 @@ it('provides O(1) cache invalidation via catalogRevision and throws ConsistencyE
     $decision = app(AzGuard::class)->panel('admin')->for($user)->decide('orders.view', $clientOne);
     expect($decision->allowed())->toBeFalse()
         ->and($decision->reason->value)->toBe('consistency_error');
+});
+
+it('publishes grants under the exact catalogRevision verified by fenced() even if revision bumps before publication', function (): void {
+    $racingSource = new TestDynamicRoleSource;
+    $racingSource->bumpAfterRevisionCalls = 4;
+    $racingSource->allowedProjects = [1];
+    compileDynamicRolePanel($racingSource);
+
+    $azguard = app(AzGuard::class);
+    $user = W::subject();
+    $clientOne = VisibilityClient::query()->findOrFail(101);
+
+    // Call 1: cache lookup key ('rev-1'), Call 2: fenced pre-read ('rev-1'), Call 3: fenced post-read ('rev-1').
+    // A bump occurring immediately after fenced() verification must NOT publish rev-1 grants under rev-2.
+    expect($azguard->panel('admin')->for($user)->hasPermission('orders.view', $clientOne))->toBeTrue()
+        ->and($racingSource->grantReads)->toBe(1);
+
+    // Next request sees rev-2 (where project 1 was revoked) and MUST miss cache and deny.
+    app()->forgetScopedInstances();
+    expect($azguard->panel('admin')->for($user)->hasPermission('orders.view', $clientOne))->toBeFalse()
+        ->and($racingSource->grantReads)->toBe(2);
 });

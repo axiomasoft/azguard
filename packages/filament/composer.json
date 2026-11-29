@@ -25,7 +25,7 @@
         "source": "https://github.com/axiomasoft/azguard"
     },
     "require": {
-        "php": "^8.4",
+        "php": ">=8.4 <8.7",
         "axiomasoft/azguard": "^2.0",
         "axiomasoft/packman": "^0.1",
         "axiomasoft/packman-filament": "^0.1",
