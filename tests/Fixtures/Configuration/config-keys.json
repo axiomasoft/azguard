@@ -4,6 +4,7 @@
     "cache.max_state_entries",
     "cache.namespace",
     "cache.previous_keys",
+    "cache.salt_provider",
     "cache.signing_key",
     "catalog.build_id",
     "catalog.cache_path",
@@ -36,6 +37,8 @@
     "schedule.prune_expired",
     "sources",
     "storages.*.connection",
+    "storages.*.connection_resolver",
     "storages.*.host_keys",
-    "storages.*.table_prefix"
+    "storages.*.table_prefix",
+    "storages.*.transaction_initializer"
 ]

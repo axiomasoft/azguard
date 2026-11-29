@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AzGuard\Diagnostics\Internal\Checks;
 
 use AzGuard\Contracts\Diagnostics\DoctorCheck;
+use AzGuard\Contracts\Sources\DynamicRoleSource;
 use AzGuard\Contracts\Sources\FencesReads;
 use AzGuard\Contracts\Sources\FiltersQueries;
 use AzGuard\Contracts\Sources\ProvidesGrants;
@@ -121,7 +122,7 @@ final readonly class PanelsSources implements DoctorCheck
                     ['source' => $source->id, 'capability' => 'exact_visibility', 'reason' => 'missing_query_support']);
             }
 
-            if ($authority && $source->volatility === Volatility::Stable && ! is_a($source->class, FencesReads::class, true)) {
+            if ($authority && $source->volatility === Volatility::Stable && ! is_a($source->class, FencesReads::class, true) && ! is_a($source->class, DynamicRoleSource::class, true)) {
                 $findings[] = DoctorFinding::warning('panels.sources.cache', 'Source '.$source->id.' declares Stable without FencesReads; cross-request permission-set caching is unavailable.', $scope,
                     ['source' => $source->id, 'capability' => 'stable_cache', 'reason' => 'stable_unfenced']);
             }

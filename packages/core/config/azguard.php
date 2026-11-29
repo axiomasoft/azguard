@@ -146,6 +146,7 @@ return [
         'signing_key' => env('AZGUARD_CACHE_SIGNING_KEY'),
         'key_id' => env('AZGUARD_CACHE_KEY_ID', 'active'),
         'previous_keys' => [],
+        'salt_provider' => null,
     ],
 
     'catalog' => [
@@ -168,6 +169,8 @@ return [
     'storages' => [
         'default' => [
             'connection' => env('AZGUARD_DB_CONNECTION'),
+            'connection_resolver' => null,
+            'transaction_initializer' => null,
             'table_prefix' => 'azg_',
             'host_keys' => null,
         ],

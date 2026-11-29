@@ -21,7 +21,7 @@ use ReflectionNamedType;
 #[Internal]
 final class PredicateCompiler
 {
-    /** @var array<string, list<string>> Schema observations live only for this compilation. */
+    /** @var array<string, array<string, string>> Schema observations live only for this compilation. */
     private array $columns = [];
 
     /**
@@ -144,7 +144,7 @@ final class PredicateCompiler
 
     /**
      * @param Builder<*> $query
-     * @param  array<string, list<string>>  $columns
+     * @param  array<string, array<string, string>>  $columns
      */
     private function compile(Builder $query, AccessPredicate $predicate, Model $schemaModel, array &$columns): void
     {
@@ -210,12 +210,12 @@ final class PredicateCompiler
 
     /**
      * @param Builder<*> $query
-     * @param  array<string, list<string>>  $columns
+     * @param  array<string, array<string, string>>  $columns
      */
     private function comparison(Builder $query, AccessPredicate $predicate, Model $schemaModel, array &$columns): void
     {
         $model = $query->getModel();
-        $column = (string) $predicate->identifier;
+        $rawColumn = (string) $predicate->identifier;
         $table = $model->getTable();
 
         $selfAlias = preg_match('/\Alaravel_reserved_[0-9]+\z/', $table) === 1
@@ -226,12 +226,20 @@ final class PredicateCompiler
         }
         $schemaTable = $schemaModel->getTable();
         $key = $schemaModel->getConnection()->getName().'|'.$schemaTable;
-        $columns[$key] ??= $schemaModel->getConnection()->getSchemaBuilder()->getColumnListing($schemaTable);
 
-        if (! in_array($column, $columns[$key], true)) {
+        if (! isset($columns[$key])) {
+            $columnTypes = [];
+            foreach ($schemaModel->getConnection()->getSchemaBuilder()->getColumns($schemaTable) as $definition) {
+                $columnTypes[$definition['name']] = strtolower($definition['type_name']);
+            }
+            $columns[$key] = $columnTypes;
+        }
+
+        if (! array_key_exists($rawColumn, $columns[$key])) {
             throw new DefinitionException('Unknown exact predicate column on the resource model.');
         }
-        $column = $model->qualifyColumn($column);
+        $columnType = $columns[$key][$rawColumn];
+        $column = $model->qualifyColumn($rawColumn);
         $value = $predicate->values[0] ?? null;
 
         if ($predicate->operation === 'is_null' || ($predicate->operation === 'eq' && $value === null)) {
@@ -247,14 +255,7 @@ final class PredicateCompiler
         }
 
         if ($predicate->operation === 'in') {
-            $values = array_values(array_filter($predicate->values, static fn (bool|int|float|string|null $value): bool => $value !== null));
-            $query->where(function (Builder $nested) use ($column, $values, $predicate): void {
-                $nested->getQuery()->whereNotNull($column)->whereIn($column, $values);
-
-                if (in_array(null, $predicate->values, true)) {
-                    $nested->getQuery()->orWhereNull($column);
-                }
-            });
+            $this->compileIn($query, $schemaModel->getConnection()->getDriverName(), $column, $columnType, $predicate->values);
 
             return;
         }
@@ -265,6 +266,86 @@ final class PredicateCompiler
             'eq' => '=', 'gte' => '>=', 'lt' => '<',
             default => throw new DefinitionException('Invalid exact comparison operator.'),
         }, $value);
+    }
+
+    /**
+     * @param  Builder<*>  $query
+     * @param  list<bool|int|float|string|null>  $rawValues
+     */
+    private function compileIn(Builder $query, string $driver, string $column, string $columnType, array $rawValues): void
+    {
+        $hasNull = in_array(null, $rawValues, true);
+        $values = array_values(array_filter(
+            $rawValues,
+            static fn (bool|int|float|string|null $value): bool => $value !== null,
+        ));
+
+        if ($values === []) {
+            if ($hasNull) {
+                $query->getQuery()->whereNull($column);
+            } else {
+                $query->getQuery()->whereRaw('1 = 0');
+            }
+
+            return;
+        }
+
+        $pgArray = $driver === 'pgsql'
+            ? $this->postgresAnyArray($values, $columnType)
+            : null;
+
+        $query->where(function (Builder $nested) use ($column, $values, $hasNull, $pgArray): void {
+            $nestedQuery = $nested->getQuery()->whereNotNull($column);
+
+            if ($pgArray !== null) {
+                [$pgType, $literal] = $pgArray;
+                $rhs = match ($pgType) {
+                    'bigint' => new Expression('ANY(?::bigint[])'),
+                    'uuid' => new Expression('ANY(?::uuid[])'),
+                    'text' => new Expression('ANY(?::text[])'),
+                };
+                $nestedQuery->where($column, '=', $rhs)->addBinding($literal, 'where');
+            } else {
+                $nestedQuery->whereIn($column, $values);
+            }
+
+            if ($hasNull) {
+                $nestedQuery->orWhereNull($column);
+            }
+        });
+    }
+
+    /**
+     * @param  non-empty-list<bool|int|float|string>  $values
+     * @return array{0: 'bigint'|'uuid'|'text', 1: string}|null
+     */
+    private function postgresAnyArray(array $values, string $columnType): ?array
+    {
+        if (array_all($values, static fn (mixed $item): bool => is_int($item))) {
+            return ['bigint', '{'.implode(',', $values).'}'];
+        }
+
+        if (! array_all($values, static fn (mixed $item): bool => is_string($item) && ! str_contains($item, "\0"))) {
+            return null;
+        }
+
+        /** @var non-empty-list<string> $values */
+        if (in_array($columnType, ['int2', 'int4', 'int8', 'smallint', 'integer', 'bigint'], true)
+            && array_all($values, static fn (string $item): bool => preg_match('/\A(?:0|-?[1-9][0-9]{0,17})\z/', $item) === 1)) {
+            return ['bigint', '{'.implode(',', $values).'}'];
+        }
+
+        if (! in_array($columnType, ['varchar', 'character varying', 'text', 'bpchar', 'char', 'character', 'citext'], true)
+            && array_all($values, static fn (string $item): bool => preg_match('/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i', $item) === 1)) {
+            return ['uuid', '{'.implode(',', array_map('strtolower', $values)).'}'];
+        }
+
+        $quoted = array_map(
+            static fn (string $item): string => '"'.str_replace(['\\', '"'], ['\\\\', '\\"'], $item).'"',
+            $values,
+        );
+
+        return ['text', '{'.implode(',', $quoted).'}'];
     }
 
     private function relation(Model $model, string $path): Model

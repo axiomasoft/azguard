@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "26fdce6ea198b89ec4a823ca25a690b4",
+    "content-hash": "ca65a7ee34a57a47a3dc666baf2d8eb9",
     "packages": [
         {
             "name": "anourvalar/eloquent-serialize",
@@ -404,11 +404,11 @@
         },
         {
             "name": "axiomasoft/packman",
-            "version": "0.1.1",
+            "version": "0.1.2",
             "dist": {
                 "type": "path",
                 "url": "../packman/packages/core",
-                "reference": "2fef24d75767d0584aec3c6c13034d22338a1e4c"
+                "reference": "9f436e99c4520c48a3bf628029043dc45171e091"
             },
             "require": {
                 "php": "^8.4",
@@ -469,6 +469,7 @@
                 }
             ],
             "description": "Packman unified ecosystem kernel — attributes, foundation registrars, context contracts, JsonDocument, configuration options/compiler/cache, RFC 9457 error registry, doctor diagnostics, domain events, features, and settings contracts.",
+            "homepage": "https://github.com/axiomasoft/packman",
             "keywords": [
                 "attributes",
                 "config",
@@ -479,6 +480,11 @@
                 "packman",
                 "php"
             ],
+            "support": {
+                "issues": "https://github.com/axiomasoft/packman/issues",
+                "source": "https://github.com/axiomasoft/packman",
+                "security": "https://github.com/axiomasoft/packman/blob/main/SECURITY.md"
+            },
             "transport-options": {
                 "symlink": true,
                 "relative": true
@@ -486,11 +492,11 @@
         },
         {
             "name": "axiomasoft/packman-filament",
-            "version": "0.1.1",
+            "version": "0.1.2",
             "dist": {
                 "type": "path",
                 "url": "../packman/packages/filament",
-                "reference": "d0898ca50b78d540fa40faec9c03e8c5f0195073"
+                "reference": "3b0e33d55dc569eb1a2d454d17476f678c1be203"
             },
             "require": {
                 "axiomasoft/packman": "^0.1",
@@ -529,7 +535,19 @@
             "license": [
                 "MIT"
             ],
+            "authors": [
+                {
+                    "name": "Dmitry Vostrikov",
+                    "email": "dv.vostrikov@gmail.com"
+                }
+            ],
             "description": "Universal Packman Filament 5 plugin wiring, Livewire/Filament security hooks, and stateless encrypted BindingEditor helpers.",
+            "homepage": "https://github.com/axiomasoft/packman",
+            "support": {
+                "issues": "https://github.com/axiomasoft/packman/issues",
+                "source": "https://github.com/axiomasoft/packman",
+                "security": "https://github.com/axiomasoft/packman/blob/main/SECURITY.md"
+            },
             "transport-options": {
                 "symlink": true,
                 "relative": true
@@ -537,11 +555,11 @@
         },
         {
             "name": "axiomasoft/packman-panels",
-            "version": "0.1.1",
+            "version": "0.1.2",
             "dist": {
                 "type": "path",
                 "url": "../packman/packages/panels",
-                "reference": "e1d92e0a3aa7e9bed71a7a1072891141b76ca6d1"
+                "reference": "bb32262644b10032683452d9b926e5aa77b1ea42"
             },
             "require": {
                 "axiomasoft/packman": "^0.1",
@@ -583,7 +601,19 @@
             "license": [
                 "MIT"
             ],
+            "authors": [
+                {
+                    "name": "Dmitry Vostrikov",
+                    "email": "dv.vostrikov@gmail.com"
+                }
+            ],
             "description": "Universal Packman headless panel descriptors, two-phase PanelRegistry/PanelRecipe builder, slot/form data projection, admission evaluation, and SQL saved views.",
+            "homepage": "https://github.com/axiomasoft/packman",
+            "support": {
+                "issues": "https://github.com/axiomasoft/packman/issues",
+                "source": "https://github.com/axiomasoft/packman",
+                "security": "https://github.com/axiomasoft/packman/blob/main/SECURITY.md"
+            },
             "transport-options": {
                 "symlink": true,
                 "relative": true
@@ -591,11 +621,11 @@
         },
         {
             "name": "axiomasoft/packman-plugins",
-            "version": "0.1.1",
+            "version": "0.1.2",
             "dist": {
                 "type": "path",
                 "url": "../packman/packages/plugins",
-                "reference": "27e058b3724e1e1321b2d2755c2cf3d89ba1ad67"
+                "reference": "2ad2b2718cef5760c1748bb2a8b740255374b331"
             },
             "require": {
                 "axiomasoft/packman": "^0.1.1",
@@ -638,7 +668,19 @@
             "license": [
                 "MIT"
             ],
+            "authors": [
+                {
+                    "name": "Dmitry Vostrikov",
+                    "email": "dv.vostrikov@gmail.com"
+                }
+            ],
             "description": "Universal Packman intra-package plugin graph compiler, capabilities, typed slots, and immutable contribution registry.",
+            "homepage": "https://github.com/axiomasoft/packman",
+            "support": {
+                "issues": "https://github.com/axiomasoft/packman/issues",
+                "source": "https://github.com/axiomasoft/packman",
+                "security": "https://github.com/axiomasoft/packman/blob/main/SECURITY.md"
+            },
             "transport-options": {
                 "symlink": true,
                 "relative": true
@@ -646,11 +688,11 @@
         },
         {
             "name": "axiomasoft/packman-schema",
-            "version": "0.1.1",
+            "version": "0.1.2",
             "dist": {
                 "type": "path",
                 "url": "../packman/packages/schema",
-                "reference": "ed78b1e10371bc2ecf50951a50913634da22dc8b"
+                "reference": "0b9bd9cd7d20b7abf39c846efb5a3033ca57af19"
             },
             "require": {
                 "axiomasoft/packman": "^0.1",
@@ -688,7 +730,19 @@
             "license": [
                 "MIT"
             ],
+            "authors": [
+                {
+                    "name": "Dmitry Vostrikov",
+                    "email": "dv.vostrikov@gmail.com"
+                }
+            ],
             "description": "Universal Packman schema governance, schema sets, table ownership, prefix fingerprinting, PostgreSQL constraint naming, and step compiler.",
+            "homepage": "https://github.com/axiomasoft/packman",
+            "support": {
+                "issues": "https://github.com/axiomasoft/packman/issues",
+                "source": "https://github.com/axiomasoft/packman",
+                "security": "https://github.com/axiomasoft/packman/blob/main/SECURITY.md"
+            },
             "transport-options": {
                 "symlink": true,
                 "relative": true
@@ -8920,11 +8974,11 @@
         },
         {
             "name": "axiomasoft/packman-devtools",
-            "version": "0.1.1",
+            "version": "0.1.2",
             "dist": {
                 "type": "path",
                 "url": "../packman/packages/devtools",
-                "reference": "8c6ed624837ac92195f35bdeaa06a17f9207e8bd"
+                "reference": "2e1f46aaf638831b8df5871083ff1a9298048e9e"
             },
             "require": {
                 "axiomasoft/packman": "^0.1",
@@ -8969,7 +9023,19 @@
             "license": [
                 "MIT"
             ],
+            "authors": [
+                {
+                    "name": "Dmitry Vostrikov",
+                    "email": "dv.vostrikov@gmail.com"
+                }
+            ],
             "description": "Shared monorepo quality gates, API/error/config scanners, scaffolding stubs, Rector rules, AI pack sync, and subtree split tools for Packman.",
+            "homepage": "https://github.com/axiomasoft/packman",
+            "support": {
+                "issues": "https://github.com/axiomasoft/packman/issues",
+                "source": "https://github.com/axiomasoft/packman",
+                "security": "https://github.com/axiomasoft/packman/blob/main/SECURITY.md"
+            },
             "transport-options": {
                 "symlink": true,
                 "relative": true
@@ -8977,11 +9043,11 @@
         },
         {
             "name": "axiomasoft/packman-testkit",
-            "version": "0.1.1",
+            "version": "0.1.2",
             "dist": {
                 "type": "path",
                 "url": "../packman/packages/testkit",
-                "reference": "341b108aaa9c146d45a6ded6b322cd94a9402120"
+                "reference": "92341a637c66276812847c3b1426c519dc92158a"
             },
             "require": {
                 "axiomasoft/packman": "^0.1",
@@ -9026,7 +9092,19 @@
             "license": [
                 "MIT"
             ],
+            "authors": [
+                {
+                    "name": "Dmitry Vostrikov",
+                    "email": "dv.vostrikov@gmail.com"
+                }
+            ],
             "description": "Shared testing harnesses, PostgreSQL database isolation, concurrency barriers, contract assertions, and fake recorders for Packman packages.",
+            "homepage": "https://github.com/axiomasoft/packman",
+            "support": {
+                "issues": "https://github.com/axiomasoft/packman/issues",
+                "source": "https://github.com/axiomasoft/packman",
+                "security": "https://github.com/axiomasoft/packman/blob/main/SECURITY.md"
+            },
             "transport-options": {
                 "symlink": true,
                 "relative": true
@@ -14218,7 +14296,7 @@
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {
-        "php": ">=8.4 <8.6"
+        "php": ">=8.4 <8.7"
     },
     "platform-dev": {},
     "plugin-api-version": "2.6.0"

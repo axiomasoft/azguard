@@ -7,7 +7,10 @@ namespace AzGuard\Authorization\Internal;
 use AzGuard\Authorization\Internal\Cache\PermissionSetCache;
 use AzGuard\Authorization\Internal\Pipeline\Trace;
 use AzGuard\Catalog\Internal\PanelCatalog;
+use AzGuard\Contracts\CacheKeySaltProvider;
+use AzGuard\Contracts\NullCacheKeySaltProvider;
 use AzGuard\Contracts\Sources\AssignmentScopeSelection;
+use AzGuard\Contracts\Sources\DynamicRoleSource;
 use AzGuard\Contracts\Sources\FencesReads;
 use AzGuard\Contracts\Sources\FiltersQueries;
 use AzGuard\Contracts\Sources\ProvidesGrants;
@@ -106,6 +109,7 @@ final class ReadAttempt
         // Materialize every capability before accepting a fenced source revision.
         for ($attempt = 0; $attempt < 3; $attempt++) {
             $before = $source instanceof FencesReads ? $source->state($frame->panel(), $frame->scope()->tenant) : null;
+            $revision = $source instanceof DynamicRoleSource ? (string) $source->catalogRevision($frame) : null;
             $items = [];
 
             if ($source instanceof ProvidesGrants) {
@@ -128,7 +132,10 @@ final class ReadAttempt
                 }
             }
 
-            if ($before === null || $before->equals($source->state($frame->panel(), $frame->scope()->tenant))) {
+            $stateUnchanged = $before === null || $before->equals($source->state($frame->panel(), $frame->scope()->tenant));
+            $revisionUnchanged = $revision === null || $revision === (string) $source->catalogRevision($frame);
+
+            if ($stateUnchanged && $revisionUnchanged) {
                 return [$items, $before === null ? $frame : $frame->withState($before)];
             }
         }
@@ -459,7 +466,8 @@ final class ReadAttempt
                 static fn (string $class): bool => is_subclass_of($class, GrantedAutomatically::class)) !== [];
             $cache = $liveAutomatic || $this->transaction !== null ? null : $this->cache;
             $cached = $cache !== null;
-            $items = $cache?->get($this->key($source, $request, $frame), $frame->panel(), $source->volatility(), $source instanceof FencesReads, $frame->now());
+            $fenced = $source instanceof FencesReads || $source instanceof DynamicRoleSource;
+            $items = $cache?->get($this->key($source, $request, $frame), $frame->panel(), $source->volatility(), $fenced, $frame->now());
 
             if ($items !== null) {
                 foreach ($items as $item) {
@@ -528,7 +536,7 @@ final class ReadAttempt
         }
         foreach ($this->pending as ['key' => $key, 'source' => $source, 'items' => $items]) {
             if ($this->publish) {
-                $this->cache?->put($key, $frame->panel(), $source->volatility(), $source instanceof FencesReads, $items, $frame->now());
+                $this->cache?->put($key, $frame->panel(), $source->volatility(), $source instanceof FencesReads || $source instanceof DynamicRoleSource, $items, $frame->now());
             }
         }
         $this->pending = [];
@@ -724,9 +732,33 @@ final class ReadAttempt
     private function keyAt(StateToken|CodeStateToken $state, Source $source, AccessRequest $request, EvaluationFrame $frame, ?string $authority = null): string
     {
         $authority ??= $source instanceof DatabaseSource ? $this->sessions[$source->id()]->authorityIdentity() : $source::class;
+        $container = $frame->panel()->sourceContainer();
+        $context = $frame->withState($state);
+        $saltProvider = $container->bound(CacheKeySaltProvider::class)
+            ? $container->make(CacheKeySaltProvider::class)
+            : new NullCacheKeySaltProvider;
 
-        return PermissionSetCache::key($state, $request->subject(), $frame->scope()->tenant, $frame->sourceScopes(),
-            $source::class.':'.$source->id(), $frame->reads()->value, $authority, $frame->panel()->settings()->cacheGeneration(), $frame->panel()->sourceContainer()->make('config'));
+        $saltDimensions = [];
+        foreach ($saltProvider->saltDimensions($context) as $dimension => $value) {
+            $saltDimensions['salt:'.$dimension] = $value;
+        }
+
+        if ($source instanceof DynamicRoleSource) {
+            $saltDimensions['source:catalog_revision'] = (string) $source->catalogRevision($context);
+        }
+
+        return PermissionSetCache::key(
+            $state,
+            $request->subject(),
+            $frame->scope()->tenant,
+            $frame->sourceScopes(),
+            $source::class.':'.$source->id(),
+            $frame->reads()->value,
+            $authority,
+            $frame->panel()->settings()->cacheGeneration(),
+            $container->make('config'),
+            $saltDimensions,
+        );
     }
 
     /**
@@ -764,16 +796,25 @@ final class ReadAttempt
      */
     private function fenced(Source $source, Closure $read): mixed
     {
-        if (! $source instanceof FencesReads) {
+        if (! $source instanceof FencesReads && ! $source instanceof DynamicRoleSource) {
             return $read();
         }
-        $earlier = $this->unread($source);
+        $earlier = $source instanceof FencesReads ? $this->unread($source) : null;
         for ($attempt = 0; $attempt < 3; $attempt++) {
-            $before = $attempt === 0 && $earlier !== null ? $earlier : $source->state($this->initial->panel(), $this->initial->scope()->tenant);
+            $before = $source instanceof FencesReads
+                ? ($attempt === 0 && $earlier !== null ? $earlier : $source->state($this->initial->panel(), $this->initial->scope()->tenant))
+                : null;
+            $revision = $source instanceof DynamicRoleSource ? (string) $source->catalogRevision($this->initial) : null;
             $result = $read();
 
-            if ($before->equals($source->state($this->initial->panel(), $this->initial->scope()->tenant))) {
-                $this->observe($source, $before);
+            $stateUnchanged = ! ($source instanceof FencesReads)
+                || ($before !== null && $before->equals($source->state($this->initial->panel(), $this->initial->scope()->tenant)));
+            $revisionUnchanged = $revision === null || $revision === (string) $source->catalogRevision($this->initial);
+
+            if ($stateUnchanged && $revisionUnchanged) {
+                if ($before !== null) {
+                    $this->observe($source, $before);
+                }
 
                 return $result;
             }

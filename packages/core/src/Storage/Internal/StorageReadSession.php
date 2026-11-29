@@ -26,6 +26,8 @@ use Throwable;
 #[Internal]
 final class StorageReadSession
 {
+    private readonly Connection $sourceConnection;
+
     private readonly Connection $connection;
 
     private readonly PDO $pdo;
@@ -43,11 +45,12 @@ final class StorageReadSession
     /** @param Closure(string, ?string): Model $models */
     public function __construct(private readonly Storage $storage, private readonly Reads $reads, private readonly Closure $models)
     {
+        $authority = $storage->connection();
+        $this->sourceConnection = $authority;
         $this->transaction = $storage->authorityTransaction();
         $this->baseline = app()->bound(AuthorityReadBaseline::class) ? app(AuthorityReadBaseline::class) : null;
         $this->baselineIdentity = $this->baseline?->identity($storage);
         $this->assertNoTransaction();
-        $authority = $storage->connection();
 
         // A connection closed by DB::disconnect() (before a fork, between Octane requests) reopens as a query would.
         if ($authority->getRawPdo() === null) {
@@ -153,6 +156,16 @@ final class StorageReadSession
         $committed = false;
 
         try {
+            $initialized = [];
+            foreach ($sessions as $session) {
+                $storageId = spl_object_id($session->storage);
+
+                if (! isset($initialized[$storageId])) {
+                    $session->storage->initializeTransactionContext($this->connection);
+                    $initialized[$storageId] = true;
+                }
+            }
+
             $result = $read();
             foreach ($sessions as $session) {
                 $session->assertOwnSnapshot();
@@ -175,7 +188,7 @@ final class StorageReadSession
             }
 
             if (self::transactionOpen($this->pdo)) {
-                $this->storage->connection()->disconnect();
+                $this->sourceConnection->disconnect();
             }
         }
     }
@@ -190,9 +203,10 @@ final class StorageReadSession
     /** Stable route namespace; credentials are never retained in a cache entry. */
     public function authorityIdentity(): string
     {
-        $config = $this->storage->connection()->getConfig();
+        $config = $this->sourceConnection->getConfig();
+        $connectionName = $this->sourceConnection->getName() ?? $this->storage->connectionName();
 
-        $identity = [$this->storage->id(), $this->storage->connectionName(), $this->storage->prefix(),
+        $identity = [$this->storage->id(), $connectionName, $this->storage->prefix(),
             $this->storage->hostKeys(), $this->reads->value, json_encode(array_intersect_key(is_array($config) ? $config : [],
                 array_flip(['driver', 'database', 'host', 'port', 'unix_socket', 'read', 'write'])), JSON_THROW_ON_ERROR)];
 
@@ -221,10 +235,18 @@ final class StorageReadSession
         $this->assertNoTransaction($this->pdo);
     }
 
+    /** @internal Ensures storage_state matches inside a snapshot when a transaction context initializer is configured. */
+    public function ensureSchema(): void
+    {
+        $this->inContextSnapshot(function (): void {
+            $this->assertSchema();
+        });
+    }
+
     public function model(string $kind, ?string $class = null): Model
     {
         $model = ($this->models)($kind, $class);
-        $this->assertSchema();
+        $this->ensureSchema();
 
         return $model;
     }
@@ -233,10 +255,13 @@ final class StorageReadSession
     {
         PermissionGrammar::assertPanelId($panel);
         $this->storage->authorityTransaction($panel);
-        $this->assertSchema();
-        $row = $this->table('panel_state')->where('panel', $panel)->first();
 
-        return $row === null ? null : PanelState::fromRow($row);
+        return $this->inContextSnapshot(function () use ($panel): ?PanelState {
+            $this->assertSchema();
+            $row = $this->table('panel_state')->where('panel', $panel)->first();
+
+            return $row === null ? null : PanelState::fromRow($row);
+        });
     }
 
     /**
@@ -250,16 +275,19 @@ final class StorageReadSession
     {
         PermissionGrammar::assertPanelId($panel);
         $this->storage->authorityTransaction($panel);
-        $this->assertSchema();
-        $subjectId = HostKeyColumns::bound($this->storage->hostKeys(), $subjectId);
-        $row = $this->table('panel_state as ps')
-            ->leftJoin($this->storage->prefix().'subject_revisions as sr', static function (JoinClause $join) use ($subjectType, $subjectId): void {
-                $join->on('sr.panel', '=', 'ps.panel')->where('sr.subject_type', '=', $subjectType)->where('sr.subject_id', '=', $subjectId);
-            })
-            ->where('ps.panel', $panel)
-            ->first(['ps.panel', 'ps.version', 'ps.incarnation', 'ps.updated_at', 'ps.epoch', 'sr.revision']);
 
-        return $row === null ? [null, 0] : [PanelState::fromRow($row), Narrow::int($row->revision ?? 0, 'subject_revisions.revision')];
+        return $this->inContextSnapshot(function () use ($panel, $subjectType, $subjectId): array {
+            $this->assertSchema();
+            $boundId = HostKeyColumns::bound($this->storage->hostKeys(), $subjectId);
+            $row = $this->table('panel_state as ps')
+                ->leftJoin($this->storage->prefix().'subject_revisions as sr', static function (JoinClause $join) use ($subjectType, $boundId): void {
+                    $join->on('sr.panel', '=', 'ps.panel')->where('sr.subject_type', '=', $subjectType)->where('sr.subject_id', '=', $boundId);
+                })
+                ->where('ps.panel', $panel)
+                ->first(['ps.panel', 'ps.version', 'ps.incarnation', 'ps.updated_at', 'ps.epoch', 'sr.revision']);
+
+            return $row === null ? [null, 0] : [PanelState::fromRow($row), Narrow::int($row->revision ?? 0, 'subject_revisions.revision')];
+        });
     }
 
     /**
@@ -280,26 +308,44 @@ final class StorageReadSession
     {
         PermissionGrammar::assertPanelId($panel);
         $this->storage->authorityTransaction($panel);
-        $this->assertSchema();
-        [$state, $revisions] = [null, []];
-        foreach (array_chunk(array_values(array_unique($subjectIds)), self::OBSERVED_CHUNK) as $chunk) {
-            $chunk = array_map(fn (string $id): int|string => HostKeyColumns::bound($this->storage->hostKeys(), $id), $chunk);
-            $rows = $this->table('panel_state as ps')
-                ->leftJoin($this->storage->prefix().'subject_revisions as sr', static function (JoinClause $join) use ($subjectType, $chunk): void {
-                    $join->on('sr.panel', '=', 'ps.panel')->where('sr.subject_type', '=', $subjectType)->whereIn('sr.subject_id', $chunk);
-                })
-                ->where('ps.panel', $panel)
-                ->get(['ps.panel', 'ps.version', 'ps.incarnation', 'ps.updated_at', 'ps.epoch', 'sr.subject_id', 'sr.revision']);
-            foreach ($rows as $row) {
-                $state ??= PanelState::fromRow($row);
 
-                if ($row->subject_id !== null) {
-                    $revisions[Narrow::string($row->subject_id, 'subject_revisions.subject_id')] = Narrow::int($row->revision, 'subject_revisions.revision');
+        return $this->inContextSnapshot(function () use ($panel, $subjectType, $subjectIds): array {
+            $this->assertSchema();
+            [$state, $revisions] = [null, []];
+            foreach (array_chunk(array_values(array_unique($subjectIds)), self::OBSERVED_CHUNK) as $chunk) {
+                $chunk = array_map(fn (string $id): int|string => HostKeyColumns::bound($this->storage->hostKeys(), $id), $chunk);
+                $rows = $this->table('panel_state as ps')
+                    ->leftJoin($this->storage->prefix().'subject_revisions as sr', static function (JoinClause $join) use ($subjectType, $chunk): void {
+                        $join->on('sr.panel', '=', 'ps.panel')->where('sr.subject_type', '=', $subjectType)->whereIn('sr.subject_id', $chunk);
+                    })
+                    ->where('ps.panel', $panel)
+                    ->get(['ps.panel', 'ps.version', 'ps.incarnation', 'ps.updated_at', 'ps.epoch', 'sr.subject_id', 'sr.revision']);
+                foreach ($rows as $row) {
+                    $state ??= PanelState::fromRow($row);
+
+                    if ($row->subject_id !== null) {
+                        $revisions[Narrow::string($row->subject_id, 'subject_revisions.subject_id')] = Narrow::int($row->revision, 'subject_revisions.revision');
+                    }
                 }
             }
+
+            return [$state, $revisions];
+        });
+    }
+
+    /**
+     * @template T
+     *
+     * @param  Closure(): T  $read
+     * @return T
+     */
+    private function inContextSnapshot(Closure $read): mixed
+    {
+        if ($this->canSnapshot() && $this->storage->hasTransactionInitializer()) {
+            return $this->snapshot($read);
         }
 
-        return [$state, $revisions];
+        return $read();
     }
 
     /**
@@ -336,7 +382,7 @@ final class StorageReadSession
     /** The snapshot transaction on the pinned PDO is still the one this session opened. */
     private function assertOwnSnapshot(): void
     {
-        if (! self::transactionOpen($this->pdo) || $this->storage->connection()->transactionLevel() > 0) {
+        if (! self::transactionOpen($this->pdo) || $this->sourceConnection->transactionLevel() > 0) {
             throw InvalidConfigurationException::failing('authority_transaction', 'The snapshot read was ended or joined by another transaction.');
         }
     }
@@ -348,7 +394,7 @@ final class StorageReadSession
 
             return;
         }
-        $connection = $this->storage->connection();
+        $connection = $this->sourceConnection;
         $write = $connection->getRawPdo();
 
         if ($this->transaction !== null) {
@@ -378,7 +424,7 @@ final class StorageReadSession
     /** Shared-cache SQLite can expose another connection's dirty rows even inside BEGIN. */
     private function assertIsolation(): void
     {
-        if ($this->storage->connection()->getDriverName() !== 'sqlite') {
+        if ($this->sourceConnection->getDriverName() !== 'sqlite') {
             return;
         }
         $mode = $this->pdo->query('PRAGMA read_uncommitted');

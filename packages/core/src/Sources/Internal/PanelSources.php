@@ -8,6 +8,7 @@ use AzGuard\Catalog\Internal\PanelCatalog;
 use AzGuard\Context\AssignmentScopeDeclaration;
 use AzGuard\Contracts\Scopes\QueryableAssignmentScopeDefinition;
 use AzGuard\Contracts\Sources\DescribesSchema;
+use AzGuard\Contracts\Sources\DynamicRoleSource;
 use AzGuard\Contracts\Sources\FencesReads;
 use AzGuard\Contracts\Sources\FiltersQueries;
 use AzGuard\Contracts\Sources\ProvidesGrants;
@@ -58,6 +59,7 @@ final readonly class PanelSources
         ProvidesPolicies::class,
         DescribesSchema::class,
         FencesReads::class,
+        DynamicRoleSource::class,
         FiltersQueries::class,
     ];
 

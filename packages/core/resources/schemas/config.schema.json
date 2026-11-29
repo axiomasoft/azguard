@@ -37,6 +37,13 @@
                                 "object"
                             ]
                         },
+                        "salt_provider": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "default": null
+                        },
                         "signing_key": {
                             "type": [
                                 "string",
@@ -311,6 +318,13 @@
                                     ],
                                     "default": null
                                 },
+                                "connection_resolver": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ],
+                                    "default": null
+                                },
                                 "host_keys": {
                                     "type": [
                                         "string",
@@ -321,6 +335,13 @@
                                 "table_prefix": {
                                     "type": "string",
                                     "default": "azg_"
+                                },
+                                "transaction_initializer": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ],
+                                    "default": null
                                 }
                             },
                             "additionalProperties": false

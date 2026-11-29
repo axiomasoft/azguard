@@ -871,6 +871,16 @@ final class DatabaseSource implements ChecksHealth, DescribesSchema, FencesReads
         $session = $storage->readSession(Reads::Primary);
         $registry = $this->services()->make(PanelRegistry::class);
         $fingerprint = $registry->fingerprint($panel->id());
+
+        if ($session->canSnapshot() && $storage->hasTransactionInitializer()) {
+            return $session->snapshot(function () use ($session, $storage, $panel, $tenant, $registry, $read): mixed {
+                $catalog = $registry->catalog($panel->id())->withDynamic($this->readPermissions($session, $panel, $tenant));
+
+                return $read(new GrantInspection($session, $storage->hostKeys(), $panel, $catalog, $this->onlyRoles,
+                    new GrantRows($session, $panel, $registry, $this->selectedModels)));
+            });
+        }
+
         for ($attempt = 0; $attempt < 3; $attempt++) {
             $before = $this->token($session, $panel, $fingerprint);
             $catalog = $registry->catalog($panel->id())->withDynamic($this->readPermissions($session, $panel, $tenant));

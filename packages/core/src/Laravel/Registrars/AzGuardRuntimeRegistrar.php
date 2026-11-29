@@ -12,8 +12,11 @@ use AzGuard\Changes\Internal\ActingActor;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Context\Internal\CurrentContext;
 use AzGuard\Context\Internal\WithinContext;
+use AzGuard\Contracts\CacheKeySaltProvider;
+use AzGuard\Contracts\NullCacheKeySaltProvider;
 use AzGuard\Contracts\Panels\PanelRegistry as PanelRegistryContract;
 use AzGuard\Events\Internal\EventObservers;
+use AzGuard\Exceptions\Configuration\InvalidConfigurationException;
 use AzGuard\Laravel\Internal\Queue\PanelContext;
 use AzGuard\Panels\Internal\CurrentPanel;
 use AzGuard\Panels\Internal\PanelCompiler;
@@ -44,6 +47,21 @@ final class AzGuardRuntimeRegistrar implements PackageRegistrar
 
         // Its stage graph reads the scoped CurrentContext and CurrentPanel, so it lives exactly as long as they do.
         $app->scoped(Authorizer::class);
+        $app->scoped(CacheKeySaltProvider::class, static function (Application $app): CacheKeySaltProvider {
+            $configured = $app->make(AzGuardConfig::class)->cacheSaltProvider();
+
+            if ($configured === null) {
+                return new NullCacheKeySaltProvider;
+            }
+
+            $instance = $app->make($configured);
+
+            if (! $instance instanceof CacheKeySaltProvider) {
+                throw new InvalidConfigurationException('azguard.cache.salt_provider must implement '.CacheKeySaltProvider::class.', got '.get_debug_type($instance).'.');
+            }
+
+            return $instance;
+        });
         $app->scoped(PermissionSetCache::class);
 
         $app->scoped(ActingActor::class);

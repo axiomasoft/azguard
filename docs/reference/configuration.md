@@ -45,9 +45,12 @@ A panel setting is resolved from these layers. The first layer that sets it wins
 | `cache.previous_keys` | `[]` | Map of old key identifiers to `key` and UTC `valid_until`, for bounded rotation |
 | `cache.max_memo_entries` | `1024` | Maximum permission sets retained per request or job, from 1 to 1024 |
 | `cache.max_state_entries` | `1024` | Maximum source states retained per request or job, from 1 to 1024 |
+| `cache.salt_provider` | `null` | Optional `AzGuard\Contracts\CacheKeySaltProvider` class name whose dimensions are mixed into permission-set cache keys |
 | `catalog.build_id` | `env('AZGUARD_BUILD_ID')` | Names the deployed build. Cached catalogs of another build are never used. Set it to the commit hash on every deploy |
 | `catalog.cache_path` | `null` | File for `azguard:catalog:cache`. The default is `bootstrap/cache/azguard.php` |
 | `storages.default.connection` | `env('AZGUARD_DB_CONNECTION')` | Database connection of the AzGuard tables (`null` is the default connection). See [Checks inside transactions](/concepts/decisions#checks-inside-database-transactions) |
+| `storages.default.connection_resolver` | `null` | Optional `AzGuard\Storage\Contracts\ConnectionResolverInterface` class name resolving the connection name lazily per operation |
+| `storages.default.transaction_initializer` | `null` | Optional `AzGuard\Contracts\Storage\TransactionContextInitializer` class name initialized inside active read and write transactions |
 | `storages.default.table_prefix` | `azg_` | Table prefix |
 | `storages.default.host_keys` | `null` | Key type of subjects and resources: `string`, `bigint`, `uuid` or `ulid`. `null` uses `ids.host_keys` |
 | `ids.host_keys` | `string` | Default key type for storages. `string` accepts every key type |

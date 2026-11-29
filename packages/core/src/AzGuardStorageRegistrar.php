@@ -26,6 +26,7 @@ final class AzGuardStorageRegistrar implements PackageRegistrar
             static fn (Application $app): StorageRegistry => new StorageRegistry(
                 $app->make(AzGuardConfig::class),
                 $app->make(DatabaseManager::class),
+                $app,
             ),
         );
 
