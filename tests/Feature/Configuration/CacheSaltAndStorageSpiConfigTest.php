@@ -170,7 +170,7 @@ it('aggregates multiple tagged ProvidesPermissions sources into PermissionCatalo
 
         public function permissions(\AzGuard\Panels\Panel $panel, ?\AzGuard\Kernel\Identity\TenantRef $tenant = null): iterable
         {
-            return [\AzGuard\Catalog\PermissionDefinition::grants('alpha.read')];
+            return [new \AzGuard\Catalog\PermissionDefinition('alpha.read', \AzGuard\Kernel\Decision\PermissionAuthority::Grants)];
         }
     };
     $secondSource = new class implements \AzGuard\Contracts\Sources\ProvidesPermissions
@@ -187,7 +187,7 @@ it('aggregates multiple tagged ProvidesPermissions sources into PermissionCatalo
 
         public function permissions(\AzGuard\Panels\Panel $panel, ?\AzGuard\Kernel\Identity\TenantRef $tenant = null): iterable
         {
-            return [\AzGuard\Catalog\PermissionDefinition::grants('beta.write')];
+            return [new \AzGuard\Catalog\PermissionDefinition('beta.write', \AzGuard\Kernel\Decision\PermissionAuthority::Grants)];
         }
     };
 
@@ -211,14 +211,14 @@ it('aggregates multiple tagged ProvidesPermissions sources into PermissionCatalo
     app()->instance('test.azguard.permissions.beta', $secondSource);
     app()->tag(['test.azguard.permissions.alpha', 'test.azguard.permissions.beta'], \AzGuard\Contracts\Sources\ProvidesPermissions::class);
 
-    $freshRegistry = new \AzGuard\Panels\Internal\PanelRegistry(app());
-    $freshRegistry->register(SpiMultiSourceTestPanelProvider::class);
-    app()->instance(\AzGuard\Panels\Internal\PanelRegistry::class, $freshRegistry);
-
     $provider = new \AzGuard\AzGuardServiceProvider(app());
     $provider->register();
+
+    $activeRegistry = app(\AzGuard\Panels\Internal\PanelRegistry::class);
+    $activeRegistry->register(SpiMultiSourceTestPanelProvider::class);
+
     $provider->boot();
-    $freshRegistry->freeze();
+    $activeRegistry->freeze();
 
     $catalog = app(\AzGuard\Contracts\Catalog\PermissionCatalog::class);
     expect($catalog->panel())->toBe('spi-multi-source')

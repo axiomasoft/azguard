@@ -234,13 +234,21 @@ final class AzGuardServiceProvider extends ServiceProvider
             LaravelContainer::class,
         );
         $isScoped = Closure::bind(
-            fn (string $abstract): bool => in_array($abstract, $this->scopedInstances, true),
+            fn (string $abstract): bool => ($this->bindings[$abstract]['shared'] ?? false) === true
+                && in_array($abstract, $this->scopedInstances, true),
             $this->app,
             LaravelContainer::class,
         );
 
+        if ($this->app->isAlias($contract)) {
+            return [
+                'kind' => 'alias',
+                'aliasTarget' => $this->app->getAlias($contract),
+            ];
+        }
+
         if (isset($bindings[$contract])) {
-            $cached = $bindings[$contract]['shared'] && $hasInstance($contract);
+            $cached = $hasInstance($contract);
 
             return [
                 'kind' => 'binding',
@@ -259,13 +267,6 @@ final class AzGuardServiceProvider extends ServiceProvider
             ];
         }
 
-        if ($this->app->isAlias($contract)) {
-            return [
-                'kind' => 'alias',
-                'aliasTarget' => $this->app->getAlias($contract),
-            ];
-        }
-
         return null;
     }
 
@@ -279,6 +280,28 @@ final class AzGuardServiceProvider extends ServiceProvider
             return;
         }
 
+        $removeFromScopedInstances = Closure::bind(
+            function (string $abstract): void {
+                $this->scopedInstances = array_values(array_filter(
+                    $this->scopedInstances,
+                    static fn (mixed $item): bool => $item !== $abstract,
+                ));
+            },
+            $this->app,
+            LaravelContainer::class,
+        );
+        $clearVendorBindingState = Closure::bind(
+            function (string $abstract): void {
+                unset($this->bindings[$abstract], $this->instances[$abstract]);
+                $this->scopedInstances = array_values(array_filter(
+                    $this->scopedInstances,
+                    static fn (mixed $item): bool => $item !== $abstract,
+                ));
+            },
+            $this->app,
+            LaravelContainer::class,
+        );
+
         $kind = $entry['kind'] ?? null;
 
         if ($kind === 'binding' && ($entry['concrete'] ?? null) instanceof Closure) {
@@ -286,6 +309,7 @@ final class AzGuardServiceProvider extends ServiceProvider
                 $this->app->scoped($contract, $entry['concrete']);
             } else {
                 $this->app->bind($contract, $entry['concrete'], ($entry['shared'] ?? false) === true);
+                $removeFromScopedInstances($contract);
             }
 
             if (($entry['hasCachedInstance'] ?? false) === true) {
@@ -298,8 +322,10 @@ final class AzGuardServiceProvider extends ServiceProvider
                 )($contract, $entry['cachedInstance'] ?? null);
             }
         } elseif ($kind === 'instance') {
+            $clearVendorBindingState($contract);
             $this->app->instance($contract, $entry['instance'] ?? null);
         } elseif ($kind === 'alias' && is_string($entry['aliasTarget'] ?? null)) {
+            $clearVendorBindingState($contract);
             $this->app->alias($entry['aliasTarget'], $contract);
         }
     }
