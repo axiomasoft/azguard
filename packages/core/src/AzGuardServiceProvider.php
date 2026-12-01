@@ -63,7 +63,8 @@ final class AzGuardServiceProvider extends ServiceProvider
 
         $this->bootPackageRegistrars();
 
-        if ($this->app->make('config')->get('packman.schema.auto_load_migrations', true) === true) {
+        // S21: Never auto-load vendor migrations by default in host applications.
+        if (config('packman.schema.auto_load_migrations', false) === true) {
             foreach ($this->app->make(AzGuardSchemaSets::class)->sets() as $set) {
                 if ($set->scope === SchemaScope::Central) {
                     $this->loadMigrationsFrom($set->path);
