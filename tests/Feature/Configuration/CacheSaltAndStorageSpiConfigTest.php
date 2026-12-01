@@ -142,22 +142,20 @@ it('validates arbitrary valid storage names and rejects invalid storage names or
     expect($validator->validate($invalidStorageName, $schema)->isValid())->toBeFalse();
 });
 
-it('aggregates multiple tagged ProvidesPermissions sources and preserves host-overridden CacheKeySaltProvider and TransactionContextInitializer', function (): void {
-    $customSalt = new class implements CacheKeySaltProvider
+final class SpiMultiSourceTestPanelProvider extends \AzGuard\Panels\PanelProvider
+{
+    public static function getId(): string
     {
-        public function saltDimensions(\AzGuard\Contracts\Authorization\EvaluationContext $context): array
-        {
-            return ['epoch' => '42'];
-        }
-    };
-    $customInitializer = new class implements TransactionContextInitializer
+        return 'spi-multi-source';
+    }
+
+    public function panel(\AzGuard\Panels\PanelBuilder $panel): \AzGuard\Panels\PanelBuilder
     {
-        public function initialize(\Illuminate\Database\ConnectionInterface $connection, ?string $panel = null): void {}
-    };
+        return $panel->default();
+    }
+}
 
-    app()->instance(CacheKeySaltProvider::class, $customSalt);
-    app()->instance(TransactionContextInitializer::class, $customInitializer);
-
+it('aggregates multiple tagged ProvidesPermissions sources into PermissionCatalog and preserves transient host CacheKeySaltProvider lifetimes', function (): void {
     $firstSource = new class implements \AzGuard\Contracts\Sources\ProvidesPermissions
     {
         public function id(): string
@@ -193,11 +191,43 @@ it('aggregates multiple tagged ProvidesPermissions sources and preserves host-ov
         }
     };
 
+    // Pre-bind a transient CacheKeySaltProvider and resolve it once before AzGuardServiceProvider registers.
+    app()->bind(CacheKeySaltProvider::class, static fn (): CacheKeySaltProvider => new class implements CacheKeySaltProvider
+    {
+        public function saltDimensions(\AzGuard\Contracts\Authorization\EvaluationContext $context): array
+        {
+            return ['epoch' => '42'];
+        }
+    });
+    $firstResolvedSalt = app(CacheKeySaltProvider::class);
+
+    $customInitializer = new class implements TransactionContextInitializer
+    {
+        public function initialize(\Illuminate\Database\ConnectionInterface $connection, ?string $panel = null): void {}
+    };
+    app()->instance(TransactionContextInitializer::class, $customInitializer);
+
     app()->instance('test.azguard.permissions.alpha', $firstSource);
     app()->instance('test.azguard.permissions.beta', $secondSource);
     app()->tag(['test.azguard.permissions.alpha', 'test.azguard.permissions.beta'], \AzGuard\Contracts\Sources\ProvidesPermissions::class);
 
-    expect(app(CacheKeySaltProvider::class))->toBe($customSalt)
-        ->and(app(TransactionContextInitializer::class))->toBe($customInitializer)
-        ->and(iterator_to_array(app()->tagged(\AzGuard\Contracts\Sources\ProvidesPermissions::class), false))->toHaveCount(2);
+    $freshRegistry = new \AzGuard\Panels\Internal\PanelRegistry(app());
+    $freshRegistry->register(SpiMultiSourceTestPanelProvider::class);
+    app()->instance(\AzGuard\Panels\Internal\PanelRegistry::class, $freshRegistry);
+
+    $provider = new \AzGuard\AzGuardServiceProvider(app());
+    $provider->register();
+    $provider->boot();
+    $freshRegistry->freeze();
+
+    $catalog = app(\AzGuard\Contracts\Catalog\PermissionCatalog::class);
+    expect($catalog->panel())->toBe('spi-multi-source')
+        ->and($catalog->has('alpha.read'))->toBeTrue()
+        ->and($catalog->has('beta.write'))->toBeTrue()
+        ->and($catalog->get('alpha.read')->local)->toBe('alpha.read')
+        ->and($catalog->get('beta.write')->local)->toBe('beta.write')
+        ->and(app()->isShared(CacheKeySaltProvider::class))->toBeFalse()
+        ->and(app(CacheKeySaltProvider::class))->not->toBe($firstResolvedSalt)
+        ->and(app(CacheKeySaltProvider::class))->not->toBe(app(CacheKeySaltProvider::class))
+        ->and(app(TransactionContextInitializer::class))->toBe($customInitializer);
 });

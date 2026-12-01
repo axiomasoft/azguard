@@ -45,7 +45,9 @@ use AzGuard\Panels\Internal\PanelRegistry;
 use AzGuard\Panels\PanelBuilder;
 use AzGuard\Schema\AzGuardSchemaSets;
 use AzGuard\Storage\NullTransactionContextInitializer;
+use Closure;
 use Illuminate\Console\Events\ArtisanStarting;
+use Illuminate\Container\Container as LaravelContainer;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\ServiceProvider;
@@ -71,20 +73,11 @@ final class AzGuardServiceProvider extends ServiceProvider
 
     public function register(): void
     {
-        $preboundSaltInstance = $this->app->resolved(CacheKeySaltProvider::class)
-            ? $this->app->make(CacheKeySaltProvider::class)
-            : null;
-        $preboundSaltBinding = $preboundSaltInstance === null
-            ? ($this->app->getBindings()[CacheKeySaltProvider::class] ?? null)
-            : null;
+        $preboundSalt = $this->captureSingleHostBinding(CacheKeySaltProvider::class);
 
         $this->registerPackageRegistrars();
 
-        if ($preboundSaltInstance instanceof CacheKeySaltProvider) {
-            $this->app->instance(CacheKeySaltProvider::class, $preboundSaltInstance);
-        } elseif ($preboundSaltBinding !== null) {
-            $this->app->bind(CacheKeySaltProvider::class, $preboundSaltBinding['concrete'], $preboundSaltBinding['shared']);
-        }
+        $this->restoreSingleHostBinding(CacheKeySaltProvider::class, $preboundSalt);
 
         $this->app->singletonIf(TransactionContextInitializer::class, NullTransactionContextInitializer::class);
 
@@ -221,5 +214,93 @@ final class AzGuardServiceProvider extends ServiceProvider
                 $builder->grantConditions($conditions);
             }
         });
+    }
+
+    /**
+     * @param  class-string  $contract
+     * @return array<string, mixed>|null
+     */
+    private function captureSingleHostBinding(string $contract): ?array
+    {
+        $bindings = $this->app->getBindings();
+        $hasInstance = Closure::bind(
+            fn (string $abstract): bool => array_key_exists($abstract, $this->instances),
+            $this->app,
+            LaravelContainer::class,
+        );
+        $readInstance = Closure::bind(
+            fn (string $abstract): mixed => $this->instances[$abstract] ?? null,
+            $this->app,
+            LaravelContainer::class,
+        );
+        $isScoped = Closure::bind(
+            fn (string $abstract): bool => in_array($abstract, $this->scopedInstances, true),
+            $this->app,
+            LaravelContainer::class,
+        );
+
+        if (isset($bindings[$contract])) {
+            $cached = $bindings[$contract]['shared'] && $hasInstance($contract);
+
+            return [
+                'kind' => 'binding',
+                'concrete' => $bindings[$contract]['concrete'],
+                'shared' => $bindings[$contract]['shared'],
+                'scoped' => $isScoped($contract),
+                'hasCachedInstance' => $cached,
+                'cachedInstance' => $cached ? $readInstance($contract) : null,
+            ];
+        }
+
+        if ($hasInstance($contract)) {
+            return [
+                'kind' => 'instance',
+                'instance' => $readInstance($contract),
+            ];
+        }
+
+        if ($this->app->isAlias($contract)) {
+            return [
+                'kind' => 'alias',
+                'aliasTarget' => $this->app->getAlias($contract),
+            ];
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  class-string  $contract
+     * @param  array<string, mixed>|null  $entry
+     */
+    private function restoreSingleHostBinding(string $contract, ?array $entry): void
+    {
+        if ($entry === null) {
+            return;
+        }
+
+        $kind = $entry['kind'] ?? null;
+
+        if ($kind === 'binding' && ($entry['concrete'] ?? null) instanceof Closure) {
+            if (($entry['scoped'] ?? false) === true) {
+                $this->app->scoped($contract, $entry['concrete']);
+            } else {
+                $this->app->bind($contract, $entry['concrete'], ($entry['shared'] ?? false) === true);
+            }
+
+            if (($entry['hasCachedInstance'] ?? false) === true) {
+                Closure::bind(
+                    function (string $abstract, mixed $value): void {
+                        $this->instances[$abstract] = $value;
+                    },
+                    $this->app,
+                    LaravelContainer::class,
+                )($contract, $entry['cachedInstance'] ?? null);
+            }
+        } elseif ($kind === 'instance') {
+            $this->app->instance($contract, $entry['instance'] ?? null);
+        } elseif ($kind === 'alias' && is_string($entry['aliasTarget'] ?? null)) {
+            $this->app->alias($entry['aliasTarget'], $contract);
+        }
     }
 }
