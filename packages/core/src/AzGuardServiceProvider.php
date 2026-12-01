@@ -4,6 +4,18 @@ declare(strict_types=1);
 
 namespace AzGuard;
 
+use AzGuard\Contracts\Authorization\AfterHook;
+use AzGuard\Contracts\Authorization\BeforeHook;
+use AzGuard\Contracts\Authorization\FiltersAccessQueries;
+use AzGuard\Contracts\Authorization\GrantCondition;
+use AzGuard\Contracts\Authorization\Restriction;
+use AzGuard\Contracts\CacheKeySaltProvider;
+use AzGuard\Contracts\Catalog\PermissionCatalog;
+use AzGuard\Contracts\Sources\DynamicRoleSource;
+use AzGuard\Contracts\Sources\ProvidesPermissions;
+use AzGuard\Contracts\Sources\Source;
+use AzGuard\Contracts\Storage\TransactionContextInitializer;
+use AzGuard\Exceptions\Definitions\PanelNotResolvedException;
 use AzGuard\Laravel\Internal\Console\Commands\CatalogCacheCommand;
 use AzGuard\Laravel\Internal\Console\Commands\CatalogClearCommand;
 use AzGuard\Laravel\Internal\Console\Commands\CatalogListCommand;
@@ -28,10 +40,14 @@ use AzGuard\Laravel\Registrars\AzGuardConfigurationRegistrar;
 use AzGuard\Laravel\Registrars\AzGuardExtensionRegistrar;
 use AzGuard\Laravel\Registrars\AzGuardLaravelRegistrar;
 use AzGuard\Laravel\Registrars\AzGuardRuntimeRegistrar;
+use AzGuard\Panels\Internal\CurrentPanel;
 use AzGuard\Panels\Internal\PanelRegistry;
+use AzGuard\Panels\PanelBuilder;
 use AzGuard\Schema\AzGuardSchemaSets;
+use AzGuard\Storage\NullTransactionContextInitializer;
 use Illuminate\Console\Events\ArtisanStarting;
 use Illuminate\Contracts\Events\Dispatcher;
+use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\ServiceProvider;
 use Packman\Attributes\Api;
 use Packman\Foundation\Concerns\RegistersPackageRegistrars;
@@ -53,6 +69,51 @@ final class AzGuardServiceProvider extends ServiceProvider
         AzGuardLaravelRegistrar::class,
     ];
 
+    public function register(): void
+    {
+        $preboundSaltInstance = $this->app->resolved(CacheKeySaltProvider::class)
+            ? $this->app->make(CacheKeySaltProvider::class)
+            : null;
+        $preboundSaltBinding = $preboundSaltInstance === null
+            ? ($this->app->getBindings()[CacheKeySaltProvider::class] ?? null)
+            : null;
+
+        $this->registerPackageRegistrars();
+
+        if ($preboundSaltInstance instanceof CacheKeySaltProvider) {
+            $this->app->instance(CacheKeySaltProvider::class, $preboundSaltInstance);
+        } elseif ($preboundSaltBinding !== null) {
+            $this->app->bind(CacheKeySaltProvider::class, $preboundSaltBinding['concrete'], $preboundSaltBinding['shared']);
+        }
+
+        $this->app->singletonIf(TransactionContextInitializer::class, NullTransactionContextInitializer::class);
+
+        $this->app->bindIf(PermissionCatalog::class, static function (Application $app): PermissionCatalog {
+            $registry = $app->make(PanelRegistry::class);
+            $current = $app->make(CurrentPanel::class)->get();
+
+            if ($current !== null) {
+                return $registry->catalog($current->id());
+            }
+
+            $panels = $registry->all();
+
+            foreach ($panels as $panel) {
+                if ($panel->isDefault()) {
+                    return $registry->catalog($panel->id());
+                }
+            }
+
+            if (count($panels) === 1) {
+                $only = reset($panels);
+
+                return $registry->catalog($only->id());
+            }
+
+            throw new PanelNotResolvedException('No current panel and no default panel: nothing tells which permission catalog to resolve.');
+        });
+    }
+
     public function boot(): void
     {
         if ($this->app->make(PluginInspector::class)->facetsOf('axiomasoft.azguard') === null) {
@@ -61,6 +122,7 @@ final class AzGuardServiceProvider extends ServiceProvider
             return;
         }
 
+        $this->registerTaggedPanelExtensions();
         $this->bootPackageRegistrars();
 
         // S21: Never auto-load vendor migrations by default in host applications.
@@ -88,5 +150,76 @@ final class AzGuardServiceProvider extends ServiceProvider
                 ]);
             });
         }
+    }
+
+    private function registerTaggedPanelExtensions(): void
+    {
+        $this->app->make(PanelRegistry::class)->configureAll(function (PanelBuilder $builder): void {
+            $sources = [];
+
+            foreach ([ProvidesPermissions::class, DynamicRoleSource::class] as $sourceTag) {
+                foreach ($this->app->tagged($sourceTag) as $source) {
+                    if ($source instanceof Source) {
+                        $sources[$source->id()] = $source;
+                    }
+                }
+            }
+
+            if ($sources !== []) {
+                $builder->permissions(array_values($sources));
+            }
+
+            $beforeHooks = [];
+
+            foreach ($this->app->tagged(BeforeHook::class) as $hook) {
+                if ($hook instanceof BeforeHook) {
+                    $beforeHooks[] = $hook;
+                }
+            }
+
+            if ($beforeHooks !== []) {
+                $builder->before($beforeHooks);
+            }
+
+            $afterHooks = [];
+
+            foreach ($this->app->tagged(AfterHook::class) as $hook) {
+                if ($hook instanceof AfterHook) {
+                    $afterHooks[] = $hook;
+                }
+            }
+
+            if ($afterHooks !== []) {
+                $builder->after($afterHooks);
+            }
+
+            $restrictions = [];
+
+            foreach ([Restriction::class, FiltersAccessQueries::class] as $tag) {
+                foreach ($this->app->tagged($tag) as $item) {
+                    if ($item instanceof Restriction) {
+                        $restrictions[$item->key()] = $item;
+                    }
+                }
+            }
+
+            if ($restrictions !== []) {
+                $builder->restrictions(array_values($restrictions));
+            }
+
+            $conditions = [];
+
+            foreach ([GrantCondition::class, FiltersAccessQueries::class] as $tag) {
+                foreach ($this->app->tagged($tag) as $item) {
+                    if ($item instanceof GrantCondition && ! in_array($item, $conditions, true)) {
+                        $conditions[] = $item;
+                    }
+                }
+            }
+
+            if ($conditions !== []) {
+                $builder->grantConditions($conditions);
+            }
+        });
     }
 }

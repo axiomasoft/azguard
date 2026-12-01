@@ -141,3 +141,63 @@ it('validates arbitrary valid storage names and rejects invalid storage names or
     ];
     expect($validator->validate($invalidStorageName, $schema)->isValid())->toBeFalse();
 });
+
+it('aggregates multiple tagged ProvidesPermissions sources and preserves host-overridden CacheKeySaltProvider and TransactionContextInitializer', function (): void {
+    $customSalt = new class implements CacheKeySaltProvider
+    {
+        public function saltDimensions(\AzGuard\Contracts\Authorization\EvaluationContext $context): array
+        {
+            return ['epoch' => '42'];
+        }
+    };
+    $customInitializer = new class implements TransactionContextInitializer
+    {
+        public function initialize(\Illuminate\Database\ConnectionInterface $connection, ?string $panel = null): void {}
+    };
+
+    app()->instance(CacheKeySaltProvider::class, $customSalt);
+    app()->instance(TransactionContextInitializer::class, $customInitializer);
+
+    $firstSource = new class implements \AzGuard\Contracts\Sources\ProvidesPermissions
+    {
+        public function id(): string
+        {
+            return 'host_alpha';
+        }
+
+        public function isDynamic(): bool
+        {
+            return false;
+        }
+
+        public function permissions(\AzGuard\Panels\Panel $panel, ?\AzGuard\Kernel\Identity\TenantRef $tenant = null): iterable
+        {
+            return [\AzGuard\Catalog\PermissionDefinition::grants('alpha.read')];
+        }
+    };
+    $secondSource = new class implements \AzGuard\Contracts\Sources\ProvidesPermissions
+    {
+        public function id(): string
+        {
+            return 'host_beta';
+        }
+
+        public function isDynamic(): bool
+        {
+            return false;
+        }
+
+        public function permissions(\AzGuard\Panels\Panel $panel, ?\AzGuard\Kernel\Identity\TenantRef $tenant = null): iterable
+        {
+            return [\AzGuard\Catalog\PermissionDefinition::grants('beta.write')];
+        }
+    };
+
+    app()->instance('test.azguard.permissions.alpha', $firstSource);
+    app()->instance('test.azguard.permissions.beta', $secondSource);
+    app()->tag(['test.azguard.permissions.alpha', 'test.azguard.permissions.beta'], \AzGuard\Contracts\Sources\ProvidesPermissions::class);
+
+    expect(app(CacheKeySaltProvider::class))->toBe($customSalt)
+        ->and(app(TransactionContextInitializer::class))->toBe($customInitializer)
+        ->and(iterator_to_array(app()->tagged(\AzGuard\Contracts\Sources\ProvidesPermissions::class), false))->toHaveCount(2);
+});
