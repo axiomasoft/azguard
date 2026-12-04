@@ -10,7 +10,7 @@
         }
     ],
     "require": {
-        "php": ">=8.4 <8.6",
+        "php": ">=8.4 <8.7",
         "axiomasoft/azguard": "^2.0",
         "axiomasoft/azguard-audit": "^2.0",
         "axiomasoft/azguard-filament": "^2.0",
