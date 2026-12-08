@@ -312,14 +312,15 @@ final class DatabaseSource implements ChecksHealth, DescribesSchema, FencesReads
     #[Internal('Tenants of the panel that hold permissions created at run time.')]
     public function dynamicTenants(Panel $panel): array
     {
-        $this->bindPanelServices($panel);
-        $found = [];
-        foreach ($this->resolvedStorage()->table('permissions')->where('panel', $panel->id())
-            ->select('tenant_key', 'tenant_type', 'tenant_id')->distinct()->orderBy('tenant_key')->get() as $row) {
-            $found[] = self::tenantOf($row);
-        }
+        return $this->readPrimary($panel, static function (StorageReadSession $session) use ($panel): array {
+            $found = [];
+            foreach ($session->table('permissions')->where('panel', $panel->id())
+                ->select('tenant_key', 'tenant_type', 'tenant_id')->distinct()->orderBy('tenant_key')->get() as $row) {
+                $found[] = self::tenantOf($row);
+            }
 
-        return $found;
+            return $found;
+        });
     }
 
     /**
@@ -339,17 +340,19 @@ final class DatabaseSource implements ChecksHealth, DescribesSchema, FencesReads
     #[Internal('Stored grants of the panel the current code no longer gives, counted by tenant, origin and name, as the inspection of grants classifies them.')]
     public function orphanedGrants(Panel $panel, DateTimeImmutable $now): array
     {
-        $this->bindPanelServices($panel);
-        $storage = $this->resolvedStorage();
-        $partitions = [];
-        foreach (['role_grants', 'permission_grants'] as $table) {
-            foreach ($storage->table($table)->where('panel', $panel->id())->select('tenant_key', 'tenant_type', 'tenant_id', 'origin')->distinct()->get() as $row) {
-                $partitions[Narrow::string($row->tenant_key, 'tenant_key')."\0".Narrow::string($row->origin, 'origin')] = [
-                    self::tenantOf($row), Narrow::string($row->origin, 'origin'),
-                ];
+        $partitions = $this->readPrimary($panel, static function (StorageReadSession $session) use ($panel): array {
+            $found = [];
+            foreach (['role_grants', 'permission_grants'] as $table) {
+                foreach ($session->table($table)->where('panel', $panel->id())->select('tenant_key', 'tenant_type', 'tenant_id', 'origin')->distinct()->get() as $row) {
+                    $found[Narrow::string($row->tenant_key, 'tenant_key')."\0".Narrow::string($row->origin, 'origin')] = [
+                        self::tenantOf($row), Narrow::string($row->origin, 'origin'),
+                    ];
+                }
             }
-        }
-        ksort($partitions, SORT_STRING);
+            ksort($found, SORT_STRING);
+
+            return array_values($found);
+        });
         $found = [];
 
         foreach ($partitions as [$tenant, $origin]) {
@@ -371,18 +374,20 @@ final class DatabaseSource implements ChecksHealth, DescribesSchema, FencesReads
     #[Internal('Stored grants of the panel whose subject type is the morph class of no subject model of the panel.')]
     public function unacceptedSubjects(Panel $panel): array
     {
-        $this->bindPanelServices($panel);
         $accepted = array_map(static fn (string $model): string => (new $model)->getMorphClass(), $panel->subjectModels());
-        $found = [];
 
-        foreach (['role', 'permission'] as $kind) {
-            foreach ($this->resolvedStorage()->table($kind.'_grants')->where('panel', $panel->id())->whereNotIn('subject_type', $accepted)
-                ->selectRaw('subject_type, count(*) as aggregate')->groupBy('subject_type')->orderBy('subject_type')->get() as $row) {
-                $found[] = ['kind' => $kind, 'type' => Narrow::string($row->subject_type, 'subject_type'), 'rows' => Narrow::int($row->aggregate, 'aggregate')];
+        return $this->readPrimary($panel, static function (StorageReadSession $session) use ($panel, $accepted): array {
+            $found = [];
+
+            foreach (['role', 'permission'] as $kind) {
+                foreach ($session->table($kind.'_grants')->where('panel', $panel->id())->whereNotIn('subject_type', $accepted)
+                    ->selectRaw('subject_type, count(*) as aggregate')->groupBy('subject_type')->orderBy('subject_type')->get() as $row) {
+                    $found[] = ['kind' => $kind, 'type' => Narrow::string($row->subject_type, 'subject_type'), 'rows' => Narrow::int($row->aggregate, 'aggregate')];
+                }
             }
-        }
 
-        return $found;
+            return $found;
+        });
     }
 
     /**
@@ -508,7 +513,7 @@ final class DatabaseSource implements ChecksHealth, DescribesSchema, FencesReads
         }
 
         $this->bindPanelServices($panel);
-        $session = $this->resolvedStorage()->readSession($panel->settings()->reads());
+        $session = $this->resolvedStorage()->readSession($panel->settings()->reads(), $panel->id());
         $fingerprint = $this->services()->make(PanelRegistry::class)->fingerprint($panel->id());
         [, $rows] = $this->consistently($session, $panel, $fingerprint, fn (): array => $this->permissionRows($session, $panel, $tenant));
 
@@ -521,7 +526,7 @@ final class DatabaseSource implements ChecksHealth, DescribesSchema, FencesReads
     {
         $this->bindContext($context);
 
-        return $this->resolvedStorage()->readSession($this->reads($context));
+        return $this->resolvedStorage()->readSession($this->reads($context), $context->panel()->id());
     }
 
     private function reads(EvaluationContext $context): Reads
@@ -731,23 +736,23 @@ final class DatabaseSource implements ChecksHealth, DescribesSchema, FencesReads
     #[Internal('Tenants of the panel that still hold a grant whose expiry has passed; `$tenant` narrows to one.')]
     public function tenantsWithExpired(Panel $panel, ?TenantRef $tenant, DateTimeImmutable $now): array
     {
-        $this->bindPanelServices($panel);
-        $storage = $this->resolvedStorage();
-        $found = [];
-        foreach (['role_grants', 'permission_grants'] as $table) {
-            $query = $storage->table($table)->where('panel', $panel->id())->whereNotNull('expires_at')
-                ->where('expires_at', '<=', $now->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s'));
+        return $this->readPrimary($panel, static function (StorageReadSession $session) use ($panel, $tenant, $now): array {
+            $found = [];
+            foreach (['role_grants', 'permission_grants'] as $table) {
+                $query = $session->table($table)->where('panel', $panel->id())->whereNotNull('expires_at')
+                    ->where('expires_at', '<=', $now->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s'));
 
-            if ($tenant !== null) {
-                $query->where('tenant_key', $tenant->key());
+                if ($tenant !== null) {
+                    $query->where('tenant_key', $tenant->key());
+                }
+                foreach ($query->select('tenant_key', 'tenant_type', 'tenant_id')->distinct()->orderBy('tenant_key')->get() as $row) {
+                    $found[Narrow::string($row->tenant_key, 'tenant_key')] = self::tenantOf($row);
+                }
             }
-            foreach ($query->select('tenant_key', 'tenant_type', 'tenant_id')->distinct()->orderBy('tenant_key')->get() as $row) {
-                $found[Narrow::string($row->tenant_key, 'tenant_key')] = self::tenantOf($row);
-            }
-        }
-        ksort($found, SORT_STRING);
+            ksort($found, SORT_STRING);
 
-        return array_values($found);
+            return array_values($found);
+        });
     }
 
     /**
@@ -756,32 +761,34 @@ final class DatabaseSource implements ChecksHealth, DescribesSchema, FencesReads
     #[Internal('Tenants of the panel that hold a stored grant of the role key `$role`, in every origin.')]
     public function tenantsHolding(Panel $panel, string $role): array
     {
-        $this->bindPanelServices($panel);
-        $found = [];
-        foreach ($this->resolvedStorage()->table('role_grants')->where('panel', $panel->id())->where('role', $role)
-            ->select('tenant_key', 'tenant_type', 'tenant_id')->distinct()->orderBy('tenant_key')->get() as $row) {
-            $found[Narrow::string($row->tenant_key, 'tenant_key')] = self::tenantOf($row);
-        }
+        return $this->readPrimary($panel, static function (StorageReadSession $session) use ($panel, $role): array {
+            $found = [];
+            foreach ($session->table('role_grants')->where('panel', $panel->id())->where('role', $role)
+                ->select('tenant_key', 'tenant_type', 'tenant_id')->distinct()->orderBy('tenant_key')->get() as $row) {
+                $found[Narrow::string($row->tenant_key, 'tenant_key')] = self::tenantOf($row);
+            }
 
-        return array_values($found);
+            return array_values($found);
+        });
     }
 
     #[Internal('How many grants of the panel expired by `$now`, in every origin; `$tenant` narrows to one. Counted for a dry run of the prune, never for a decision.')]
     public function countExpired(Panel $panel, ?TenantRef $tenant, DateTimeImmutable $now): int
     {
-        $this->bindPanelServices($panel);
-        $count = 0;
-        foreach (['role_grants', 'permission_grants'] as $table) {
-            $query = $this->resolvedStorage()->table($table)->where('panel', $panel->id())->whereNotNull('expires_at')
-                ->where('expires_at', '<=', $now->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s'));
+        return $this->readPrimary($panel, static function (StorageReadSession $session) use ($panel, $tenant, $now): int {
+            $count = 0;
+            foreach (['role_grants', 'permission_grants'] as $table) {
+                $query = $session->table($table)->where('panel', $panel->id())->whereNotNull('expires_at')
+                    ->where('expires_at', '<=', $now->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s'));
 
-            if ($tenant !== null) {
-                $query->where('tenant_key', $tenant->key());
+                if ($tenant !== null) {
+                    $query->where('tenant_key', $tenant->key());
+                }
+                $count += $query->count();
             }
-            $count += $query->count();
-        }
 
-        return $count;
+            return $count;
+        });
     }
 
     /**
@@ -790,19 +797,19 @@ final class DatabaseSource implements ChecksHealth, DescribesSchema, FencesReads
     #[Internal('Distinct subjects with a stored role grant that has not expired by `$now`, by role key, in the tenant and every origin and context. Read for listings, never for a decision.')]
     public function holderCounts(Panel $panel, TenantRef $tenant, DateTimeImmutable $now): array
     {
-        $this->bindPanelServices($panel);
-        $storage = $this->resolvedStorage();
-        $holders = $storage->table('role_grants')->where('panel', $panel->id())->where('tenant_key', $tenant->key())
-            ->where(static fn (Builder $query): Builder => $query->whereNull('expires_at')
-                ->orWhere('expires_at', '>', $now->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s')))
-            ->select('role', 'subject_type', 'subject_id')->distinct();
-        $counts = [];
-        foreach ($storage->connection()->query()->useWritePdo()->fromSub($holders, 'holders')->select('role')->selectRaw('count(*) as holders')
-            ->groupBy('role')->orderBy('role')->get() as $row) {
-            $counts[Narrow::string($row->role, 'role')] = Narrow::int($row->holders, 'holders');
-        }
+        return $this->readPrimary($panel, static function (StorageReadSession $session) use ($panel, $tenant, $now): array {
+            $holders = $session->table('role_grants')->where('panel', $panel->id())->where('tenant_key', $tenant->key())
+                ->where(static fn (Builder $query): Builder => $query->whereNull('expires_at')
+                    ->orWhere('expires_at', '>', $now->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s')))
+                ->select('role', 'subject_type', 'subject_id')->distinct();
+            $counts = [];
+            foreach ($session->query()->fromSub($holders, 'holders')->select('role')->selectRaw('count(*) as holders')
+                ->groupBy('role')->orderBy('role')->get() as $row) {
+                $counts[Narrow::string($row->role, 'role')] = Narrow::int($row->holders, 'holders');
+            }
 
-        return $counts;
+            return $counts;
+        });
     }
 
     /**
@@ -811,22 +818,41 @@ final class DatabaseSource implements ChecksHealth, DescribesSchema, FencesReads
     #[Internal('Origins of the stored grants of the subject in the tenant, of both kinds, sorted.')]
     public function grantOrigins(Panel $panel, TenantRef $tenant, SubjectRef $subject): array
     {
-        $this->bindPanelServices($panel);
-        $storage = $this->resolvedStorage();
-        $origins = [];
-        foreach (['role_grants', 'permission_grants'] as $table) {
-            foreach ($storage->table($table)->where('panel', $panel->id())->where('tenant_key', $tenant->key())
-                ->where('subject_type', $subject->type())->where('subject_id', HostKeyColumns::bound($storage->hostKeys(), $subject->id()))
-                ->distinct()->pluck('origin') as $origin) {
-                if (is_string($origin)) {
-                    $origins[$origin] = true;
+        return $this->readPrimary($panel, function (StorageReadSession $session) use ($panel, $tenant, $subject): array {
+            $hostKeys = $this->resolvedStorage()->hostKeys();
+            $origins = [];
+            foreach (['role_grants', 'permission_grants'] as $table) {
+                foreach ($session->table($table)->where('panel', $panel->id())->where('tenant_key', $tenant->key())
+                    ->where('subject_type', $subject->type())->where('subject_id', HostKeyColumns::bound($hostKeys, $subject->id()))
+                    ->distinct()->pluck('origin') as $origin) {
+                    if (is_string($origin)) {
+                        $origins[$origin] = true;
+                    }
                 }
             }
-        }
-        $origins = array_keys($origins);
-        sort($origins, SORT_STRING);
+            $origins = array_keys($origins);
+            sort($origins, SORT_STRING);
 
-        return $origins;
+            return $origins;
+        });
+    }
+
+    /**
+     * Runs a discovery or listing query on an initialized primary read snapshot when outside an active transaction.
+     *
+     * @template T
+     *
+     * @param  Closure(StorageReadSession): T  $read
+     * @return T
+     */
+    private function readPrimary(Panel $panel, Closure $read): mixed
+    {
+        $this->bindPanelServices($panel);
+        $session = $this->resolvedStorage()->readSession(Reads::Primary, $panel->id());
+
+        return $session->canSnapshot()
+            ? $session->snapshot(static fn (): mixed => $read($session))
+            : $read($session);
     }
 
     #[Internal('One stored grant by id inside the panel, tenant and origin, whatever its state, read on the primary outside any mutation; a foreign or malformed id is null.')]
@@ -868,9 +894,19 @@ final class DatabaseSource implements ChecksHealth, DescribesSchema, FencesReads
     {
         $this->bindPanelServices($panel);
         $storage = $this->resolvedStorage();
-        $session = $storage->readSession(Reads::Primary);
+        $session = $storage->readSession(Reads::Primary, $panel->id());
         $registry = $this->services()->make(PanelRegistry::class);
         $fingerprint = $registry->fingerprint($panel->id());
+
+        if ($session->canSnapshot() && $storage->hasTransactionInitializer()) {
+            return $session->snapshot(function () use ($session, $storage, $panel, $tenant, $registry, $read): mixed {
+                $catalog = $registry->catalog($panel->id())->withDynamic($this->readPermissions($session, $panel, $tenant));
+
+                return $read(new GrantInspection($session, $storage->hostKeys(), $panel, $catalog, $this->onlyRoles,
+                    new GrantRows($session, $panel, $registry, $this->selectedModels)));
+            });
+        }
+
         for ($attempt = 0; $attempt < 3; $attempt++) {
             $before = $this->token($session, $panel, $fingerprint);
             $catalog = $registry->catalog($panel->id())->withDynamic($this->readPermissions($session, $panel, $tenant));
@@ -919,7 +955,7 @@ final class DatabaseSource implements ChecksHealth, DescribesSchema, FencesReads
     public function state(Panel $panel, TenantRef $tenant): StateToken
     {
         $this->bindPanelServices($panel);
-        $session = $this->resolvedStorage()->readSession($panel->settings()->reads());
+        $session = $this->resolvedStorage()->readSession($panel->settings()->reads(), $panel->id());
 
         return $this->token($session, $panel, $this->services()->make(PanelRegistry::class)->fingerprint($panel->id()));
     }
@@ -956,7 +992,7 @@ final class DatabaseSource implements ChecksHealth, DescribesSchema, FencesReads
     public function readContributions(SubjectRef $subject, array $scopes, EvaluationContext $context): array
     {
         $this->bindContext($context);
-        [$state, $items] = $this->materializeAssignments($this->resolvedStorage()->readSession($this->reads($context)), $context, $subject, $scopes);
+        [$state, $items] = $this->materializeAssignments($this->resolvedStorage()->readSession($this->reads($context), $context->panel()->id()), $context, $subject, $scopes);
 
         return ['state' => $state, ...$items];
     }
@@ -1107,7 +1143,7 @@ final class DatabaseSource implements ChecksHealth, DescribesSchema, FencesReads
 
         $this->bindContext($context);
 
-        return $this->materializeSelection($this->resolvedStorage()->readSession($this->reads($context)), $subject, $key, $contextType, $context)[1];
+        return $this->materializeSelection($this->resolvedStorage()->readSession($this->reads($context), $context->panel()->id()), $subject, $key, $contextType, $context)[1];
     }
 
     /**

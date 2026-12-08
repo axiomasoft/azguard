@@ -5,10 +5,15 @@ declare(strict_types=1);
 namespace AzGuard\Storage\Internal;
 
 use AzGuard\Configuration\Internal\AzGuardConfig;
+use AzGuard\Contracts\Storage\TransactionContextInitializer;
 use AzGuard\Exceptions\Configuration\InvalidConfigurationException;
 use AzGuard\Exceptions\Storage\StorageMismatchException;
 use AzGuard\Kernel\Identity\IdentityCodec;
+use AzGuard\Storage\Contracts\ConnectionResolverInterface;
 use AzGuard\Storage\StorageDescriptor;
+use Illuminate\Container\Container as ContainerInstance;
+use Illuminate\Contracts\Container\Container;
+use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
 use Packman\Attributes\Internal;
 
@@ -18,10 +23,57 @@ final class StorageRegistry
     /** @var array<string, Storage> */
     private array $storages = [];
 
-    public function __construct(AzGuardConfig $config, private readonly DatabaseManager $database)
-    {
+    public function __construct(
+        AzGuardConfig $config,
+        private readonly DatabaseManager $database,
+        private readonly ?Container $container = null,
+    ) {
+        $resolvers = $config->storageConnectionResolvers();
+        $initializers = $config->storageTransactionInitializers();
+
         foreach ($config->storages() as $id => $parameters) {
-            $this->register(new Storage($id, $database->connection($parameters['connection']), $parameters['table_prefix'], $parameters['host_keys']));
+            $resolverClass = $resolvers[$id] ?? null;
+            $initializerClass = $initializers[$id] ?? null;
+
+            $connectionResolver = $resolverClass === null
+                ? null
+                : function () use ($resolverClass): Connection {
+                    $container = $this->container ?? ContainerInstance::getInstance();
+                    $resolver = $container->make($resolverClass);
+
+                    if (! $resolver instanceof ConnectionResolverInterface) {
+                        throw new InvalidConfigurationException(
+                            'azguard.storages.*.connection_resolver must implement '.ConnectionResolverInterface::class.', got '.get_debug_type($resolver).'.',
+                        );
+                    }
+
+                    return $this->database->connection($resolver->connectionName());
+                };
+
+            $initializerResolver = $initializerClass === null
+                ? null
+                : function () use ($initializerClass): TransactionContextInitializer {
+                    $container = $this->container ?? ContainerInstance::getInstance();
+                    $initializer = $container->make($initializerClass);
+
+                    if (! $initializer instanceof TransactionContextInitializer) {
+                        throw new InvalidConfigurationException(
+                            'azguard.storages.*.transaction_initializer must implement '.TransactionContextInitializer::class.', got '.get_debug_type($initializer).'.',
+                        );
+                    }
+
+                    return $initializer;
+                };
+
+            $this->register(new Storage(
+                $id,
+                $connectionResolver === null ? $database->connection($parameters['connection']) : null,
+                $parameters['table_prefix'],
+                $parameters['host_keys'],
+                $connectionResolver,
+                $initializerResolver,
+                $resolverClass,
+            ));
         }
     }
 
@@ -38,7 +90,7 @@ final class StorageRegistry
         $storage = new Storage($id, $resolved, $prefix, $hostKeys);
 
         foreach ($this->storages as $existing) {
-            if ($existing->connectionName() === $name && $existing->prefix() === $prefix) {
+            if (! $existing->isDynamic() && $existing->connectionName() === $name && $existing->prefix() === $prefix) {
                 if ($existing->hostKeys() !== $hostKeys) {
                     throw InvalidConfigurationException::failing('host_keys', 'Storage connection/prefix is already registered with different host keys.');
                 }
@@ -54,8 +106,23 @@ final class StorageRegistry
     public function register(Storage $storage): void
     {
         foreach ($this->storages as $existing) {
-            if ($existing->id() === $storage->id()
-                || ($existing->connectionName() === $storage->connectionName() && $existing->prefix() === $storage->prefix())) {
+            if ($existing->id() === $storage->id()) {
+                throw new StorageMismatchException('Storage '.$storage->id().' names the physical storage of '.$existing->id().' (same connection and table prefix) or repeats its name.');
+            }
+
+            if ($storage->isDynamic() || $existing->isDynamic()) {
+                if ($storage->isDynamic()
+                    && $existing->isDynamic()
+                    && $existing->connectionResolverClass() !== null
+                    && $existing->connectionResolverClass() === $storage->connectionResolverClass()
+                    && $existing->prefix() === $storage->prefix()) {
+                    throw new StorageMismatchException('Storage '.$storage->id().' names the physical storage of '.$existing->id().' (same connection and table prefix) or repeats its name.');
+                }
+
+                continue;
+            }
+
+            if ($existing->connectionName() === $storage->connectionName() && $existing->prefix() === $storage->prefix()) {
                 throw new StorageMismatchException('Storage '.$storage->id().' names the physical storage of '.$existing->id().' (same connection and table prefix) or repeats its name.');
             }
         }

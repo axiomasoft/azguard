@@ -73,9 +73,22 @@ final class PermissionSetCache
         }
     }
 
-    /** @param list<AccessScope> $scopes */
-    public static function key(StateToken|CodeStateToken $state, SubjectRef $subject, TenantRef $tenant, array $scopes, string $source, string $readMode, string $authority, int $generation, ?Repository $config = null): string
-    {
+    /**
+     * @param  list<AccessScope>  $scopes
+     * @param  array<string, string>  $saltDimensions
+     */
+    public static function key(
+        StateToken|CodeStateToken $state,
+        SubjectRef $subject,
+        TenantRef $tenant,
+        array $scopes,
+        string $source,
+        string $readMode,
+        string $authority,
+        int $generation,
+        ?Repository $config = null,
+        array $saltDimensions = [],
+    ): string {
         $contexts = array_map(static fn (AccessScope $scope): string => IdentityCodec::compose([$scope]), $scopes);
         sort($contexts, SORT_STRING);
         // ContributionKey (audits/2026-10-09-consistency-design.md, step 4): with the subject's revision the key names
@@ -89,7 +102,41 @@ final class PermissionSetCache
             default => ['code', $state->panel(), $state->buildId(), $state->fingerprint()],
         };
 
-        return 'azguard:sets:v2:'.IdentityCodec::digest([AzGuardConfig::cacheNamespace($config ?? app('config')), $revision, $generation, $subject, $tenant, array_values(array_unique($contexts)), $source, $readMode, $authority]);
+        $saltDigest = self::digestSaltDimensions($saltDimensions);
+
+        return 'azguard:sets:v2:'.IdentityCodec::digest([
+            AzGuardConfig::cacheNamespace($config ?? app('config')),
+            $revision,
+            $generation,
+            $subject,
+            $tenant,
+            array_values(array_unique($contexts)),
+            $source,
+            $readMode,
+            $authority,
+            $saltDigest,
+        ]);
+    }
+
+    /** @param array<array-key, string> $saltDimensions */
+    private static function digestSaltDimensions(array $saltDimensions): string
+    {
+        if ($saltDimensions === []) {
+            return '';
+        }
+
+        $normalized = [];
+        foreach ($saltDimensions as $dimension => $value) {
+            $normalized[(string) $dimension] = $value;
+        }
+        ksort($normalized, SORT_STRING);
+
+        $encoded = '';
+        foreach ($normalized as $dimension => $value) {
+            $encoded .= sprintf('%d:%s=%d:%s;', strlen($dimension), $dimension, strlen($value), $value);
+        }
+
+        return hash('sha256', $encoded);
     }
 
     /** @return list<Grant|RoleContribution>|null */

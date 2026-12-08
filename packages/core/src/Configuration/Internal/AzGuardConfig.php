@@ -60,6 +60,12 @@ final readonly class AzGuardConfig
         return AzGuardOptions::memoLimit($key, $value);
     }
 
+    /** @return ?class-string */
+    public function cacheSaltProvider(): ?string
+    {
+        return $this->options->cacheSaltProvider();
+    }
+
     /** @return array<string, class-string> */
     public function defaultModels(): array
     {
@@ -108,6 +114,18 @@ final readonly class AzGuardConfig
     public function storages(): array
     {
         return $this->options->storages();
+    }
+
+    /** @return array<string, class-string> */
+    public function storageConnectionResolvers(): array
+    {
+        return $this->options->storageConnectionResolvers();
+    }
+
+    /** @return array<string, class-string> */
+    public function storageTransactionInitializers(): array
+    {
+        return $this->options->storageTransactionInitializers();
     }
 
     public function hostKeys(): string

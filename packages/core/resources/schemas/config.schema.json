@@ -37,6 +37,13 @@
                                 "object"
                             ]
                         },
+                        "salt_provider": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "default": null
+                        },
                         "signing_key": {
                             "type": [
                                 "string",
@@ -297,8 +304,8 @@
                 },
                 "storages": {
                     "type": "object",
-                    "properties": {
-                        "default": {
+                    "patternProperties": {
+                        "^[a-z][a-z0-9_-]{0,63}$": {
                             "type": "object",
                             "properties": {
                                 "connection": {
@@ -307,6 +314,13 @@
                                         "integer",
                                         "number",
                                         "boolean",
+                                        "null"
+                                    ],
+                                    "default": null
+                                },
+                                "connection_resolver": {
+                                    "type": [
+                                        "string",
                                         "null"
                                     ],
                                     "default": null
@@ -321,6 +335,13 @@
                                 "table_prefix": {
                                     "type": "string",
                                     "default": "azg_"
+                                },
+                                "transaction_initializer": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ],
+                                    "default": null
                                 }
                             },
                             "additionalProperties": false

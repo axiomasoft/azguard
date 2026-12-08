@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.4', '8.5']
+        php: ['8.4', '8.5', '8.6']
         laravel: ['13.*']
         stability: [prefer-lowest, prefer-stable]
         include:
@@ -47,7 +47,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: axiomasoft/packman
-          ref: v0.1.1
+          ref: v0.1.2
           path: build/ci/packman
           persist-credentials: false
 
@@ -167,7 +167,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: axiomasoft/packman
-          ref: v0.1.1
+          ref: v0.1.2
           path: build/ci/packman
           persist-credentials: false
 
@@ -263,7 +263,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: axiomasoft/packman
-          ref: v0.1.1
+          ref: v0.1.2
           path: build/ci/packman
           persist-credentials: false
 
@@ -318,7 +318,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: axiomasoft/packman
-          ref: v0.1.1
+          ref: v0.1.2
           path: build/ci/packman
           persist-credentials: false
 
@@ -359,7 +359,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: axiomasoft/packman
-          ref: v0.1.1
+          ref: v0.1.2
           path: build/ci/packman
           persist-credentials: false
 
@@ -426,7 +426,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: axiomasoft/packman
-          ref: v0.1.1
+          ref: v0.1.2
           path: build/ci/packman
           persist-credentials: false
 
