@@ -429,7 +429,7 @@ arch('code roles do not use storage, changes or authorization')
 // The Audit module owns its journal table (schema, migrations, retention) on the connection of the storage.
 arch('only storage, the database source and the Audit module touch the database layer')
     ->expect(AZGUARD_DATABASE_ACCESS)
-    ->toOnlyBeUsedIn(['AzGuard\Storage', 'AzGuard\Sources\Database', 'AzGuard\Audit'])
+    ->toOnlyBeUsedIn(['AzGuard\Storage', 'AzGuard\Contracts\Storage', 'AzGuard\Sources\Database', 'AzGuard\Audit'])
     // The tests, the load bench, and Packman testkit are outside the core runtime boundary.
     ->ignoring(['AzGuard\Tests', 'AzGuardBench', 'Packman']);
 

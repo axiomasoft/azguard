@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AzGuard\Storage\Internal;
 
 use AzGuard\Configuration\Internal\AzGuardConfig;
+use AzGuard\Contracts\Storage\TransactionContextInitializer;
 use AzGuard\Exceptions\Configuration\InvalidConfigurationException;
 use AzGuard\Exceptions\Storage\StorageMismatchException;
 use AzGuard\Exceptions\Storage\UnsupportedDirectWriteException;
@@ -17,6 +18,7 @@ use AzGuard\Storage\Models\PermissionGrant;
 use AzGuard\Storage\Models\RoleGrant;
 use Closure;
 use Illuminate\Database\Connection;
+use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\DetectsConcurrencyErrors;
 use Illuminate\Database\Eloquent\Attributes\Connection as ModelConnection;
 use Illuminate\Database\Eloquent\Attributes\Table;
@@ -52,11 +54,25 @@ final class Storage
 
     private ?AuthorityTransaction $authorityTransaction = null;
 
-    private bool $schemaChecked = false;
+    private ?Connection $pinnedConnection = null;
 
-    public function __construct(private readonly string $id, private readonly Connection $connection,
-        private readonly string $prefix = 'azg_', private readonly string $hostKeys = 'string')
-    {
+    /** @var array<string, true> */
+    private array $checkedConnections = [];
+
+    /**
+     * @param  (?Closure(): Connection)|null  $connectionResolver
+     * @param  TransactionContextInitializer|(Closure(): TransactionContextInitializer)|null  $transactionInitializer
+     * @param  ?class-string  $connectionResolverClass
+     */
+    public function __construct(
+        private readonly string $id,
+        private readonly ?Connection $staticConnection,
+        private readonly string $prefix = 'azg_',
+        private readonly string $hostKeys = 'string',
+        private readonly ?Closure $connectionResolver = null,
+        private readonly TransactionContextInitializer|Closure|null $transactionInitializer = null,
+        private readonly ?string $connectionResolverClass = null,
+    ) {
         if (preg_match('/\A[a-z][a-z0-9_-]{0,63}\z/', $id) !== 1
             || preg_match('/\A([a-z][a-z0-9_]{0,19})?\z/', $prefix) !== 1) {
             throw InvalidConfigurationException::failing('storage', 'Invalid storage identity or prefix.');
@@ -65,6 +81,39 @@ final class Storage
         if (! in_array($hostKeys, ['string', 'bigint', 'uuid', 'ulid'], true)) {
             throw InvalidConfigurationException::failing('host_keys', 'Invalid host key type.');
         }
+
+        if ($staticConnection === null && $connectionResolver === null) {
+            throw InvalidConfigurationException::failing('storage', 'Storage requires a connection or connection resolver.');
+        }
+    }
+
+    public function isDynamic(): bool
+    {
+        return $this->connectionResolver !== null;
+    }
+
+    /** @return ?class-string */
+    public function connectionResolverClass(): ?string
+    {
+        return $this->connectionResolverClass;
+    }
+
+    public function hasTransactionInitializer(): bool
+    {
+        return $this->transactionInitializer !== null;
+    }
+
+    public function initializeTransactionContext(ConnectionInterface $connection, ?string $panel = null): void
+    {
+        if ($this->transactionInitializer === null) {
+            return;
+        }
+
+        $initializer = $this->transactionInitializer instanceof Closure
+            ? ($this->transactionInitializer)()
+            : $this->transactionInitializer;
+
+        $initializer->initialize($connection, $panel);
     }
 
     public function id(): string
@@ -78,9 +127,9 @@ final class Storage
     }
 
     /** @internal Consumed authority reads share one PDO for their complete fence. */
-    public function readSession(Reads $reads): StorageReadSession
+    public function readSession(Reads $reads, ?string $panel = null): StorageReadSession
     {
-        return new StorageReadSession($this, $reads, fn (string $kind, ?string $class): Model => $this->makeModel($kind, $class));
+        return new StorageReadSession($this, $reads, fn (string $kind, ?string $class): Model => $this->makeModel($kind, $class), $panel);
     }
 
     /** @internal Only the storage's currently registered capability can authorize tentative reads. */
@@ -103,9 +152,10 @@ final class Storage
      */
     public function withinAuthorityTransaction(string $panel, Closure $work): mixed
     {
-        $pdo = $this->connection->getRawPdo();
+        $connection = $this->connection();
+        $pdo = $connection->getRawPdo();
 
-        if ($this->connection->transactionLevel() !== 0 || ($pdo instanceof PDO && $pdo->inTransaction())) {
+        if ($connection->transactionLevel() !== 0 || ($pdo instanceof PDO && $pdo->inTransaction())) {
             throw InvalidConfigurationException::failing('authority_transaction', 'Joint authority work requires a new root transaction.');
         }
 
@@ -131,7 +181,7 @@ final class Storage
 
     public function connectionName(): string
     {
-        return $this->connection->getName() ?? throw InvalidConfigurationException::failing('storage', 'Storage requires a named connection.');
+        return $this->connection()->getName() ?? throw InvalidConfigurationException::failing('storage', 'Storage requires a named connection.');
     }
 
     public function prefix(): string
@@ -146,12 +196,29 @@ final class Storage
 
     public function connection(): Connection
     {
-        return $this->connection;
+        if ($this->pinnedConnection !== null) {
+            return $this->pinnedConnection;
+        }
+
+        if ($this->connectionResolver !== null) {
+            return ($this->connectionResolver)();
+        }
+
+        if ($this->staticConnection === null) {
+            throw InvalidConfigurationException::failing('storage', 'Storage requires a connection or connection resolver.');
+        }
+
+        return $this->staticConnection;
     }
 
     public function table(string $base): Builder
     {
-        return $this->connection->table($this->prefix.$base)->useWritePdo();
+        return $this->tableOn($this->connection(), $base);
+    }
+
+    private function tableOn(Connection $connection, string $base): Builder
+    {
+        return $connection->table($this->prefix.$base)->useWritePdo();
     }
 
     public function model(string $kind, ?string $class = null): Model
@@ -171,10 +238,10 @@ final class Storage
      */
     public function assertModel(string $kind, ?string $class = null): void
     {
-        $this->makeModel($kind, $class);
+        $this->makeModel($kind, $class, bind: false);
     }
 
-    private function makeModel(string $kind, ?string $class): Model
+    private function makeModel(string $kind, ?string $class, bool $bind = true): Model
     {
         [$base, $table] = match ($kind) {
             'role_grant' => [RoleGrant::class, 'role_grants'],
@@ -195,7 +262,7 @@ final class Storage
         $expectedTable = $this->prefix.$table;
         $defaults = $reflection->getDefaultProperties();
         $this->assertModelSetting($class, 'table', $defaults['table'] ?? null, $expectedTable);
-        $this->assertModelSetting($class, 'connection', $defaults['connection'] ?? null, $this->connectionName());
+        $this->assertConnectionSetting($class, $defaults['connection'] ?? null);
 
         do {
             $this->assertModelAttributes($class, $reflection, $expectedTable);
@@ -204,20 +271,32 @@ final class Storage
             }
         } while (($reflection = $reflection->getParentClass()) !== false);
 
-        return ModelBinding::bind(new $class, $this, $expectedTable);
+        return $bind ? ModelBinding::bind(new $class, $this, $expectedTable) : new $class;
     }
 
     /** @param ReflectionClass<object> $reflection */
     private function assertModelAttributes(string $class, ReflectionClass $reflection, string $table): void
     {
-        foreach ([Table::class => ['table', $table], ModelConnection::class => ['connection', $this->connectionName()]] as $attribute => [$setting, $expected]) {
-            if (! class_exists($attribute)) {
-                continue;
-            }
-            foreach ($reflection->getAttributes($attribute) as $declaration) {
-                $this->assertModelSetting($class, $setting, $declaration->newInstance()->name, $expected);
+        if (class_exists(Table::class)) {
+            foreach ($reflection->getAttributes(Table::class) as $declaration) {
+                $this->assertModelSetting($class, 'table', $declaration->newInstance()->name, $table);
             }
         }
+
+        if (class_exists(ModelConnection::class)) {
+            foreach ($reflection->getAttributes(ModelConnection::class) as $declaration) {
+                $this->assertConnectionSetting($class, $declaration->newInstance()->name);
+            }
+        }
+    }
+
+    private function assertConnectionSetting(string $class, mixed $declared): void
+    {
+        if ($declared === null) {
+            return;
+        }
+
+        $this->assertModelSetting($class, 'connection', $declared, $this->connectionName());
     }
 
     private function assertModelSetting(string $class, string $setting, mixed $declared, string $expected): void
@@ -230,8 +309,14 @@ final class Storage
     public function state(string $panel): ?PanelState
     {
         PermissionGrammar::assertPanelId($panel);
-        $this->assertSchema();
-        $row = $this->table('panel_state')->where('panel', $panel)->first();
+        $connection = $this->connection();
+
+        if ($this->transactionInitializer !== null && $connection->transactionLevel() === 0) {
+            return $this->readSession(Reads::Primary, $panel)->state($panel);
+        }
+
+        $this->assertSchema($connection);
+        $row = $this->tableOn($connection, 'panel_state')->where('panel', $panel)->first();
 
         return $row === null ? null : $this->panelState($row);
     }
@@ -255,25 +340,38 @@ final class Storage
         if ($attempts < 1 || $panels === []) {
             throw new InvalidArgumentException('Mutation needs panels and at least one attempt.');
         }
-        $this->assertSchema();
-        $nested = $this->connection->transactionLevel() > 0;
-        for ($attempt = 1; ; $attempt++) {
-            $committed = false;
 
-            try {
-                return $this->connection->transaction(function () use ($panels, $work, $nested, &$committed): mixed {
-                    $this->connection->afterCommit(static function () use (&$committed): void {
-                        $committed = true;
-                    });
+        $connection = $this->connection();
+        $nested = $connection->transactionLevel() > 0;
 
-                    return $this->perform($panels, $work, $nested);
-                }, 1);
-            } catch (Throwable $error) {
-                if ($committed || $nested || $attempt >= $attempts || ! $this->causedByConcurrencyError($error)) {
-                    throw $error;
+        if (! $nested && $this->transactionInitializer === null) {
+            $this->assertSchema($connection);
+        }
+        $singlePanel = count($panels) === 1 ? $panels[0] : null;
+        $previousPinned = $this->pinnedConnection;
+        $this->pinnedConnection = $connection;
+
+        try {
+            for ($attempt = 1; ; $attempt++) {
+                $committed = false;
+
+                try {
+                    return $connection->transaction(function () use ($connection, $panels, $singlePanel, $work, $nested, &$committed): mixed {
+                        $connection->afterCommit(static function () use (&$committed): void {
+                            $committed = true;
+                        });
+
+                        return $this->perform($connection, $panels, $singlePanel, $work, $nested);
+                    }, 1);
+                } catch (Throwable $error) {
+                    if ($committed || $nested || $attempt >= $attempts || ! $this->causedByConcurrencyError($error)) {
+                        throw $error;
+                    }
+                    usleep(random_int(5, 25) * $attempt * 1000);
                 }
-                usleep(random_int(5, 25) * $attempt * 1000);
             }
+        } finally {
+            $this->pinnedConnection = $previousPinned;
         }
     }
 
@@ -282,7 +380,7 @@ final class Storage
      * @param  Closure(StorageMutation): T  $work
      * @return T
      */
-    private function perform(array $panels, Closure $work, bool $nested): mixed
+    private function perform(Connection $connection, array $panels, ?string $singlePanel, Closure $work, bool $nested): mixed
     {
         $parent = $this->current;
         $previousLocks = $this->locked;
@@ -295,8 +393,10 @@ final class Storage
         try {
             if (! $nested) {
                 $this->authorityTransaction = AuthorityTransaction::begin($this);
+                $this->initializeTransactionContext($connection, $singlePanel);
             }
             $this->authorityTransaction?->assertActive();
+            $this->assertSchema($connection);
             $states = [];
             foreach ($panels as $panel) {
                 $states[$panel] = $this->locked[$panel] ??= $this->lockPanel($panel);
@@ -326,10 +426,10 @@ final class Storage
             }
 
             if ($parent === null && $touched !== []) {
-                $this->connection->afterCommit(static fn () => event(new StorageTouched($touched)));
+                $connection->afterCommit(static fn () => event(new StorageTouched($touched)));
             }
             foreach ($mutation->callbacks() as $callback) {
-                $this->connection->afterCommit($callback);
+                $connection->afterCommit($callback);
             }
 
             return $result;
@@ -418,13 +518,30 @@ final class Storage
             'storage_id' => $this->id, 'prefix' => $this->prefix, 'host_keys' => $this->hostKeys];
     }
 
-    private function assertSchema(): void
+    private function assertSchema(?Connection $connection = null): void
     {
-        if ($this->schemaChecked) {
+        $connection ??= $this->connection();
+        $name = $connection->getName() ?? '';
+
+        if ($name !== '' && isset($this->checkedConnections[$name])) {
             return;
         }
-        $this->verifySchema();
-        $this->schemaChecked = true;
+
+        if ($this->transactionInitializer !== null && $connection->transactionLevel() === 0) {
+            $this->readSession(Reads::Primary)->ensureSchema();
+
+            if ($name !== '') {
+                $this->checkedConnections[$name] = true;
+            }
+
+            return;
+        }
+
+        $this->verifySchema($connection);
+
+        if ($name !== '') {
+            $this->checkedConnections[$name] = true;
+        }
     }
 
     /**
@@ -434,12 +551,13 @@ final class Storage
      *
      * @throws StorageMismatchException when the state differs or cannot be read; a read failure is the previous exception
      */
-    public function verifySchema(): void
+    public function verifySchema(?Connection $connection = null): void
     {
+        $connection ??= $this->connection();
         $expected = $this->schema();
 
         try {
-            $found = StoredSchema::decoded($this->table('storage_state')->where('id', 1)->first());
+            $found = StoredSchema::decoded($this->tableOn($connection, 'storage_state')->where('id', 1)->first());
         } catch (QueryException|JsonException $error) {
             StoredSchema::unreadable($this->id, $expected, $error);
         }
@@ -450,7 +568,7 @@ final class Storage
     private function lockPanel(string $panel): PanelState
     {
         $query = $this->table('panel_state')->where('panel', $panel);
-        $row = $this->connection->getDriverName() === 'sqlite' ? null : $query->lockForUpdate()->first();
+        $row = $this->connection()->getDriverName() === 'sqlite' ? null : $query->lockForUpdate()->first();
 
         if ($row === null) {
             $this->table('panel_state')->insertOrIgnore(['panel' => $panel, 'version' => 0,

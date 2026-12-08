@@ -4593,6 +4593,20 @@
                     "contracts": []
                 },
                 {
+                    "name": "cacheSaltProvider",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "?string",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": [
+                        "@return ?class-string"
+                    ]
+                },
+                {
                     "name": "cacheSigningAvailable",
                     "visibility": "public",
                     "static": false,
@@ -4886,6 +4900,34 @@
                     "namedArguments": true,
                     "contracts": [
                         "@return array<string, array<string, mixed>>"
+                    ]
+                },
+                {
+                    "name": "storageConnectionResolvers",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "array",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": [
+                        "@return array<string, class-string>"
+                    ]
+                },
+                {
+                    "name": "storageTransactionInitializers",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "array",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": [
+                        "@return array<string, class-string>"
                     ]
                 },
                 {
@@ -6063,6 +6105,45 @@
             ]
         },
         {
+            "name": "AzGuard\\Contracts\\CacheKeySaltProvider",
+            "publication": "spi-implement",
+            "since": "1.0",
+            "kind": "interface",
+            "final": false,
+            "abstract": false,
+            "readonly": false,
+            "parent": null,
+            "interfaces": [],
+            "namedArguments": true,
+            "contracts": [],
+            "constants": [],
+            "properties": [],
+            "methods": [
+                {
+                    "name": "saltDimensions",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "context",
+                            "type": "AzGuard\\Contracts\\Authorization\\EvaluationContext",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "array",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": [
+                        "@return array<string, string>"
+                    ]
+                }
+            ]
+        },
+        {
             "name": "AzGuard\\Contracts\\Catalog\\PermissionCatalog",
             "publication": "api",
             "since": "1.0",
@@ -6642,6 +6723,47 @@
                     "namedArguments": true,
                     "contracts": [
                         "@return iterable<DoctorFinding> the problems found; nothing when the check passes"
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "AzGuard\\Contracts\\NullCacheKeySaltProvider",
+            "publication": "api",
+            "since": "1.0",
+            "kind": "class",
+            "final": true,
+            "abstract": false,
+            "readonly": true,
+            "parent": null,
+            "interfaces": [
+                "AzGuard\\Contracts\\CacheKeySaltProvider"
+            ],
+            "namedArguments": true,
+            "contracts": [],
+            "constants": [],
+            "properties": [],
+            "methods": [
+                {
+                    "name": "saltDimensions",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "context",
+                            "type": "AzGuard\\Contracts\\Authorization\\EvaluationContext",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "array",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": [
+                        "@return array<string, string>"
                     ]
                 }
             ]
@@ -8122,6 +8244,47 @@
             ]
         },
         {
+            "name": "AzGuard\\Contracts\\Sources\\DynamicRoleSource",
+            "publication": "spi-implement",
+            "since": "1.0",
+            "kind": "interface",
+            "final": false,
+            "abstract": false,
+            "readonly": false,
+            "parent": null,
+            "interfaces": [
+                "AzGuard\\Contracts\\Sources\\FiltersQueries",
+                "AzGuard\\Contracts\\Sources\\ProvidesGrants",
+                "AzGuard\\Contracts\\Sources\\Source"
+            ],
+            "namedArguments": true,
+            "contracts": [],
+            "constants": [],
+            "properties": [],
+            "methods": [
+                {
+                    "name": "catalogRevision",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "context",
+                            "type": "AzGuard\\Contracts\\Authorization\\EvaluationContext",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "string|int",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                }
+            ]
+        },
+        {
             "name": "AzGuard\\Contracts\\Sources\\EvaluatesAutomaticRoles",
             "publication": "spi-implement",
             "since": "1.0",
@@ -8804,6 +8967,51 @@
                         }
                     ],
                     "return": "?static",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                }
+            ]
+        },
+        {
+            "name": "AzGuard\\Contracts\\Storage\\TransactionContextInitializer",
+            "publication": "spi-implement",
+            "since": "1.0",
+            "kind": "interface",
+            "final": false,
+            "abstract": false,
+            "readonly": false,
+            "parent": null,
+            "interfaces": [],
+            "namedArguments": true,
+            "contracts": [],
+            "constants": [],
+            "properties": [],
+            "methods": [
+                {
+                    "name": "initialize",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "connection",
+                            "type": "Illuminate\\Database\\ConnectionInterface",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        },
+                        {
+                            "name": "panel",
+                            "type": "?string",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": true,
+                            "default": "NULL"
+                        }
+                    ],
+                    "return": "void",
                     "returnsReference": false,
                     "namedArguments": true,
                     "contracts": []
@@ -26631,6 +26839,35 @@
             ]
         },
         {
+            "name": "AzGuard\\Storage\\Contracts\\ConnectionResolverInterface",
+            "publication": "spi-implement",
+            "since": "1.0",
+            "kind": "interface",
+            "final": false,
+            "abstract": false,
+            "readonly": false,
+            "parent": null,
+            "interfaces": [],
+            "namedArguments": true,
+            "contracts": [],
+            "constants": [],
+            "properties": [],
+            "methods": [
+                {
+                    "name": "connectionName",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "string",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                }
+            ]
+        },
+        {
             "name": "AzGuard\\Storage\\Models\\Permission",
             "publication": "spi-implement",
             "since": "1.0",
@@ -29262,6 +29499,53 @@
                         "@param array<mixed> $attributes",
                         "@param array<mixed> $options"
                     ]
+                }
+            ]
+        },
+        {
+            "name": "AzGuard\\Storage\\NullTransactionContextInitializer",
+            "publication": "api",
+            "since": "1.0",
+            "kind": "class",
+            "final": true,
+            "abstract": false,
+            "readonly": true,
+            "parent": null,
+            "interfaces": [
+                "AzGuard\\Contracts\\Storage\\TransactionContextInitializer"
+            ],
+            "namedArguments": true,
+            "contracts": [],
+            "constants": [],
+            "properties": [],
+            "methods": [
+                {
+                    "name": "initialize",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "connection",
+                            "type": "Illuminate\\Database\\ConnectionInterface",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        },
+                        {
+                            "name": "panel",
+                            "type": "?string",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": true,
+                            "default": "NULL"
+                        }
+                    ],
+                    "return": "void",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
                 }
             ]
         },

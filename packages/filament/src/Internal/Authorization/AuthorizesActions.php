@@ -48,7 +48,7 @@ final class AuthorizesActions
 
     public static function configure(Action $action): void
     {
-        // An action may be constructed before the request selects its panel. Decide at execution, not construction.
+        // An action may be constructed before the request selects its panel. Decide at execution, not instantiation.
         $action->authorize(static function (Action $action): Response {
             $livewire = $action->getHasActionsLivewire();
             $otherwise = $livewire?->getDefaultActionAuthorizationResponse($action);

@@ -10,7 +10,7 @@ use DateTimeZone;
 use Illuminate\Contracts\Config\Repository;
 use Packman\Attributes\Internal;
 
-/** @internal Authenticates bounded, versioned raw contribution payloads before object construction. */
+/** @internal Authenticates bounded, versioned raw contribution payloads before object instantiation. */
 #[Internal]
 final readonly class SignedEnvelope
 {

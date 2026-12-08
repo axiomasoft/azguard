@@ -150,7 +150,7 @@ final class FilterQuery extends Builder
         return $properties;
     }
 
-    /** Query construction only: every way to execute the base query, or to register a callback that would, rejects. */
+    /** Query building only: every way to execute the base query, or to register a callback that would, rejects. */
     private static function guarded(QueryBuilder $source, FilterGuard $guard): QueryBuilder
     {
         return new class($source, $guard) extends QueryBuilder

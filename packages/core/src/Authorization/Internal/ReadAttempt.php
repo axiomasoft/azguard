@@ -7,7 +7,10 @@ namespace AzGuard\Authorization\Internal;
 use AzGuard\Authorization\Internal\Cache\PermissionSetCache;
 use AzGuard\Authorization\Internal\Pipeline\Trace;
 use AzGuard\Catalog\Internal\PanelCatalog;
+use AzGuard\Contracts\CacheKeySaltProvider;
+use AzGuard\Contracts\NullCacheKeySaltProvider;
 use AzGuard\Contracts\Sources\AssignmentScopeSelection;
+use AzGuard\Contracts\Sources\DynamicRoleSource;
 use AzGuard\Contracts\Sources\FencesReads;
 use AzGuard\Contracts\Sources\FiltersQueries;
 use AzGuard\Contracts\Sources\ProvidesGrants;
@@ -44,6 +47,8 @@ use Throwable;
  * so host hooks, model events and policies run once per operation. A decision reflects the sources at read time.
  *
  * @phpstan-import-type Attached from PanelSources
+ *
+ * @phpstan-type CachePublication array{key: string, source: ProvidesGrants|ProvidesRoleGrants, items: list<Grant|RoleContribution>, context: EvaluationFrame, salt: array<string, string>}
  */
 #[Internal]
 final class ReadAttempt
@@ -70,7 +75,7 @@ final class ReadAttempt
     /** @var array<string, StateToken> the state each fenced source was materialized at, by source id */
     private array $observed = [];
 
-    /** @var array<int|string, array{key: string, source: ProvidesGrants|ProvidesRoleGrants, items: list<Grant|RoleContribution>}> */
+    /** @var array<int|string, CachePublication> */
     private array $pending = [];
 
     private ?string $currentSource = null;
@@ -106,6 +111,7 @@ final class ReadAttempt
         // Materialize every capability before accepting a fenced source revision.
         for ($attempt = 0; $attempt < 3; $attempt++) {
             $before = $source instanceof FencesReads ? $source->state($frame->panel(), $frame->scope()->tenant) : null;
+            $revision = $source instanceof DynamicRoleSource ? (string) $source->catalogRevision($frame) : null;
             $items = [];
 
             if ($source instanceof ProvidesGrants) {
@@ -128,7 +134,10 @@ final class ReadAttempt
                 }
             }
 
-            if ($before === null || $before->equals($source->state($frame->panel(), $frame->scope()->tenant))) {
+            $stateUnchanged = $before === null || $before->equals($source->state($frame->panel(), $frame->scope()->tenant));
+            $revisionUnchanged = $revision === null || $revision === (string) $source->catalogRevision($frame);
+
+            if ($stateUnchanged && $revisionUnchanged) {
                 return [$items, $before === null ? $frame : $frame->withState($before)];
             }
         }
@@ -141,6 +150,7 @@ final class ReadAttempt
     {
         $this->sessions = [];
         $this->pending = [];
+        $this->batchFrames = [];
     }
 
     /** @var list<AccessScope>|null */
@@ -148,6 +158,12 @@ final class ReadAttempt
 
     /** @var array<string, list<Grant|RoleContribution>> */
     private array $batchAssignments = [];
+
+    /** @var list<EvaluationFrame> */
+    private array $batchFrames = [];
+
+    /** @var array<string, array<int, array<string, string>>> salt captured before batch assignment reads, by source and frame */
+    private array $batchSalts = [];
 
     /** @var array<string, list<Grant|RoleContribution>> */
     private array $batchSlices = [];
@@ -193,36 +209,52 @@ final class ReadAttempt
             // One failed batch read fails every request of the group; it is not read again per request.
             throw $this->batchFailures[$source->id()];
         }
-        $key = $this->key($source, $request, $frame);
+        $state = $this->keyState($source, $request, $frame);
+        $cache = $this->transaction === null ? $this->cache : null;
+        $salt = $cache === null ? [] : $this->saltDimensions($frame->withState($state));
+        $key = $this->keyAt($state, $source, $request, $frame, $salt);
 
         if (isset($this->batchSlices[$key])) {
             return $this->batchSlices[$key];
         }
-        $items = $this->transaction === null && $this->cache !== null ? $this->cache->get($key, $frame->panel(), $source->volatility(), true, $frame->now()) : null;
+        $items = $cache?->get($key, $frame->panel(), $source->volatility(), true, $frame->now());
 
         if ($items !== null) {
             return $this->batchSlices[$key] = $items;
         }
 
         if (! array_key_exists($source->id(), $this->batchAssignments)) {
-            $scopes = $this->batchScopes ?? [];
+            $scopes = $this->batchScopes;
+            $salts = [];
+
+            if ($cache !== null) {
+                foreach ($this->batchFrames as $candidate) {
+                    $salts[spl_object_id($candidate)] = $candidate === $frame ? $salt : $this->saltDimensions($candidate->withState($state));
+                }
+                $salts[spl_object_id($frame)] = $salt;
+            }
 
             try {
-                [$state, $snapshot] = $source->materializeAssignments($this->sessions[$source->id()], $frame, $request->subject(), $scopes, $this->unread($source));
+                [$observed, $snapshot] = $source->materializeAssignments($this->sessions[$source->id()], $frame, $request->subject(), $scopes, $this->unread($source));
             } catch (ConsistencyException $error) {
                 throw $this->batchFailures[$source->id()] = $error;
             }
-            $this->observe($source, $state);
+            $this->observe($source, $observed);
             $this->acceptBatch($source, $frame->panel()->id(), $scopes, $snapshot);
+            // Host dimensions may depend on the state, so they only qualify this snapshot if it observed the same state.
+            $this->batchSalts[$source->id()] = $state instanceof StateToken && $state->equals($observed) ? $salts : [];
+
+            $state = $observed;
         }
         $items = array_values(array_filter($this->batchAssignments[$source->id()], static fn (Grant|RoleContribution $item): bool => $frame->acceptsContributionScope($item->scope)));
 
-        if ($this->transaction === null && $this->cache !== null) {
-            $published = $this->key($source, $request, $frame);
-            $this->pending[$published] = ['key' => $published, 'source' => $source, 'items' => $items];
+        if ($cache !== null && ($this->batchSalts[$source->id()][spl_object_id($frame)] ?? null) === $salt) {
+            $entry = $this->publication($source, $request, $frame, $state, $salt, $items);
+            $this->pending[$entry['key']] = $entry;
+            $this->batchSlices[$entry['key']] = $items;
         }
 
-        return $this->batchSlices[$key] = $items;
+        return $items;
     }
 
     /**
@@ -268,6 +300,7 @@ final class ReadAttempt
         }
         $groups = [];
         foreach ($plans as ['attempt' => $attempt, 'requests' => $requests]) {
+            $attempt->batchFrames = array_column($requests, 1);
             foreach ($attempt->sources as ['source' => $source]) {
                 if (! $source instanceof DatabaseSource) {
                     continue;
@@ -292,9 +325,9 @@ final class ReadAttempt
 
                     continue;
                 }
-                // A PDO can host only one snapshot at a time. Different logical read modes on the same
-                // handle must see the same snapshot, while retaining their own state and cache identities.
-                $groups[$session->handleIdentity()][] = [$attempt, $source, $requests[0][0]->subject(), $requests];
+                // A PDO can host only one snapshot at a time, and distinct initializer contexts
+                // require sequential snapshots on that handle so transaction-local state never bleeds.
+                $groups[$session->handleIdentity()."\0".$session->contextIdentity()][] = [$attempt, $source, $requests[0][0]->subject(), $requests];
             }
         }
         foreach ($groups as $members) {
@@ -320,17 +353,22 @@ final class ReadAttempt
                     foreach ($members as $n => [$attempt, $source, $subject, $requests]) {
                         $observed = $states[$n];
                         $hits = [];
+                        $salts = [];
                         $miss = $attempt->cache === null;
-                        foreach ($requests as [$request, $frame]) {
-                            $key = $attempt->keyAt($observed, $source, $request, $frame);
-                            $items = $attempt->cache?->get($key, $frame->panel(), $source->volatility(), true, $frame->now());
-                            $miss = $miss || $items === null;
 
-                            if ($items !== null) {
-                                $hits[$key] = $items;
+                        if ($attempt->cache !== null) {
+                            foreach ($requests as [$request, $frame]) {
+                                $salt = $salts[spl_object_id($frame)] = $attempt->saltDimensions($frame->withState($observed));
+                                $key = $attempt->keyAt($observed, $source, $request, $frame, $salt);
+                                $items = $attempt->cache->get($key, $frame->panel(), $source->volatility(), true, $frame->now());
+                                $miss = $miss || $items === null;
+
+                                if ($items !== null) {
+                                    $hits[$key] = $items;
+                                }
                             }
                         }
-                        $seen[$n] = [$observed, $hits];
+                        $seen[$n] = [$observed, $hits, $salts];
 
                         if ($miss) {
                             // Subjects of one source, panel and scope list share their raw reads.
@@ -344,8 +382,8 @@ final class ReadAttempt
                         $fetched += $source->assignmentRowsMany($attempt->sessions[$source->id()], $attempt->initial, $byMember, $attempt->batchScopes ?? []);
                     }
                     $read = [];
-                    foreach ($seen as $n => [$observed, $hits]) {
-                        $read[$n] = [$observed, $hits, $fetched[$n] ?? null];
+                    foreach ($seen as $n => [$observed, $hits, $salts]) {
+                        $read[$n] = [$observed, $hits, $salts, $fetched[$n] ?? null];
                     }
 
                     return $read;
@@ -358,7 +396,7 @@ final class ReadAttempt
                 continue;
             }
             foreach ($members as $n => [$attempt, $source, $subject]) {
-                [$observed, $hits, $rows] = $read[$n];
+                [$observed, $hits, $salts, $rows] = $read[$n];
 
                 try {
                     if ($rows instanceof Throwable) {
@@ -370,6 +408,7 @@ final class ReadAttempt
                     if ($rows !== null) {
                         $attempt->acceptBatch($source, $attempt->initial->panel()->id(), $attempt->batchScopes ?? [],
                             $source->hydrateAssignments($attempt->sessions[$source->id()], $attempt->initial, $subject, $rows));
+                        $attempt->batchSalts[$source->id()] = $salts;
                     }
                 } catch (Throwable $error) {
                     $attempt->batchFailures[$source->id()] = $error;
@@ -394,7 +433,7 @@ final class ReadAttempt
         }
         $hits = [];
         foreach ($requests as [$request, $frame]) {
-            $key = $this->keyAt($memo, $source, $request, $frame);
+            $key = $this->keyAt($memo, $source, $request, $frame, $this->saltDimensions($frame->withState($memo)));
             $items = $this->cache->get($key, $frame->panel(), $source->volatility(), true, $frame->now());
 
             if ($items === null) {
@@ -424,7 +463,7 @@ final class ReadAttempt
                 [$state, $items] = $source->materializePermissions($this->sessions[$source->id()], $this->initial, $this->initial->scope()->tenant, $this->unread($source));
                 $this->observe($source, $state);
             } else {
-                $items = $this->fenced($source, fn (): array => [...PanelCatalog::untrusted($source->permissions($this->initial->panel(), $this->initial->scope()->tenant))]);
+                [$items] = $this->fenced($source, fn (): array => [...PanelCatalog::untrusted($source->permissions($this->initial->panel(), $this->initial->scope()->tenant))]);
             }
             foreach ($items as $item) {
                 $definitions[] = $item;
@@ -458,8 +497,18 @@ final class ReadAttempt
             $liveAutomatic = $source instanceof FolderSource && array_filter(array_column($this->static->roles(), 'class'),
                 static fn (string $class): bool => is_subclass_of($class, GrantedAutomatically::class)) !== [];
             $cache = $liveAutomatic || $this->transaction !== null ? null : $this->cache;
-            $cached = $cache !== null;
-            $items = $cache?->get($this->key($source, $request, $frame), $frame->panel(), $source->volatility(), $source instanceof FencesReads, $frame->now());
+            $items = $salt = $revision = null;
+            $state = $frame->state();
+            $batchDatabase = $source instanceof DatabaseSource && $this->batchScopes !== null;
+
+            if ($cache !== null && ! $batchDatabase) {
+                $state = $this->keyState($source, $request, $frame);
+                $context = $frame->withState($state);
+                $salt = $this->saltDimensions($context);
+                $lookupRevision = $source instanceof DynamicRoleSource ? (string) $source->catalogRevision($context) : null;
+                $key = $this->keyAt($state, $source, $request, $frame, $salt, $lookupRevision);
+                $items = $cache->get($key, $frame->panel(), $source->volatility(), $source instanceof FencesReads || $source instanceof DynamicRoleSource, $frame->now());
+            }
 
             if ($items !== null) {
                 foreach ($items as $item) {
@@ -472,8 +521,18 @@ final class ReadAttempt
 
             if ($source instanceof DatabaseSource) {
                 $items = $this->databaseItems($source, $request, $frame);
+                $observed = $this->states[$source->id()];
+
+                if (! $state instanceof StateToken || ! $state->equals($observed)) {
+                    $salt = null;
+                }
             } else {
-                $items = $this->fenced($source, fn (): array => $this->external($source, $request, $frame, $trace));
+                [[$items, $salt], $revision] = $this->fenced($source, function (EvaluationFrame $context) use ($source, $request, $frame, $trace, $cache): array {
+                    $salt = $cache === null ? null : $this->saltDimensions($context);
+
+                    return [$this->external($source, $request, $frame, $trace), $salt];
+                }, $frame);
+                $state = $this->states[$source->id()] ?? $frame->state();
             }
             foreach ($items as $item) {
                 if ($source instanceof DatabaseSource) {
@@ -487,10 +546,8 @@ final class ReadAttempt
                 $contributions[] = [$source, $item];
             }
 
-            if ($cached) {
-                // Published under the state the items were read at, not the state the lookup was keyed by.
-                $published = $this->key($source, $request, $frame);
-                $pending[] = ['key' => $published, 'source' => $source, 'items' => $items];
+            if ($salt !== null) {
+                $pending[] = $this->publication($source, $request, $frame, $state, $salt, $items, $revision);
             }
         }
 
@@ -507,10 +564,7 @@ final class ReadAttempt
         return $contributions;
     }
 
-    /**
-     * Accepts the attempt: publishes what it read to the cache under the states it was read at. No source is read
-     * again: a write after the materialization does not discard the decision (it reflects the sources at read time).
-     */
+    /** Accepts the attempt and publishes contributions under their captured state and unchanged host dimensions. */
     public function confirm(EvaluationFrame $frame): EvaluationFrame
     {
         $this->transaction?->assertActive();
@@ -526,9 +580,9 @@ final class ReadAttempt
                 $this->cache?->rememberState($key, $state);
             }
         }
-        foreach ($this->pending as ['key' => $key, 'source' => $source, 'items' => $items]) {
-            if ($this->publish) {
-                $this->cache?->put($key, $frame->panel(), $source->volatility(), $source instanceof FencesReads, $items, $frame->now());
+        foreach ($this->pending as ['key' => $key, 'source' => $source, 'items' => $items, 'context' => $context, 'salt' => $salt]) {
+            if ($this->publish && $this->saltDimensions($context) === $salt) {
+                $this->cache?->put($key, $context->panel(), $source->volatility(), $source instanceof FencesReads || $source instanceof DynamicRoleSource, $items, $context->now());
             }
         }
         $this->pending = [];
@@ -558,7 +612,7 @@ final class ReadAttempt
             } elseif ($source instanceof FolderSource) {
                 $selections = $source->exactSelections($request->subject(), $type, $frame);
             } else {
-                $selection = $this->fenced($source, fn (): ?AssignmentScopeSelection => $source->contextsCovering($request->subject(), $request->permission(), $type ?? 'global', $frame));
+                [$selection] = $this->fenced($source, fn (): ?AssignmentScopeSelection => $source->contextsCovering($request->subject(), $request->permission(), $type ?? 'global', $frame), $frame);
                 $selections = [$selection];
             }
 
@@ -700,14 +754,11 @@ final class ReadAttempt
     }
 
     /**
-     * The cache key of a source's contributions at the state the attempt holds for it now. For the database source
-     * that state is the observed state of the subject (one statement: panel state and subject revision), and the key
-     * is its ContributionKey; the decision reports that observed state, also on a cache hit.
+     * The state for a contribution lookup. The database source observes the panel state and subject revision in
+     * one statement, and the decision reports that observed state, also on a cache hit.
      */
-    private function key(Source $source, AccessRequest $request, EvaluationFrame $frame): string
+    private function keyState(Source $source, AccessRequest $request, EvaluationFrame $frame): StateToken|CodeStateToken
     {
-        $authority = $source instanceof DatabaseSource ? $this->sessions[$source->id()]->authorityIdentity() : $source::class;
-
         if ($source instanceof DatabaseSource && ($this->states[$source->id()] ?? null)?->subjectRevision() === null) {
             $this->begin($source);
             $memoKey = $this->memoKeys[$source->id()] = IdentityCodec::digest([$this->stateKeys[$source->id()], $request->subject()]);
@@ -718,15 +769,58 @@ final class ReadAttempt
             $this->states[$source->id()] = $this->fresh[$source->id()] = $this->readState($source);
         }
 
-        return $this->keyAt($this->states[$source->id()] ?? $this->initial->state(), $source, $request, $frame, $authority);
+        return $this->states[$source->id()] ?? $frame->state();
     }
 
-    private function keyAt(StateToken|CodeStateToken $state, Source $source, AccessRequest $request, EvaluationFrame $frame, ?string $authority = null): string
+    /** @return array<string, string> */
+    private function saltDimensions(EvaluationFrame $context): array
     {
-        $authority ??= $source instanceof DatabaseSource ? $this->sessions[$source->id()]->authorityIdentity() : $source::class;
+        $container = $context->panel()->sourceContainer();
+        $saltProvider = $container->bound(CacheKeySaltProvider::class)
+            ? $container->make(CacheKeySaltProvider::class)
+            : new NullCacheKeySaltProvider;
 
-        return PermissionSetCache::key($state, $request->subject(), $frame->scope()->tenant, $frame->sourceScopes(),
-            $source::class.':'.$source->id(), $frame->reads()->value, $authority, $frame->panel()->settings()->cacheGeneration(), $frame->panel()->sourceContainer()->make('config'));
+        $saltDimensions = [];
+        foreach ($saltProvider->saltDimensions($context) as $dimension => $value) {
+            $saltDimensions['salt:'.$dimension] = $value;
+        }
+        ksort($saltDimensions, SORT_STRING);
+
+        return $saltDimensions;
+    }
+
+    /** @param array<string, string> $salt */
+    private function keyAt(StateToken|CodeStateToken $state, Source $source, AccessRequest $request, EvaluationFrame $frame, array $salt, ?string $revision = null): string
+    {
+        $authority = $source instanceof DatabaseSource ? $this->sessions[$source->id()]->authorityIdentity() : $source::class;
+
+        if ($revision !== null) {
+            $salt['source:catalog_revision'] = $revision;
+        }
+
+        return PermissionSetCache::key(
+            $state,
+            $request->subject(),
+            $frame->scope()->tenant,
+            $frame->sourceScopes(),
+            $source::class.':'.$source->id(),
+            $frame->reads()->value,
+            $authority,
+            $frame->panel()->settings()->cacheGeneration(),
+            $frame->panel()->sourceContainer()->make('config'),
+            $salt,
+        );
+    }
+
+    /**
+     * @param  array<string, string>  $salt
+     * @param  list<Grant|RoleContribution>  $items
+     * @return CachePublication
+     */
+    private function publication(ProvidesGrants|ProvidesRoleGrants $source, AccessRequest $request, EvaluationFrame $frame, StateToken|CodeStateToken $state, array $salt, array $items, ?string $revision = null): array
+    {
+        return ['key' => $this->keyAt($state, $source, $request, $frame, $salt, $revision), 'source' => $source,
+            'items' => $items, 'context' => $frame->withState($state), 'salt' => $salt];
     }
 
     /**
@@ -759,23 +853,35 @@ final class ReadAttempt
      *
      * @template T
      *
-     * @param  Closure(): T  $read
-     * @return T
+     * @param  Closure(EvaluationFrame): T  $read
+     * @return array{T, ?string} the materialization and its verified catalog revision
      */
-    private function fenced(Source $source, Closure $read): mixed
+    private function fenced(Source $source, Closure $read, ?EvaluationFrame $frame = null): array
     {
-        if (! $source instanceof FencesReads) {
-            return $read();
+        $contextBase = $frame ?? $this->initial;
+
+        if (! $source instanceof FencesReads && ! $source instanceof DynamicRoleSource) {
+            return [$read($contextBase), null];
         }
-        $earlier = $this->unread($source);
+        $earlier = $source instanceof FencesReads ? $this->unread($source) : null;
         for ($attempt = 0; $attempt < 3; $attempt++) {
-            $before = $attempt === 0 && $earlier !== null ? $earlier : $source->state($this->initial->panel(), $this->initial->scope()->tenant);
-            $result = $read();
+            $before = $source instanceof FencesReads
+                ? ($attempt === 0 && $earlier !== null ? $earlier : $source->state($this->initial->panel(), $this->initial->scope()->tenant))
+                : null;
+            $context = $before === null ? $contextBase : $contextBase->withState($before);
+            $revision = $source instanceof DynamicRoleSource ? (string) $source->catalogRevision($context) : null;
+            $result = $read($context);
 
-            if ($before->equals($source->state($this->initial->panel(), $this->initial->scope()->tenant))) {
-                $this->observe($source, $before);
+            $stateUnchanged = ! ($source instanceof FencesReads)
+                || ($before !== null && $before->equals($source->state($this->initial->panel(), $this->initial->scope()->tenant)));
+            $revisionUnchanged = ! ($source instanceof DynamicRoleSource) || $revision === (string) $source->catalogRevision($context);
 
-                return $result;
+            if ($stateUnchanged && $revisionUnchanged) {
+                if ($before !== null) {
+                    $this->observe($source, $before);
+                }
+
+                return [$result, $revision];
             }
         }
 

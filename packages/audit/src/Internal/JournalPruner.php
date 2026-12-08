@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace AzGuard\Audit\Internal;
 
+use AzGuard\Configuration\AzGuardOptions;
+use AzGuard\Contracts\Storage\TransactionContextInitializer;
+use AzGuard\Exceptions\Configuration\InvalidConfigurationException;
 use AzGuard\Storage\StorageDescriptor;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -43,24 +46,40 @@ final class JournalPruner
     public static function prune(string $panel, StorageDescriptor $storage, DateTimeImmutable $before): int
     {
         $connection = app(DatabaseManager::class)->connection($storage->connection);
+        $initializer = app(AzGuardOptions::class)->storageTransactionInitializers()[$storage->id] ?? null;
         $table = $storage->prefix.AuditSchema::TABLE;
         $cutoff = $before->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
         $removed = 0;
 
         do {
-            [$selected, $deleted] = self::batch($connection, $table, $panel, $cutoff);
+            [$selected, $deleted] = self::batch($connection, $table, $panel, $cutoff, $initializer);
             $removed += $deleted;
         } while ($selected > 0);
 
         return $removed;
     }
 
-    /** @return array{int, int} rows selected and rows deleted by one batch */
-    private static function batch(Connection $connection, string $table, string $panel, string $cutoff): array
+    /**
+     * @param  class-string|null  $initializer
+     * @return array{int, int} rows selected and rows deleted by one batch
+     */
+    private static function batch(Connection $connection, string $table, string $panel, string $cutoff, ?string $initializer): array
     {
         for ($attempt = 0; ; $attempt++) {
             try {
-                return $connection->transaction(static function () use ($connection, $table, $panel, $cutoff): array {
+                return $connection->transaction(static function () use ($connection, $table, $panel, $cutoff, $initializer): array {
+                    if ($initializer !== null) {
+                        $context = app($initializer);
+
+                        if (! $context instanceof TransactionContextInitializer) {
+                            throw new InvalidConfigurationException(
+                                'azguard.storages.*.transaction_initializer must implement '.TransactionContextInitializer::class.', got '.get_debug_type($context).'.',
+                            );
+                        }
+
+                        $context->initialize($connection, $panel);
+                    }
+
                     $ids = $connection->table($table)->where('panel', $panel)->where('occurred_at', '<', $cutoff)
                         ->orderBy('id')->limit(self::BATCH)->pluck('id')->all();
 

@@ -8,15 +8,36 @@ use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Exceptions\Configuration\InvalidConfigurationException;
 use AzGuard\Laravel\Gate\GateBridge;
 use AzGuard\Laravel\Internal\About\AboutSection;
+use AzGuard\Laravel\Internal\Console\Commands\CatalogCacheCommand;
+use AzGuard\Laravel\Internal\Console\Commands\CatalogClearCommand;
+use AzGuard\Laravel\Internal\Console\Commands\CatalogListCommand;
+use AzGuard\Laravel\Internal\Console\Commands\DoctorCommand;
+use AzGuard\Laravel\Internal\Console\Commands\ExplainCommand;
+use AzGuard\Laravel\Internal\Console\Commands\GrantsListCommand;
 use AzGuard\Laravel\Internal\Console\Commands\GrantsPruneCommand;
+use AzGuard\Laravel\Internal\Console\Commands\PanelsListCommand;
+use AzGuard\Laravel\Internal\Console\Commands\PermissionsCreateCommand;
+use AzGuard\Laravel\Internal\Console\Commands\PermissionsDeleteCommand;
+use AzGuard\Laravel\Internal\Console\Commands\PermissionsGrantCommand;
+use AzGuard\Laravel\Internal\Console\Commands\PermissionsRevokeCommand;
+use AzGuard\Laravel\Internal\Console\Commands\PermissionsShowCommand;
+use AzGuard\Laravel\Internal\Console\Commands\RolesGrantCommand;
+use AzGuard\Laravel\Internal\Console\Commands\RolesListCommand;
+use AzGuard\Laravel\Internal\Console\Commands\RolesRenameKeyCommand;
+use AzGuard\Laravel\Internal\Console\Commands\RolesRevokeCommand;
+use AzGuard\Laravel\Internal\Console\Commands\SourcesListCommand;
+use AzGuard\Laravel\Internal\Console\Commands\StateResetCommand;
+use AzGuard\Laravel\Internal\Console\Commands\StorageMigrationCommand;
 use AzGuard\Laravel\Internal\Http\Middleware\CheckPermission;
 use AzGuard\Laravel\Internal\Http\Middleware\EnterPanel;
 use AzGuard\Laravel\Internal\Queue\PanelContext;
 use AzGuard\Panels\PanelProvider;
 use Illuminate\Auth\Access\Response;
+use Illuminate\Console\Events\ArtisanStarting;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Auth\Access\Gate;
+use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Foundation\Console\AboutCommand;
 use Illuminate\Queue\Events\JobExceptionOccurred;
@@ -60,6 +81,25 @@ final class AzGuardLaravelRegistrar implements PackageRegistrar
         $events->listen([JobProcessed::class, JobExceptionOccurred::class, JobFailed::class], [PanelContext::class, 'leaving']);
 
         $this->scheduleMaintenance($app, $config);
+        $this->registerConsoleCommands($app);
+    }
+
+    private function registerConsoleCommands(Application $app): void
+    {
+        if (! $app->runningInConsole()) {
+            return;
+        }
+
+        $app->make(Dispatcher::class)->listen(ArtisanStarting::class, static function (ArtisanStarting $event): void {
+            $event->artisan->resolveCommands([
+                CatalogCacheCommand::class, CatalogClearCommand::class, StorageMigrationCommand::class, ExplainCommand::class,
+                DoctorCommand::class, PanelsListCommand::class, SourcesListCommand::class, CatalogListCommand::class,
+                RolesListCommand::class, GrantsListCommand::class, PermissionsShowCommand::class, RolesGrantCommand::class,
+                RolesRevokeCommand::class, PermissionsGrantCommand::class, PermissionsRevokeCommand::class,
+                PermissionsCreateCommand::class, PermissionsDeleteCommand::class, RolesRenameKeyCommand::class,
+                GrantsPruneCommand::class, StateResetCommand::class,
+            ]);
+        });
     }
 
     /**

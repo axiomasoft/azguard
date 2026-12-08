@@ -70,13 +70,14 @@ final readonly class AzGuardOptions implements OptionsFactory
         'previous_keys',
         'max_memo_entries',
         'max_state_entries',
+        'salt_provider',
     ];
 
     /** @var list<string> */
     private const array IDS_KEYS = ['host_keys'];
 
     /** @var list<string> */
-    private const array STORAGE_KEYS = ['connection', 'table_prefix', 'host_keys'];
+    private const array STORAGE_KEYS = ['connection', 'connection_resolver', 'transaction_initializer', 'table_prefix', 'host_keys'];
 
     /** @var list<string> */
     private const array MODEL_KEYS = ['role_grant', 'permission_grant', 'permission'];
@@ -114,9 +115,12 @@ final readonly class AzGuardOptions implements OptionsFactory
      * @param  array<string, array<string, mixed>>  $sources
      * @param  array{permissions: string, policies: string, roles: string, scopes: string, abilities: string, queries: string, shared: string}  $discovery
      * @param  array<string, array{connection: ?string, table_prefix: string, host_keys: string}>  $storages
+     * @param  array<string, class-string>  $storageConnectionResolvers
+     * @param  array<string, class-string>  $storageTransactionInitializers
      * @param  array<string, class-string>  $models
      * @param  list<class-string>  $tenantResolvers
      * @param  list<class-string>  $scopeResolvers
+     * @param  ?class-string  $cacheSaltProvider
      */
     private function __construct(
         private array $panelProviders,
@@ -126,6 +130,8 @@ final readonly class AzGuardOptions implements OptionsFactory
         private array $sources,
         private array $discovery,
         private array $storages,
+        private array $storageConnectionResolvers,
+        private array $storageTransactionInitializers,
         private string $hostKeys,
         private array $models,
         private array $tenantResolvers,
@@ -139,6 +145,7 @@ final readonly class AzGuardOptions implements OptionsFactory
         private ?string $cacheNamespace,
         private int $maxMemoEntries,
         private int $maxStateEntries,
+        private ?string $cacheSaltProvider,
     ) {}
 
     /** @param array<array-key, mixed> $config */
@@ -270,6 +277,9 @@ final readonly class AzGuardOptions implements OptionsFactory
             ? $namespaceRaw
             : null;
 
+        $cacheSaltProvider = self::optionalClass('cache.salt_provider', self::rawKey($cache, 'salt_provider', null));
+        $parsedStorages = self::parseStorages(self::rawKey($raw, 'storages', ['default' => []]), $hostKeys, $path, $validator, $failWithValidator);
+
         return new self(
             panelProviders: self::panelProvidersFrom(self::rawKey($panels, 'providers')),
             defaults: self::defaultsFrom($defaults, $path, $validator, $failWithValidator),
@@ -277,7 +287,9 @@ final readonly class AzGuardOptions implements OptionsFactory
             catalogCachePath: self::cachePathFrom($catalog['cache_path'] ?? null),
             sources: self::sourcesFrom(self::rawKey($raw, 'sources')),
             discovery: self::discoveryFrom($discoveryRaw),
-            storages: self::storagesFrom(self::rawKey($raw, 'storages', ['default' => []]), $hostKeys, $path, $validator, $failWithValidator),
+            storages: $parsedStorages['storages'],
+            storageConnectionResolvers: $parsedStorages['connection_resolvers'],
+            storageTransactionInitializers: $parsedStorages['transaction_initializers'],
             hostKeys: $hostKeys,
             models: self::modelsFrom(self::rawKey($defaults, 'models'), $path, $validator, $failWithValidator),
             tenantResolvers: self::resolversFrom('defaults.tenants', self::rawKey($defaults, 'tenants'), $path, $validator, $failWithValidator),
@@ -291,6 +303,7 @@ final readonly class AzGuardOptions implements OptionsFactory
             cacheNamespace: $namespace,
             maxMemoEntries: $memoLimit,
             maxStateEntries: $stateLimit,
+            cacheSaltProvider: $cacheSaltProvider,
         );
     }
 
@@ -345,6 +358,12 @@ final readonly class AzGuardOptions implements OptionsFactory
         return $this->maxStateEntries;
     }
 
+    /** @return ?class-string */
+    public function cacheSaltProvider(): ?string
+    {
+        return $this->cacheSaltProvider;
+    }
+
     /** @return array<string, class-string> */
     public function defaultModels(): array
     {
@@ -387,6 +406,18 @@ final readonly class AzGuardOptions implements OptionsFactory
     public function storages(): array
     {
         return $this->storages;
+    }
+
+    /** @return array<string, class-string> */
+    public function storageConnectionResolvers(): array
+    {
+        return $this->storageConnectionResolvers;
+    }
+
+    /** @return array<string, class-string> */
+    public function storageTransactionInitializers(): array
+    {
+        return $this->storageTransactionInitializers;
     }
 
     public function hostKeys(): string
@@ -593,10 +624,19 @@ final readonly class AzGuardOptions implements OptionsFactory
         return $value;
     }
 
-    /** @return array<string, array{connection: ?string, table_prefix: string, host_keys: string}> */
-    private static function storagesFrom(mixed $storages, string $hostKeys, string $rootPath, ConfigurationValidator $validator, bool $failWithValidator): array
+    /**
+     * @return array{
+     *     storages: array<string, array{connection: ?string, table_prefix: string, host_keys: string}>,
+     *     connection_resolvers: array<string, class-string>,
+     *     transaction_initializers: array<string, class-string>,
+     * }
+     */
+    private static function parseStorages(mixed $storages, string $hostKeys, string $rootPath, ConfigurationValidator $validator, bool $failWithValidator): array
     {
         $parsed = [];
+        $connectionResolvers = [];
+        $transactionInitializers = [];
+
         foreach (self::section('storages', $storages) as $name => $parameters) {
             if (! is_string($name) || preg_match('/\A[a-z][a-z0-9_-]{0,63}\z/', $name) !== 1) {
                 throw InvalidConfigurationException::failing('storage', 'Invalid storage name.');
@@ -617,9 +657,39 @@ final readonly class AzGuardOptions implements OptionsFactory
                 'table_prefix' => $prefix,
                 'host_keys' => self::hostKeysFrom($parameters['host_keys'] ?? $hostKeys),
             ];
+
+            $resolver = self::optionalClass('storages.'.$name.'.connection_resolver', $parameters['connection_resolver'] ?? null);
+
+            if ($resolver !== null) {
+                $connectionResolvers[$name] = $resolver;
+            }
+
+            $initializer = self::optionalClass('storages.'.$name.'.transaction_initializer', $parameters['transaction_initializer'] ?? null);
+
+            if ($initializer !== null) {
+                $transactionInitializers[$name] = $initializer;
+            }
         }
 
-        return $parsed;
+        return [
+            'storages' => $parsed,
+            'connection_resolvers' => $connectionResolvers,
+            'transaction_initializers' => $transactionInitializers,
+        ];
+    }
+
+    /** @return ?class-string */
+    private static function optionalClass(string $key, mixed $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        if (! is_string($value) || $value === '' || ! class_exists($value)) {
+            throw self::invalidValue($key, $value, 'an existing class name or null');
+        }
+
+        return $value;
     }
 
     /** @return array<string, array<string, mixed>> */

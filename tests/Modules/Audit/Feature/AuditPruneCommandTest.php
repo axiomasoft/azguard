@@ -5,11 +5,14 @@ declare(strict_types=1);
 use AzGuard\Audit\AuditOptions;
 use AzGuard\Audit\AuditPlugin;
 use AzGuard\Audit\Internal\JournalPruner;
+use AzGuard\Configuration\AzGuardOptions;
+use AzGuard\Contracts\Storage\TransactionContextInitializer;
 use AzGuard\Facades\AzGuard;
 use AzGuard\Panels\PanelBuilder;
 use AzGuard\Tests\Fixtures\Changes\ChangeWorld as W;
 use AzGuard\Tests\Fixtures\Crm\CrmWorld;
 use AzGuard\Tests\Support\AuditTable;
+use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
@@ -18,6 +21,17 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+
+final class AuditPruneInitializer implements TransactionContextInitializer
+{
+    /** @var list<array{ConnectionInterface, ?string, int}> */
+    public array $calls = [];
+
+    public function initialize(ConnectionInterface $connection, ?string $panel = null): void
+    {
+        $this->calls[] = [$connection, $panel, $connection->transactionLevel()];
+    }
+}
 
 beforeEach(function (): void {
     CrmWorld::seed();
@@ -109,6 +123,25 @@ it('prunes in batches only the rows of the panel before the cut-off and keeps th
         ->and($deletes)->toBe(3)
         ->and(auditPruneMoments())->toBe(['2026-10-01', '2026-09-01', '2026-09-02'])
         ->and(CrmWorld::storage()->table('audit_log')->where('panel', 'ops')->count())->toBe(2);
+});
+
+it('initializes the storage transaction before selecting each pruning batch', function (): void {
+    auditPruneRows(JournalPruner::BATCH + 1);
+    config()->set('azguard.storages.default.transaction_initializer', AuditPruneInitializer::class);
+    app()->forgetInstance(AzGuardOptions::class);
+    $initializer = new AuditPruneInitializer;
+    app()->instance(AuditPruneInitializer::class, $initializer);
+    $connection = CrmWorld::storage()->connection();
+    $selects = 0;
+    $connection->listen(static function (QueryExecuted $query) use ($initializer, $connection, &$selects): void {
+        if (str_starts_with(strtolower($query->sql), 'select') && str_contains($query->sql, 'azg_audit_log')) {
+            expect($initializer->calls[++$selects - 1] ?? null)->toBe([$connection, 'crm', 1]);
+        }
+    });
+
+    expect(JournalPruner::prune('crm', AzGuard::storage(), new DateTimeImmutable('2026-10-01T00:00:00Z')))->toBe(JournalPruner::BATCH + 1)
+        ->and($selects)->toBe(3)
+        ->and($initializer->calls)->toHaveCount(3);
 });
 
 it('prunes without the authority lock, a revision, a panel state change or an event', function (): void {

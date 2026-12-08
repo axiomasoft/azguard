@@ -1,7 +1,7 @@
 {
     "schema": "urn:azguard:compatibility:1",
     "major": 2,
-    "candidate": "329eb56dcc0ffce8c9833ee1e7a1b417f3829e90",
+    "candidate": "42bdb639d3ab4ea2571c3026113cac7727c88b18",
     "artifacts": [
         {
             "id": "source-capabilities",
