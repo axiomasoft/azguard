@@ -3,20 +3,28 @@
 declare(strict_types=1);
 
 use AzGuard\Changes\Internal\ActingActor;
+use AzGuard\Concerns\Internal\ScopedPanelAccess;
 use AzGuard\Context\Internal\CurrentContext;
 use AzGuard\Context\Internal\WithinContext;
 use AzGuard\Contracts\Scopes\AssignmentScopeResolver;
+use AzGuard\Contracts\Scopes\ProvidesAccessScope;
 use AzGuard\Contracts\Tenancy\TenantResolver;
+use AzGuard\Exceptions\Changes\TenantMismatchException;
+use AzGuard\Exceptions\Changes\TenantRequiredException;
 use AzGuard\Kernel\Decision\DecisionReason;
+use AzGuard\Kernel\Identity\AccessScope;
 use AzGuard\Kernel\Identity\ActorRef;
 use AzGuard\Kernel\Identity\AssignmentScopeRef;
 use AzGuard\Kernel\Identity\TenantRef;
 use AzGuard\Panels\Internal\CurrentPanel;
 use AzGuard\Panels\PanelBuilder;
+use AzGuard\Tenancy\PackmanTenantResolver;
 use AzGuard\Tests\Fixtures\Authorization\GeneratedSource;
 use AzGuard\Tests\Modules\Scopes\Fixtures\ScopeWorld;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Bus;
+use Packman\Context\Contracts\ContextResolverInterface;
+use Packman\Context\Data\ScopeRef;
 
 it('resolves an empty console request and fails closed when tenant or context is required', function (): void {
     app()->instance(Request::class, Request::create('/'));
@@ -186,3 +194,61 @@ it('evaluates decide and decideMany without a request instance in the container 
         ->and($observed['job2']['unscoped_reason'])->toBe(DecisionReason::AssignmentScopeFilterError)
         ->and($observed['job2']['scoped_b_allowed'])->toBeFalse();
 });
+
+it('constrains requests, resources and panel access to the live host even without HTTP', function (bool $viaContainer): void {
+    $host = new class implements ContextResolverInterface
+    {
+        public ?string $key = 'A';
+
+        public function current(): ?ScopeRef
+        {
+            return $this->key === null ? null : new ScopeRef($this->key);
+        }
+    };
+    $resolver = new PackmanTenantResolver($host, 'org');
+    app()->instance(PackmanTenantResolver::class, $resolver);
+    $legacy = new class implements TenantResolver
+    {
+        public function resolve(Request $request): ?TenantRef
+        {
+            throw new LogicException('HTTP must not select the host tenant');
+        }
+    };
+    [$engine, $panel, $request] = ScopeWorld::compile(new GeneratedSource, 'required',
+        static fn (PanelBuilder $p) => $p->tenantResolvers([$legacy, $viaContainer ? PackmanTenantResolver::class : $resolver]));
+    $a = ScopeWorld::scope('A', 1);
+    $b = ScopeWorld::scope('B', 2);
+    $access = new ScopedPanelAccess($panel);
+    $bound = $access->inTenant($a->tenant);
+    $resource = new class($b) implements ProvidesAccessScope
+    {
+        public function __construct(private AccessScope $owner) {}
+
+        public function azguardScope(): AccessScope
+        {
+            return $this->owner;
+        }
+    };
+    app()->forgetInstance('request');
+    app()->forgetInstance(Request::class);
+    expect($engine->decide($panel, $request->on($a->context))->scope)->toEqual($a)
+        ->and($engine->decide($panel, $request->inScope($b))->reason)->toBe(DecisionReason::TenantMismatch)
+        ->and($engine->decide($panel, $request->on(null, $resource))->reason)->toBe(DecisionReason::TenantMismatch)
+        ->and($access->scope()->tenant)->toEqual($a->tenant);
+
+    expect(fn () => app(WithinContext::class)->run($panel, $b, static fn () => null))
+        ->toThrow(TenantMismatchException::class)
+        ->and(app(CurrentContext::class)->get($panel))->toBeNull();
+
+    app(WithinContext::class)->run($panel, $a, function () use ($engine, $panel, $request, $host, $bound): void {
+        $host->key = 'B';
+        expect($engine->decide($panel, $request)->reason)->toBe(DecisionReason::TenantMismatch)
+            ->and(fn () => $bound->scope())->toThrow(TenantMismatchException::class);
+    });
+    expect($access->scope()->tenant)->toEqual($b->tenant)
+        ->and(fn () => $bound->scope())->toThrow(TenantMismatchException::class);
+    $host->key = 'global';
+    expect(fn () => $access->scope())->toThrow(TenantRequiredException::class);
+    $host->key = null;
+    expect($engine->decide($panel, $request->inScope($a))->allowed())->toBeFalse();
+})->with([false, true]);

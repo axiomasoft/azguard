@@ -8563,6 +8563,37 @@
             "enum_cases": [],
             "spi_kind": "implement"
         },
+        "AzGuard\\Contracts\\Tenancy\\HostTenantResolver": {
+            "kind": "interface",
+            "layer": "spi",
+            "since": "1.0",
+            "final": false,
+            "readonly": false,
+            "abstract": false,
+            "extends": [
+                "AzGuard\\Contracts\\Tenancy\\TenantResolver"
+            ],
+            "implements": [],
+            "uses": [],
+            "doc": [],
+            "methods": {
+                "current": {
+                    "visibility": "public",
+                    "static": false,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [],
+                    "return": "AzGuard\\Kernel\\Identity\\TenantRef",
+                    "doc": []
+                }
+            },
+            "properties": {},
+            "constants": [],
+            "enum_backing": null,
+            "enum_cases": [],
+            "spi_kind": "implement"
+        },
         "AzGuard\\Contracts\\Tenancy\\TenantDirectory": {
             "kind": "interface",
             "layer": "spi",
@@ -24397,7 +24428,7 @@
             "abstract": false,
             "extends": [],
             "implements": [
-                "AzGuard\\Contracts\\Tenancy\\TenantResolver"
+                "AzGuard\\Contracts\\Tenancy\\HostTenantResolver"
             ],
             "uses": [],
             "doc": [],
@@ -24429,6 +24460,16 @@
                         }
                     ],
                     "return": null,
+                    "doc": []
+                },
+                "current": {
+                    "visibility": "public",
+                    "static": false,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [],
+                    "return": "AzGuard\\Kernel\\Identity\\TenantRef",
                     "doc": []
                 },
                 "resolve": {
