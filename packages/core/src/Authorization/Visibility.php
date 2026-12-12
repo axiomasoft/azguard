@@ -14,6 +14,7 @@ use AzGuard\Authorization\Internal\ReadAttempt;
 use AzGuard\Catalog\Internal\PanelCatalog;
 use AzGuard\Context\AssignmentScopeMode;
 use AzGuard\Context\Internal\CurrentContext;
+use AzGuard\Context\Internal\RequiredTenant;
 use AzGuard\Contracts\Authorization\FiltersAccessQueries;
 use AzGuard\Contracts\Authorization\Restriction;
 use AzGuard\Contracts\Scopes\MapsAssignmentScope;
@@ -23,6 +24,7 @@ use AzGuard\Contracts\Scopes\QueryableAssignmentScopeDefinition;
 use AzGuard\Contracts\Tenancy\TenantMembership;
 use AzGuard\Exceptions\Authorization\ConsistencyException;
 use AzGuard\Exceptions\Authorization\VisibilityNotSupportedException;
+use AzGuard\Exceptions\Changes\TenantMismatchException;
 use AzGuard\Exceptions\Definitions\ConflictingPanelException;
 use AzGuard\Exceptions\Definitions\SubjectNotAcceptedException;
 use AzGuard\Kernel\Decision\AccessPredicate as P;
@@ -244,7 +246,21 @@ final readonly class Visibility
         if ($key->panel() !== $panel->id()) {
             throw new ConflictingPanelException('Visibility permission belongs to another panel.');
         }
-        $scope ??= $this->container->make(CurrentContext::class)->get($panel) ?? AccessScope::in(TenantRef::global());
+        $ambient = $this->container->make(CurrentContext::class)->get($panel);
+
+        try {
+            $host = RequiredTenant::host($panel, $scope?->tenant, $ambient?->tenant);
+        } catch (TenantMismatchException) {
+            throw new VisibilityNotSupportedException('selected_scope');
+        }
+
+        if ($scope !== null) {
+            $scope = $host !== null ? AccessScope::in($host, $scope->context) : $scope;
+        } elseif ($ambient !== null) {
+            $scope = $host !== null ? AccessScope::in($host, $ambient->context) : $ambient;
+        } else {
+            $scope = AccessScope::in($host ?? TenantRef::global());
+        }
 
         if (($panel->tenants()->mode() === TenantMode::Required && ($scope->tenant->isGlobal() || $scope->tenant->type() !== $panel->tenants()->definition()?->type()))
             || ($panel->tenants()->mode() === TenantMode::None && ! $scope->tenant->isGlobal())
