@@ -24,6 +24,7 @@ use Illuminate\Routing\Router;
 use Livewire\ComponentHookRegistry;
 use Livewire\LivewireManager;
 use Packman\Attributes\Internal;
+use Packman\Filament\PackmanFilamentServiceProvider;
 use Packman\Filament\Security\Authorization\FilamentGate as PackmanFilamentGate;
 use Packman\Foundation\Contracts\PackageRegistrar;
 use WeakMap;
@@ -44,18 +45,23 @@ final class AzGuardFilamentSecurityRegistrar implements PackageRegistrar
     public function boot(Application $app): void
     {
         Action::configureUsing(AuthorizesActions::configure(...));
-        Table::configureUsing(static function (Table $table): void {
-            if (! $table->getLivewire() instanceof ManageRelatedRecords) {
-                return;
-            }
-            $table->modifyQueryUsing(static function (Builder $query) use ($table): Builder {
-                $resource = FilamentContext::resourceOf($table->getLivewire());
+        // Provider discovery has finished before boot, regardless of registration order.
+        // Packman recognises AzGuard resources through the nested AuthorizesResource trait.
+        $standalone = $app->getProviders(PackmanFilamentServiceProvider::class) === [];
+        if ($standalone) {
+            Table::configureUsing(static function (Table $table): void {
+                if (! $table->getLivewire() instanceof ManageRelatedRecords) {
+                    return;
+                }
+                $table->modifyQueryUsing(static function (Builder $query) use ($table): Builder {
+                    $resource = FilamentContext::resourceOf($table->getLivewire());
 
-                return $resource === null ? $query : PackmanFilamentGate::visible($resource, $query);
+                    return $resource === null ? $query : PackmanFilamentGate::visible($resource, $query);
+                });
             });
-        });
+        }
 
-        self::attachEventListeners($app->make(Dispatcher::class));
+        self::attachEventListeners($app->make(Dispatcher::class), $standalone);
 
         if ($app->bound('livewire')) {
             self::attachLivewireHooks($app->make(LivewireManager::class));
@@ -72,12 +78,25 @@ final class AzGuardFilamentSecurityRegistrar implements PackageRegistrar
                 self::attachLivewireHooks($app->make(LivewireManager::class));
             }
             self::repeatPanelEntryOnLivewireUpdates($app);
-            // Delegates through Packman FilamentGate -> FilamentSurfaceGate -> AzGuardFilamentSurfaceGate.
-            $app->make(Gate::class)->before(PackmanFilamentGate::before(...));
+            if ($app->getProviders(PackmanFilamentServiceProvider::class) === []) {
+                self::attachGate($app->make(Gate::class));
+            }
         });
     }
 
-    private static function attachEventListeners(Dispatcher $events): void
+    private static function attachGate(Gate $gate): void
+    {
+        /** @var WeakMap<Gate, true>|null $attached */
+        static $attached = null;
+        $attached ??= new WeakMap;
+
+        if (! isset($attached[$gate])) {
+            $gate->before(PackmanFilamentGate::before(...));
+            $attached[$gate] = true;
+        }
+    }
+
+    private static function attachEventListeners(Dispatcher $events, bool $standalone): void
     {
         /** @var WeakMap<Dispatcher, true>|null $attached */
         static $attached = null;
@@ -89,6 +108,12 @@ final class AzGuardFilamentSecurityRegistrar implements PackageRegistrar
 
         $events->listen(ActionCalling::class, AuthorizesActions::class);
         $events->listen(ActionCalling::class, AuthorizesExports::class);
+        $attached[$events] = true;
+
+        if (! $standalone) {
+            return;
+        }
+
         $events->listen(ServingFilament::class, static function (): void {
             $panel = Filament::getCurrentPanel();
 
@@ -100,7 +125,6 @@ final class AzGuardFilamentSecurityRegistrar implements PackageRegistrar
                 $resource::registerTenancyModelGlobalScope($panel);
             }
         });
-        $attached[$events] = true;
     }
 
     private static function attachLivewireHooks(LivewireManager $livewire): void

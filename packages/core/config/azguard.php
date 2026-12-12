@@ -166,6 +166,7 @@ return [
     |
     */
 
+    /** @packman-pattern-properties ^[a-z][a-z0-9_-]{0,63}$ */
     'storages' => [
         'default' => [
             'connection' => env('AZGUARD_DB_CONNECTION'),
