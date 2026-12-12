@@ -11,6 +11,7 @@ use AzGuard\Context\AssignmentScopeMode;
 use AzGuard\Context\AssignmentScopeRuntime;
 use AzGuard\Context\Internal\ContextIdentity;
 use AzGuard\Context\Internal\CurrentContext;
+use AzGuard\Context\Internal\RequiredTenant;
 use AzGuard\Contracts\Scopes\AssignmentScopeEvaluator;
 use AzGuard\Contracts\Scopes\AssignmentScopeResolver;
 use AzGuard\Contracts\Scopes\ProvidesAccessScope;
@@ -18,6 +19,7 @@ use AzGuard\Contracts\Scopes\ProvidesAssignmentScope;
 use AzGuard\Contracts\Scopes\ResolvedAssignmentScope;
 use AzGuard\Contracts\Scopes\ResourceScopeResolver;
 use AzGuard\Contracts\Tenancy\TenantResolver;
+use AzGuard\Exceptions\Changes\TenantMismatchException;
 use AzGuard\Kernel\Decision\AccessRequest;
 use AzGuard\Kernel\Decision\Decision;
 use AzGuard\Kernel\Decision\DecisionReason;
@@ -52,6 +54,12 @@ final readonly class BoundaryStage
         $hint = $request->tenant() !== null || $request->context() !== null || $ambient !== null ? $selected : null;
 
         try {
+            $host = RequiredTenant::host($panel, $request->tenant(), $ambient?->tenant);
+
+            if ($host !== null) {
+                $hint = AccessScope::in(tenant: $host, context: $selected->context);
+            }
+
             if ($request->resource() !== null) {
                 $resource = $this->resourceScope(resource: $request->resource(), panel: $panel, selected: $hint);
 
@@ -59,7 +67,7 @@ final readonly class BoundaryStage
                     return [$frame, $this->deny($frame, DecisionReason::ResourceScopeMissing)];
                 }
             }
-            $tenant = $request->tenant() ?? $resource->tenant ?? $ambient?->tenant;
+            $tenant = $host ?? $request->tenant() ?? $resource->tenant ?? $ambient?->tenant;
             $context = $request->context() ?? $resource->context
                 ?? (($panel->scopeDeclaration()->mode ?? AssignmentScopeMode::None) === AssignmentScopeMode::None ? null : $ambient?->context);
 
@@ -71,6 +79,8 @@ final readonly class BoundaryStage
                 $context = $this->resolveContext($frame);
             }
             $frame = $frame->withScope(AccessScope::in(tenant: $tenant ?? TenantRef::global(), context: $context));
+        } catch (TenantMismatchException) {
+            return [$frame, $this->deny($frame, DecisionReason::TenantMismatch)];
         } catch (Throwable $error) {
             $trace->error('boundary', DecisionReason::AssignmentScopeFilterError->value, 'scope', $error);
 

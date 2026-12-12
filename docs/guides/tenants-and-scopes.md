@@ -170,6 +170,12 @@ and applies the usual 64-byte printable ASCII limit. An unavailable scope
 stops resolution. Explicit `global` and `system` scopes cannot satisfy a
 required tenant. Membership checks still apply.
 
+On a tenant panel, `HostTenantResolver::current()` is evaluated even for explicit
+selections, resources and ambient scopes. All configured host resolvers must agree.
+Their selection takes precedence over HTTP candidates independent of registration
+order. Ordinary `TenantResolver` implementations keep their existing fallback
+semantics. Enter the matching host frame before using panel access in a worker.
+
 ## Queues
 
 Jobs do not inherit the tenant or scope. Pass the tenant to the job and use `inTenant()` or `on:` there.

@@ -9793,6 +9793,37 @@
             ]
         },
         {
+            "name": "AzGuard\\Contracts\\Tenancy\\HostTenantResolver",
+            "publication": "spi-implement",
+            "since": "1.0",
+            "kind": "interface",
+            "final": false,
+            "abstract": false,
+            "readonly": false,
+            "parent": null,
+            "interfaces": [
+                "AzGuard\\Contracts\\Tenancy\\TenantResolver"
+            ],
+            "namedArguments": true,
+            "contracts": [],
+            "constants": [],
+            "properties": [],
+            "methods": [
+                {
+                    "name": "current",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "AzGuard\\Kernel\\Identity\\TenantRef",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                }
+            ]
+        },
+        {
             "name": "AzGuard\\Contracts\\Tenancy\\TenantDirectory",
             "publication": "spi-implement",
             "since": "1.0",
@@ -30149,6 +30180,7 @@
             "readonly": true,
             "parent": null,
             "interfaces": [
+                "AzGuard\\Contracts\\Tenancy\\HostTenantResolver",
                 "AzGuard\\Contracts\\Tenancy\\TenantResolver"
             ],
             "namedArguments": true,
@@ -30179,6 +30211,18 @@
                         }
                     ],
                     "return": null,
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
+                {
+                    "name": "current",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "AzGuard\\Kernel\\Identity\\TenantRef",
                     "returnsReference": false,
                     "namedArguments": true,
                     "contracts": []

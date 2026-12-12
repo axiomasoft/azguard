@@ -27,6 +27,8 @@ final readonly class WithinContext
      */
     public function run(Panel $panel, AccessScope $scope, Closure $callback): mixed
     {
+        // A nested host frame may intentionally replace the previous panel tenant.
+        RequiredTenant::host($panel, $scope->tenant, null);
         $previous = $this->current->get($panel);
 
         try {
