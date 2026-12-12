@@ -11380,6 +11380,22 @@
             "phase": "\u2014",
             "reason": "dynamic role source with O(1) catalogRevision cache invalidation",
             "used_by": null
+        },
+        {
+            "current": null,
+            "current_path": null,
+            "kind": "class",
+            "lines": 34,
+            "current_marker": null,
+            "owner": "core",
+            "target": "AzGuard\\Tenancy\\PackmanTenantResolver",
+            "target_path": "packages/core/src/Tenancy/PackmanTenantResolver.php",
+            "marker": "Api",
+            "enum": null,
+            "action": "new",
+            "phase": "\u2014",
+            "reason": "read the active Packman scope under the configured tenant alias",
+            "used_by": null
         }
     ]
 }

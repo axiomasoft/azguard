@@ -6,6 +6,8 @@ version) are documented here. Format: [Keep a Changelog](https://keepachangelog.
 
 ## [Unreleased]
 
+- Added `PackmanTenantResolver` for hosts that already selected a scope. Panel access checks the scope against the panel's tenant policy and recognizes Packman's central keys `global` and `system`.
+
 The first release line: **2.0.0-rc.1**, then **2.0.0**. Requires PHP 8.3–8.5 and Laravel 13; the Filament package
 requires Filament `^5.8.4` and the same core version. The API, the extension contracts and the machine formats
 (configuration, commands, events, exceptions, doctor and explain JSON, publish tags, migrations and tables) are

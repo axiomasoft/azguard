@@ -171,6 +171,10 @@ it('evaluates AzGuardHealthCheck and AzGuardPanelProvider access against compile
     $deniedAccess = $provider->access($denied, $ref);
     $missingAccess = $provider->access($allowed, $unknownPanel);
     $grantedAccess = $provider->access($allowed, $ref);
+    $system = new PanelContext(new ScopeRef('system'), 'user', '1');
+    $local = new PanelContext(new ScopeRef('007'), 'user', '1');
+    expect($provider->access($system, $ref)->view)->toBeTrue()
+        ->and($provider->access($local, $ref)->reason)->toBe('invalid_tenant');
     $findings = app(AzGuardHealthCheck::class)->run(new PackmanDoctorContext(production: false));
 
     expect($provider->descriptor()->key)->toBe('azguard')

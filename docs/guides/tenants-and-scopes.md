@@ -149,6 +149,27 @@ $workspace->hasPermission(TaskPermission::View);                 // false: no te
 A tenant taken from the URL or a header is only a candidate. Admission still checks membership. The Filament
 plugin provides `FilamentTenantResolver` for Filament's tenant.
 
+### Reading an existing Packman scope
+
+When your host binds `Packman\Context\Contracts\ContextResolverInterface`, register the
+adapter with the alias of the panel's tenant definition.
+
+```php
+use AzGuard\Tenancy\PackmanTenantResolver;
+use Packman\Context\Contracts\ContextResolverInterface;
+
+$this->app->bind(PackmanTenantResolver::class, static fn ($app) =>
+    new PackmanTenantResolver($app->make(ContextResolverInterface::class), tenantType: 'org')
+);
+```
+
+Add `->tenantResolvers([PackmanTenantResolver::class])` to the panel.
+For Tenant's `RuntimeScopeResolver`, pin `namespace: 'org'` if the existing
+grants use local IDs such as `007`. The adapter preserves the ID byte for byte
+and applies the usual 64-byte printable ASCII limit. An unavailable scope
+stops resolution. Explicit `global` and `system` scopes cannot satisfy a
+required tenant. Membership checks still apply.
+
 ## Queues
 
 Jobs do not inherit the tenant or scope. Pass the tenant to the job and use `inTenant()` or `on:` there.

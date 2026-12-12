@@ -71,13 +71,14 @@ final readonly class AzGuardPanelProvider implements PackmanPanelProvider
             $panelAccess = $this->container->make(AzGuard::class)->panel($target->id());
             $tenantKey = $context->tenant->id();
 
-            if ($tenantKey !== '' && $tenantKey !== 'global') {
-                $definition = $target->tenants()->definition();
+            $definition = $target->tenants()->definition();
+            $central = in_array($tenantKey, ['global', 'system'], true);
 
-                if ($definition === null) {
-                    return PanelAccess::deny('invalid_tenant');
-                }
+            if ($tenantKey === '' || $central !== ($definition === null)) {
+                return PanelAccess::deny('invalid_tenant');
+            }
 
+            if ($definition !== null) {
                 $panelAccess = $panelAccess->inTenant(TenantRef::of($definition->type(), $tenantKey));
             }
 
