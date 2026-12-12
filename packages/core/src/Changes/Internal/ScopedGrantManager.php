@@ -9,6 +9,7 @@ use AzGuard\Changes\GrantDetails;
 use AzGuard\Changes\GrantFilter;
 use AzGuard\Changes\GrantPage;
 use AzGuard\Changes\GrantRecord;
+use AzGuard\Context\Internal\RequiredTenant;
 use AzGuard\Contracts\Changes\GrantManager;
 use AzGuard\Exceptions\Changes\PanelNotWritableException;
 use AzGuard\Kernel\Identity\IdentityCodec;
@@ -47,9 +48,10 @@ final readonly class ScopedGrantManager implements GrantManager
             || $filter->permission !== null && $filter->permission->panel() !== $this->panel->id()) {
             throw new InvalidArgumentException('A grant filter of panel '.$this->panel->id().' names a key of another panel.');
         }
+        $tenant = $this->tenant();
         $after = $filter->cursor === null ? null : $this->decode($filter->cursor, $filter);
         $now = CarbonImmutable::now('UTC')->startOfSecond()->toDateTimeImmutable();
-        $records = $this->writer()->inspectGrants($this->panel, $this->tenant, $this->origin, $filter, $after, $now, $filter->limit + 1);
+        $records = $this->writer()->inspectGrants($this->panel, $tenant, $this->origin, $filter, $after, $now, $filter->limit + 1);
 
         if (count($records) <= $filter->limit) {
             return new GrantPage($records, null);
@@ -61,17 +63,24 @@ final readonly class ScopedGrantManager implements GrantManager
 
     public function find(string $id): ?GrantRecord
     {
-        return $this->writer()->inspectGrant($this->panel, $this->tenant, $this->origin, $id);
+        $tenant = $this->tenant();
+
+        return $this->writer()->inspectGrant($this->panel, $tenant, $this->origin, $id);
     }
 
     public function update(string $id, GrantDetails $details, ?string $expectedFingerprint = null): ChangeResult
     {
-        return $this->pipeline->update($this->panel, $this->tenant, $this->origin, $id, $details, $expectedFingerprint);
+        return $this->pipeline->update($this->panel, $this->tenant(), $this->origin, $id, $details, $expectedFingerprint);
     }
 
     public function revokeMany(array $ids): ChangeResult
     {
-        return $this->pipeline->revokeIds($this->panel, $this->tenant, $this->origin, self::ids($ids));
+        return $this->pipeline->revokeIds($this->panel, $this->tenant(), $this->origin, self::ids($ids));
+    }
+
+    private function tenant(): TenantRef
+    {
+        return RequiredTenant::of($this->panel, $this->tenant);
     }
 
     /**

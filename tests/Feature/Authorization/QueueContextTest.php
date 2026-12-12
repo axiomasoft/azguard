@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use AzGuard\Authorization\Visibility;
 use AzGuard\Changes\Internal\ActingActor;
 use AzGuard\Concerns\Internal\ScopedPanelAccess;
 use AzGuard\Context\Internal\CurrentContext;
@@ -9,6 +10,7 @@ use AzGuard\Context\Internal\WithinContext;
 use AzGuard\Contracts\Scopes\AssignmentScopeResolver;
 use AzGuard\Contracts\Scopes\ProvidesAccessScope;
 use AzGuard\Contracts\Tenancy\TenantResolver;
+use AzGuard\Exceptions\Authorization\VisibilityNotSupportedException;
 use AzGuard\Exceptions\Changes\TenantMismatchException;
 use AzGuard\Exceptions\Changes\TenantRequiredException;
 use AzGuard\Kernel\Decision\DecisionReason;
@@ -21,6 +23,7 @@ use AzGuard\Panels\PanelBuilder;
 use AzGuard\Tenancy\PackmanTenantResolver;
 use AzGuard\Tests\Fixtures\Authorization\GeneratedSource;
 use AzGuard\Tests\Modules\Scopes\Fixtures\ScopeWorld;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Bus;
 use Packman\Context\Contracts\ContextResolverInterface;
@@ -252,3 +255,61 @@ it('constrains requests, resources and panel access to the live host even withou
     $host->key = null;
     expect($engine->decide($panel, $request->inScope($a))->allowed())->toBeFalse();
 })->with([false, true]);
+
+it('keeps batch decisions, retained managers, visibility and multiple host resolvers aligned with the live host', function (): void {
+    $host1 = new class implements ContextResolverInterface
+    {
+        public ?string $key = 'A';
+
+        public function current(): ?ScopeRef
+        {
+            return $this->key === null ? null : new ScopeRef($this->key);
+        }
+    };
+    $host2 = new class implements ContextResolverInterface
+    {
+        public ?string $key = 'A';
+
+        public function current(): ?ScopeRef
+        {
+            return $this->key === null ? null : new ScopeRef($this->key);
+        }
+    };
+    $source = new GeneratedSource;
+    [$engine, $panel, $request] = ScopeWorld::compile($source, 'required',
+        static fn (PanelBuilder $p) => $p->tenantResolvers([
+            new PackmanTenantResolver($host1, 'org'),
+            new PackmanTenantResolver($host2, 'org'),
+        ]));
+    $a = ScopeWorld::scope('A', 1);
+    $b = ScopeWorld::scope('B', 2);
+    $access = new ScopedPanelAccess($panel);
+
+    $batch = $engine->decideMany([$request->inScope($a), $request->inScope($b)]);
+    expect($batch->get(0)->scope)->toEqual($a)
+        ->and($batch->get(1)->reason)->toBe(DecisionReason::TenantMismatch);
+
+    // Retained grant and permission managers must fail closed once the host frame changes.
+    $grants = $access->grants();
+    $permissions = $access->permissions();
+    expect($permissions->all())->toBeArray();
+    $host1->key = 'B';
+    $host2->key = 'B';
+    expect(fn () => $grants->find('role:1'))->toThrow(TenantMismatchException::class)
+        ->and(fn () => $permissions->all())->toThrow(TenantMismatchException::class);
+
+    // Visibility rejects a foreign explicit scope instead of leaking another tenant's rows.
+    $visibility = app(Visibility::class);
+    $model = new class extends Model
+    {
+        protected $table = 'items';
+    };
+    expect(fn () => $visibility->visibleTo($panel, $model->newQuery(), $request->subject(), $request->permission()->full(), $a))
+        ->toThrow(VisibilityNotSupportedException::class, 'selected_scope');
+
+    // Disagreeing host resolvers deny decisions and throw on direct panel access.
+    $host1->key = 'A';
+    $host2->key = 'B';
+    expect($engine->decide($panel, $request)->reason)->toBe(DecisionReason::TenantMismatch)
+        ->and(fn () => $access->scope())->toThrow(TenantMismatchException::class);
+});
