@@ -40,6 +40,9 @@ use Filament\Resources\RelationManagers\RelationGroup;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Resources\RelationManagers\RelationManagerConfiguration;
 use Filament\Resources\Resource;
+use Filament\Support\Components\ComponentManager;
+use Filament\Support\Components\Contracts\ScopedComponentManager;
+use Filament\Widgets\Widget;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Database\Eloquent\Builder;
@@ -47,6 +50,7 @@ use Illuminate\Database\Eloquent\Model;
 use Packman\Attributes\Api;
 use Packman\Attributes\Internal;
 use Packman\Filament\Contracts\FilamentPanelPlugin;
+use WeakMap;
 
 /**
  * Connects a Filament panel to a panel of AzGuard.
@@ -505,6 +509,16 @@ final class AzGuardPlugin implements FilamentPanelPlugin
      */
     private static function authorizeRecordsOfActions(): void
     {
+        /** @var WeakMap<ScopedComponentManager, true>|null $configured */
+        static $configured = null;
+        $configured ??= new WeakMap;
+        $manager = ComponentManager::resolve();
+
+        if (isset($configured[$manager])) {
+            return;
+        }
+        $configured[$manager] = true;
+
         BulkAction::configureUsing(static function (BulkAction $action): void {
             $ability = match (true) {
                 $action instanceof DeleteBulkAction => 'delete',
@@ -528,7 +542,17 @@ final class AzGuardPlugin implements FilamentPanelPlugin
 
                 $response = $filament === null ? null : $filament($record);
 
-                return $response instanceof Response ? $response : ($context?->enforced() === true ? Response::deny() : Response::allow());
+                if ($response instanceof Response) {
+                    return $response;
+                }
+
+                if ($context?->enforced() !== true
+                    || ($resource !== null && $context->excludes('resources', $resource))
+                    || ($resource === null && $livewire instanceof Widget && $context->excludes('widgets', $livewire::class))) {
+                    return Response::allow();
+                }
+
+                return Response::deny();
             });
         });
 

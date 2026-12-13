@@ -98,13 +98,13 @@ final class AzGuardRuntimeRegistrar implements PackageRegistrar
         $app->scoped(CurrentContext::class);
         $app->scoped(WithinContext::class);
 
-        $app->singleton(PanelContext::class);
+        $app->scoped(PanelContext::class);
         // Before the framework hydrates a job, so the request hint can be restored when the job ends.
         $app->make('events')->listen(JobProcessing::class, [PanelContext::class, 'snapshot']);
         $app->singleton(EventObservers::class);
         $app->singleton(SourceManager::class, static fn (Application $app): SourceManager => new SourceManager($app));
 
-        $app->singleton(AzGuard::class);
+        $app->scoped(AzGuard::class);
         $app->alias(AzGuard::class, 'azguard');
     }
 

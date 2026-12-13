@@ -11,6 +11,7 @@ use AzGuard\Exceptions\Changes\TenantRequiredException;
 use AzGuard\Exceptions\Configuration\InvalidConfigurationException;
 use AzGuard\Exceptions\Identity\InvalidIdentityException;
 use AzGuard\Facades\AzGuard;
+use AzGuard\Filament\AzGuardPlugin;
 use AzGuard\Filament\Internal\Authorization\FilamentContext;
 use AzGuard\Kernel\Identity\AccessScope;
 use AzGuard\Kernel\Identity\ActorRef;
@@ -64,7 +65,7 @@ final readonly class TargetSelector
      */
     public function panels(): array
     {
-        $manages = $this->context->plugin->getManages();
+        $manages = $this->context->plugin instanceof AzGuardPlugin ? $this->context->plugin->getManages() : null;
         $options = [];
 
         foreach (AzGuard::panels() as $id => $panel) {

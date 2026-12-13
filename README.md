@@ -60,8 +60,9 @@ The Filament plugin `axiomasoft/azguard-filament` lives in this monorepo and is 
 
 - **Panels.** Isolated permission sets for an admin area, a cabinet or an API, each with its own subjects,
   roles and settings.
-- **Authority modes.** `#[RequiresGrant]`: a grant is required and a policy may veto. `#[PolicyOnly]`: the
-  policy decides. `#[GrantedToAll]`.
+- **Authority modes.** `#[RequiresGrant]` requires a qualifying grant. In `#[PolicyOnly]`, the bound policy
+  decides without AzGuard reading grants. On a `#[RequiresGrant]` case, `#[GrantedToAll]` supplies a grant to
+  each admitted panel subject in a valid scope. A bound policy can still veto, and restrictions still apply.
 - **Grants.** Wildcards (`posts.*`, `posts.**`), expiry with pruning, custom grant fields, runtime
   permissions.
 - **Tenants and assignment scopes.** A role on one team, inherited by its sub-scopes, with tenant membership

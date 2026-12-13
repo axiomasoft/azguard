@@ -72,6 +72,7 @@ use AzGuard\Storage\StorageDescriptor;
 use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Container\Container as LaravelContainer;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Builder;
@@ -104,15 +105,26 @@ final class DatabaseSource implements ChecksHealth, DescribesSchema, FencesReads
 
     private ?Container $services = null;
 
+    private bool $useActiveContainer = false;
+
     #[Internal('Bind the panel factory container without capturing scoped services.')]
     public function bindServices(Container $container): void
     {
         $this->services = $container;
+        $this->useActiveContainer = false;
     }
 
     private function services(): Container
     {
-        return $this->services ?? throw new DefinitionException('Attach DatabaseSource to a panel before resolving its services.');
+        if ($this->services !== null) {
+            return PanelRegistry::activeContainer($this->services);
+        }
+
+        if ($this->useActiveContainer) {
+            return LaravelContainer::getInstance();
+        }
+
+        throw new DefinitionException('Attach DatabaseSource to a panel before resolving its services.');
     }
 
     private function bindContext(EvaluationContext $context): void
@@ -123,7 +135,16 @@ final class DatabaseSource implements ChecksHealth, DescribesSchema, FencesReads
     private function bindPanelServices(Panel $panel): void
     {
         $this->bindPanel($panel->id());
-        $this->services ??= $panel->sourceContainer();
+
+        if ($this->services === null) {
+            $owner = $panel->ownerContainer();
+
+            if ($owner !== null) {
+                $this->services = $owner;
+            } else {
+                $this->useActiveContainer = true;
+            }
+        }
     }
 
     public static function make(): static

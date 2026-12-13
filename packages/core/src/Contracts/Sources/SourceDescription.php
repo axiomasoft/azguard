@@ -43,10 +43,10 @@ final readonly class SourceDescription
     /** @return array<string, CapabilityCell> */
     private function declaredMatrix(): array
     {
-        $authority = in_array(ProvidesGrants::class, $this->capabilities, true) || in_array(ProvidesRoleGrants::class, $this->capabilities, true);
-        $queries = in_array(FiltersQueries::class, $this->capabilities, true);
         $dynamicRoles = in_array(DynamicRoleSource::class, $this->capabilities, true)
             || is_a($this->class, DynamicRoleSource::class, true);
+        $authority = $dynamicRoles || in_array(ProvidesGrants::class, $this->capabilities, true) || in_array(ProvidesRoleGrants::class, $this->capabilities, true);
+        $queries = $dynamicRoles || in_array(FiltersQueries::class, $this->capabilities, true);
         $fenced = $dynamicRoles || in_array(FencesReads::class, $this->capabilities, true);
         $tests = 'tests/Feature/Diagnostics/SourceCapabilitiesTest.php';
 

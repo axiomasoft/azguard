@@ -105,31 +105,36 @@ Mixed-mode batches whose panel states differ fail closed under the DecisionSet c
 
 ## DecisionSet
 
-`decideMany()` starts every request first (admission, before hooks). Then it reads the database authority of
-every subject in **one snapshot per physical PDO connection**: each subject's observed state, the cache lookups, and
-the raw rows of subjects with a cache miss. Logical stores retain their own table prefixes and cache namespaces,
-including when different read modes resolve to that same handle. Policies and hooks run outside the snapshot. All decisions of one
-storage panel therefore match one panel state, and `DecisionSet::states()` has exactly one token for it.
+`decideMany()` starts every request first (admission, before hooks). Participating database assignment reads then
+share **one snapshot per physical PDO connection and transaction initializer context (`contextIdentity()`)**. This
+covers the observed state of each participating subject, cache lookups, and raw rows for cache misses. Logical stores
+sharing both the handle and the initializer context retain their own table prefixes and cache namespaces, including
+when different read modes resolve to that same handle. Policies and hooks run outside the snapshot.
+`DecisionSet::states()` reports one state token per storage and panel that contributed database state.
 
 The guarantee is weaker in these cases:
 
 - Panels on different physical connections are read in separate snapshots, including a primary and a replica.
-- Requests inside an authority transaction keep their own read.
-- If the caller splits a large batch into several `decideMany()` calls, each chunk is consistent on its own,
-  but the chunks are not consistent with each other.
+- Storages or panels on the same physical PDO with different transaction initializer contexts (`contextIdentity()`)
+  are read in sequential snapshots so transaction-local state never bleeds across them; commits can occur between
+  those snapshots.
+- Requests inside an authority transaction or a test baseline keep their own read.
+- With request-level state refresh, subjects whose requests can all use cached assignments under an already
+  observed state skip the snapshot.
+- Each `decideMany()` call has its own snapshots. When splitting a large batch, chunks may see different states.
 
-The observed states of all subjects are read with one statement per subject type, in IN lists of 500 ids.
-That is below the bound-parameter limit of every supported driver. All chunks of the IN list run in the same
-snapshot.
+Within each snapshot, observed-state reads are grouped by source, read mode and subject type, with up to 500 IDs
+per IN list. That is below the bound-parameter limit of every supported driver.
 
 A set may name at most `decision_sets.max_subjects` distinct subjects (default 500; repeated requests for one
 subject count once). A larger set throws `DecisionSetTooLargeException` before any hook runs or any row is
-read. The package never splits a set on its own, because that would quietly drop the one-snapshot guarantee.
+read. The package keeps the set together so participating reads can share a snapshot on each physical connection
+and transaction initializer context.
 A longer snapshot also holds back PostgreSQL vacuum, InnoDB purge and SQLite WAL checkpoints. To decide more
 subjects, either raise the limit or split the set yourself and accept the weaker guarantee:
 
 ```php
-// Each chunk matches one state; two chunks may see different states.
+// Separate chunks may observe different states.
 foreach (array_chunk($requests, 500) as $chunk) {
     foreach ($access->decideMany($chunk) as $decision) { /* ... */ }
 }
@@ -153,11 +158,15 @@ super admin. In a `DecisionSet`, each decision keeps its own outcome. `failures(
 and `failure()` returns the most severe kind. `visibleTo()` throws `VisibilityNotSupportedException` with
 `source_error` or `consistency_error`; it never returns an empty list instead.
 
-`authorize()`, `azguard.can` and the Gate answer 403 for every denial, and this stays the default. To answer
-differently, use `DecisionResponder::authorize($decision)`, the opt-in reference adapter (one line at the call
-site: `DecisionResponder::authorize($access->decide($permission, $model))`). It throws `AuthorizationException` (403)
-for a denial and `DecisionFailedException` (503 or 500, generic message, no reason or component) for a
-failure. The final HTTP policy belongs to the host:
+`AzGuard::authorize()` throws an `AuthorizationException` that Laravel normally renders as 403. Laravel Gate
+preserves a policy's denial status, such as 404, and defaults to 403. The `azguard.can` middleware uses 403 by
+default and honors the status of a matching `#[CheckPermission]`.
+
+Use `DecisionResponder::authorize($access->decide($permission, $model))` to opt into the mapping above. It throws
+`AuthorizationException` (403) for an ordinary denial and `DecisionFailedException` (503 or 500) for a failure.
+The failure response has a generic message, with the reason available on the exception for logging.
+
+The host can report failures through Laravel's exception handler.
 
 ```php
 // bootstrap/app.php

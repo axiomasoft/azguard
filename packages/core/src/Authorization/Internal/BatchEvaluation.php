@@ -325,7 +325,13 @@ final readonly class BatchEvaluation
         }
     }
 
-    /** @param array<int, Prepared> $entries */
+    /** @param array<int, array{request: AccessRequest, catalog: PanelCatalog, frame: EvaluationFrame}> $entries */
+    public function seedRoleWitnesses(array $entries): void
+    {
+        $this->roleWitnesses($entries);
+    }
+
+    /** @param array<int, array{request: AccessRequest, catalog: PanelCatalog, frame: EvaluationFrame}> $entries */
     private function roleWitnesses(array $entries): void
     {
         $seen = [];

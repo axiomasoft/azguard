@@ -46,35 +46,26 @@ final readonly class PrepareStage
     }
 
     /** @return array{AccessRequest,PanelCatalog,EvaluationFrame,?Decision} */
-    public function prepareSuperAdmin(Panel $panel, SubjectRef $subject, AccessScope $scope, Trace $trace, DateTimeImmutable $now, ?Model $model = null, bool $primaryRequested = false): array
+    public function prepareSuperAdmin(Panel $panel, SubjectRef $subject, AccessScope $scope, Trace $trace, DateTimeImmutable $now, ?Model $model = null, bool $primaryRequested = false, bool $subjectResolved = false): array
     {
         $request = AccessRequest::for($subject, PermissionKey::of($panel->id(), 'superadmin.qualify'))->inScope($scope);
         $request = $model === null ? $request : $request->withSubjectModel($model);
         $request = $primaryRequested ? $request->onPrimary() : $request;
-        [$catalog, , $frame, $denial] = $this->prepareRequest($panel, $request, null, $trace, $now, qualificationOnly: true);
-
-        if ($denial === null) {
-            try {
-                $frame = $frame->withReadAttempt($this->attempt($catalog, $frame, null, $subject));
-            } catch (Throwable $error) {
-                $trace->error('prepare', 'source_error', 'sources', $error);
-                $denial = Decision::failed(DecisionReason::SourceError, $frame->state(), $frame->scope(), 'sources');
-            }
-        }
+        [$catalog, , $frame, $denial] = $this->prepareRequest($panel, $request, null, $trace, $now, qualificationOnly: true, subjectResolved: $subjectResolved);
 
         return [$request, $catalog, $frame, $denial];
     }
 
     /** @return array{PanelCatalog,PermissionDefinition,EvaluationFrame,?Decision} */
-    private function prepareRequest(Panel $panel, AccessRequest $request, ?ActorRef $actor, Trace $trace, ?DateTimeImmutable $now = null, bool $qualificationOnly = false): array
+    private function prepareRequest(Panel $panel, AccessRequest $request, ?ActorRef $actor, Trace $trace, ?DateTimeImmutable $now = null, bool $qualificationOnly = false, bool $subjectResolved = false): array
     {
-        [$catalog, $definition, $frame, $denial] = $this->inputs($panel, $request, $actor, $trace, $now, qualificationOnly: $qualificationOnly);
+        [$catalog, $definition, $frame, $denial] = $this->inputs($panel, $request, $actor, $trace, $now, qualificationOnly: $qualificationOnly, subjectResolved: $subjectResolved);
 
         return $this->complete($request, $catalog, $definition, $frame, $denial, $trace);
     }
 
     /** @return array{PanelCatalog,?PermissionDefinition,EvaluationFrame,?Decision} */
-    public function inputs(Panel $panel, AccessRequest $request, ?ActorRef $actor, Trace $trace, ?DateTimeImmutable $now = null, ?BatchInputs $batch = null, bool $qualificationOnly = false): array
+    public function inputs(Panel $panel, AccessRequest $request, ?ActorRef $actor, Trace $trace, ?DateTimeImmutable $now = null, ?BatchInputs $batch = null, bool $qualificationOnly = false, bool $subjectResolved = false): array
     {
         if (! $panel->accepts($request->subject())) {
             throw new SubjectNotAcceptedException('Panel '.$panel->id().' does not accept subject '.$request->subject()->type().'.');
@@ -91,7 +82,9 @@ final readonly class PrepareStage
         $error = null;
 
         try {
-            $subject = $batch === null ? $this->resolver->forRequest($panel, $request) : $batch->forRequest($panel, $request);
+            $subject = $batch !== null
+                ? $batch->forRequest($panel, $request)
+                : ($subjectResolved && $request->subjectModel() === null ? null : $this->resolver->forRequest($panel, $request));
             $actorModel = $actor->id === null ? null : ($actor->type === $request->subject()->type() && $actor->id === $request->subject()->id() ? $subject
                 : ($batch === null ? $this->resolver->resolve($panel, SubjectRef::of($actor->type, $actor->id)) : $batch->subject($panel, SubjectRef::of($actor->type, $actor->id))));
         } catch (Throwable $caught) {
@@ -165,7 +158,7 @@ final readonly class PrepareStage
             }
         }
 
-        return [$catalog, $definition ?? $catalog->get($request->permission()), $frame, $error === null ? null : Decision::failed(DecisionReason::SourceError, $frame->state(), $frame->scope(), ModelSubjectResolver::class)];
+        return [$catalog, $definition ?? $catalog->get($request->permission()), $frame, $error === null ? null : Decision::failed(DecisionReason::SourceError, $frame->state(), $frame->scope(), 'sources')];
     }
 
     private function attempt(PanelCatalog $catalog, EvaluationFrame $frame, ?BatchInputs $batch, SubjectRef $subject, bool $publish = true): ReadAttempt

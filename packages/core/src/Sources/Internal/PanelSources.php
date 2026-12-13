@@ -26,6 +26,7 @@ use AzGuard\Exceptions\Definitions\WriterConflictException;
 use AzGuard\Exceptions\Identity\InvalidIdentityException;
 use AzGuard\Kernel\Identity\IdentityCodec;
 use AzGuard\Panels\Internal\PanelRecipe;
+use AzGuard\Panels\Internal\PanelRegistry;
 use AzGuard\Panels\Panel;
 use AzGuard\Roles\BaseRole;
 use AzGuard\Sources\Database\DatabaseSource;
@@ -38,6 +39,7 @@ use BackedEnum;
 use Closure;
 use Illuminate\Contracts\Container\Container;
 use Packman\Attributes\Internal;
+use WeakMap;
 
 /**
  * Sources of a panel in the order of the recipe layers and of registration, each with the layer that attached it.
@@ -82,7 +84,7 @@ final readonly class PanelSources
      * @throws DefinitionException when a creator fails
      * @throws WriterConflictException when more than one source stores grants
      */
-    public static function of(PanelRecipe $recipe, Container $container, ?DiscoverySnapshot $discovery = null, ?PanelCatalog $catalog = null): self
+    public static function of(PanelRecipe $recipe, Container $container, ?DiscoverySnapshot $discovery = null, ?PanelCatalog $catalog = null, bool $compile = false): self
     {
         $panel = $recipe->panelId();
         $manager = $container->make(SourceManager::class);
@@ -135,8 +137,12 @@ final readonly class PanelSources
                 }
 
                 if ($source instanceof DatabaseSource) {
-                    $source->bindPanel($panel);
-                    self::bindDatabase($source, $container);
+                    if ($compile || $name !== null) {
+                        $source->bindPanel($panel);
+                        self::bindDatabase($source, $container);
+                    } else {
+                        $source = self::databaseForContainer($source, $panel, $container);
+                    }
                 }
 
                 if ($source instanceof RelationSource) {
@@ -301,7 +307,7 @@ final readonly class PanelSources
         $abstract = self::abstract($this->panel, $attached['name']);
 
         return static function () use ($container, $abstract): DatabaseSource {
-            $source = $container->make($abstract);
+            $source = PanelRegistry::activeContainer($container)->make($abstract);
 
             return $source instanceof DatabaseSource ? $source : throw new DefinitionException(
                 'The writer binding resolved '.get_debug_type($source).', which is not the database source.',
@@ -361,6 +367,41 @@ final readonly class PanelSources
     private static function bindDatabase(DatabaseSource $source, Container $container): void
     {
         $source->bindServices($container);
+    }
+
+    /**
+     * Returns a container-scoped clone of a compiled object DatabaseSource so runtime operations never store an
+     * ephemeral request sandbox container on the long-lived source held by the singleton PanelRegistry, while
+     * preserving object identity within the same container for batched reads.
+     */
+    private static function databaseForContainer(DatabaseSource $compiled, string $panel, Container $container): DatabaseSource
+    {
+        /** @var WeakMap<Container, WeakMap<DatabaseSource, DatabaseSource>>|null $instances */
+        static $instances = null;
+
+        if ($instances === null) {
+            /** @var WeakMap<Container, WeakMap<DatabaseSource, DatabaseSource>> $root */
+            $root = new WeakMap;
+            $instances = $root;
+        }
+
+        if (! isset($instances[$container])) {
+            /** @var WeakMap<DatabaseSource, DatabaseSource> $map */
+            $map = new WeakMap;
+            $instances[$container] = $map;
+        }
+
+        $forContainer = $instances[$container];
+
+        if (isset($forContainer[$compiled])) {
+            return $forContainer[$compiled];
+        }
+
+        $copy = clone $compiled;
+        $copy->bindPanel($panel);
+        self::bindDatabase($copy, $container);
+
+        return $forContainer[$compiled] = $copy;
     }
 
     private static function abstract(string $panel, string $name): string

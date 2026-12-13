@@ -109,6 +109,11 @@ final class BatchInputs
         }
     }
 
+    public function seedSubject(Panel $panel, SubjectRef $ref, ?Model $model): void
+    {
+        $this->subjects[self::subjectKey($panel, $ref)] = $model;
+    }
+
     public function forRequest(Panel $panel, AccessRequest $request): ?Model
     {
         return ModelSubjectResolver::given($panel, $request->subjectModel(), $request->subject())

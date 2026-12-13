@@ -19,6 +19,7 @@ use AzGuard\Contracts\Sources\Source;
 use AzGuard\Contracts\Sources\SourceDescription;
 use AzGuard\Contracts\Tenancy\TenantResolver;
 use AzGuard\Kernel\Identity\SubjectRef;
+use AzGuard\Panels\Internal\PanelRegistry;
 use AzGuard\Schema\Field;
 use AzGuard\Schema\FieldTarget;
 use AzGuard\Schema\WriterSchema;
@@ -26,7 +27,6 @@ use AzGuard\Sources\Database\DatabaseSource;
 use AzGuard\Sources\Internal\PanelSources;
 use AzGuard\Tenancy\TenantPolicy;
 use Closure;
-use Illuminate\Container\Container as LaravelContainer;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Database\Eloquent\Model;
 use InvalidArgumentException;
@@ -161,10 +161,16 @@ final readonly class Panel
         return $this->resolved === null ? [] : array_column($this->resolved->all(), 'source');
     }
 
-    #[Internal('The panel assembly container, or the application container for a manually constructed panel.')]
+    #[Internal('The long-lived container that assembled this panel, or null for a manually constructed panel.')]
+    public function ownerContainer(): ?Container
+    {
+        return $this->resolved?->container();
+    }
+
+    #[Internal('The panel assembly container, or the active request container sharing its PanelRegistry.')]
     public function sourceContainer(): Container
     {
-        return $this->resolved?->container() ?? LaravelContainer::getInstance();
+        return PanelRegistry::activeContainer($this->resolved?->container());
     }
 
     /**

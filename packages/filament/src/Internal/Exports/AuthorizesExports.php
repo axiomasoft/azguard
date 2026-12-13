@@ -17,6 +17,7 @@ use Filament\Tables\Contracts\HasTable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Log;
 use Packman\Attributes\Internal;
+use Packman\Filament\PackmanFilamentServiceProvider;
 use Throwable;
 
 /**
@@ -52,40 +53,43 @@ final class AuthorizesExports
 
             return;
         }
-        $livewire = $action->getLivewire();
-        $authorized = false;
 
-        try {
-            if ($context->access()->definition()->settings()->reads() !== Reads::Primary) {
-                abort(403);
-            }
-            $user = Filament::auth()->user();
-            $fresh = null;
+        if (app()->getProviders(PackmanFilamentServiceProvider::class) === []) {
+            $livewire = $action->getLivewire();
+            $authorized = false;
 
-            if ($user instanceof Model) {
-                $userQuery = $user->newQuery();
-                $userQuery->getQuery()->useWritePdo();
-                $fresh = $userQuery->find($user->getKey());
-            }
-
-            if ($fresh instanceof Model && $livewire instanceof HasTable) {
-                Filament::auth()->setUser($fresh);
-                $query = $action instanceof ExportBulkAction ? $livewire->getSelectedTableRecordsQuery() : $livewire->getTableQueryForExport();
-                $query->getQuery()->useWritePdo();
-
-                if ($query->getModel()::class === $resource::getModel()) {
-                    // Do not hold an unbuffered cursor while the gate reloads and authorizes a record.
-                    (clone $query)->each(static function (Model $record) use ($resource, &$authorized): bool {
-                        $authorized = FilamentGate::resource($resource, 'view', $record)->allowed();
-
-                        return ! $authorized;
-                    }, 100);
+            try {
+                if ($context->access()->definition()->settings()->reads() !== Reads::Primary) {
+                    abort(403);
                 }
+                $user = Filament::auth()->user();
+                $fresh = null;
+
+                if ($user instanceof Model) {
+                    $userQuery = $user->newQuery();
+                    $userQuery->getQuery()->useWritePdo();
+                    $fresh = $userQuery->find($user->getKey());
+                }
+
+                if ($fresh instanceof Model && $livewire instanceof HasTable) {
+                    Filament::auth()->setUser($fresh);
+                    $query = $action instanceof ExportBulkAction ? $livewire->getSelectedTableRecordsQuery() : $livewire->getTableQueryForExport();
+                    $query->getQuery()->useWritePdo();
+
+                    if ($query->getModel()::class === $resource::getModel()) {
+                        // Do not hold an unbuffered cursor while the gate reloads and authorizes a record.
+                        (clone $query)->each(static function (Model $record) use ($resource, &$authorized): bool {
+                            $authorized = FilamentGate::resource($resource, 'view', $record)->allowed();
+
+                            return ! $authorized;
+                        }, 100);
+                    }
+                }
+            } catch (Throwable $error) {
+                Log::warning('AzGuard: export authorization failed.', ['exception' => $error::class]);
             }
-        } catch (Throwable $error) {
-            Log::warning('AzGuard: export authorization failed.', ['exception' => $error::class]);
+            abort_unless($authorized, 403);
         }
-        abort_unless($authorized, 403);
         $tenant = $context->access()->scope()->tenant;
 
         $action->job(ChecksPrepareCsvExport::class)

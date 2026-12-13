@@ -9,6 +9,7 @@ use AzGuard\Concerns\Internal\ScopedPanelAccess;
 use AzGuard\Concerns\Subjects\SubjectAccess;
 use AzGuard\Context\Internal\ContextIdentity;
 use AzGuard\Context\Internal\CurrentContext;
+use AzGuard\Context\Internal\RequiredTenant;
 use AzGuard\Context\Internal\WithinContext;
 use AzGuard\Contracts\Panels\PanelAccess;
 use AzGuard\Contracts\Panels\PanelRegistry;
@@ -24,6 +25,7 @@ use AzGuard\Kernel\Identity\AssignmentScopeRef;
 use AzGuard\Kernel\Identity\SubjectRef;
 use AzGuard\Kernel\Identity\TenantRef;
 use AzGuard\Panels\Internal\CurrentPanel;
+use AzGuard\Panels\Internal\PanelRegistry as InternalPanelRegistry;
 use AzGuard\Panels\Internal\PanelResolver;
 use AzGuard\Panels\Panel;
 use AzGuard\Panels\PanelBuilder;
@@ -38,6 +40,7 @@ use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Database\Eloquent\Model;
 use InvalidArgumentException;
@@ -54,8 +57,6 @@ use UnitEnum;
 #[Api(since: '1.0')]
 final class AzGuard
 {
-    private ?AzGuardFake $fake = null;
-
     #[Internal('built by the container')]
     public function __construct(private readonly Application $app) {}
 
@@ -65,9 +66,7 @@ final class AzGuard
      */
     public function fake(): AzGuardFake
     {
-        $this->fake?->stop();
-
-        return $this->fake = new AzGuardFake($this->app);
+        return new AzGuardFake($this->container());
     }
 
     /**
@@ -75,7 +74,7 @@ final class AzGuard
      */
     public function registerPanel(string $provider): void
     {
-        $this->app->make(PanelRegistry::class)->register($provider);
+        $this->container()->make(PanelRegistry::class)->register($provider);
     }
 
     /**
@@ -85,7 +84,7 @@ final class AzGuard
      */
     public function configurePanel(string $id, Closure $callback): void
     {
-        $this->app->make(PanelRegistry::class)->configure($id, $callback);
+        $this->container()->make(PanelRegistry::class)->configure($id, $callback);
     }
 
     /**
@@ -95,7 +94,7 @@ final class AzGuard
      */
     public function configurePanels(Closure $callback): void
     {
-        $this->app->make(PanelRegistry::class)->configureAll($callback);
+        $this->container()->make(PanelRegistry::class)->configureAll($callback);
     }
 
     /**
@@ -103,7 +102,7 @@ final class AzGuard
      */
     public function panels(): array
     {
-        return $this->app->make(PanelRegistry::class)->all();
+        return $this->container()->make(PanelRegistry::class)->all();
     }
 
     /**
@@ -111,7 +110,7 @@ final class AzGuard
      */
     public function currentPanel(): ?Panel
     {
-        return $this->app->make(CurrentPanel::class)->get();
+        return $this->container()->make(CurrentPanel::class)->get();
     }
 
     /**
@@ -119,7 +118,7 @@ final class AzGuard
      */
     public function sources(): SourceManager
     {
-        return $this->app->make(SourceManager::class);
+        return $this->container()->make(SourceManager::class);
     }
 
     /**
@@ -129,7 +128,7 @@ final class AzGuard
      */
     public function panel(string $id): PanelAccess
     {
-        return new ScopedPanelAccess($this->app->make(PanelRegistry::class)->get($id));
+        return new ScopedPanelAccess($this->container()->make(PanelRegistry::class)->get($id));
     }
 
     /**
@@ -177,9 +176,11 @@ final class AzGuard
                 $context::class.' is not an assignment scope type of panel '.$panel->id().'.',
             )
             : $context;
-        $tenant = $this->app->make(CurrentContext::class)->get($panel)->tenant ?? TenantRef::global();
+        $container = $this->container();
+        $ambient = $container->make(CurrentContext::class)->get($panel)?->tenant;
+        $tenant = RequiredTenant::host($panel, null, $ambient) ?? $ambient ?? TenantRef::global();
 
-        return $this->app->make(WithinContext::class)->run($panel, AccessScope::in($tenant, $context), $callback);
+        return $container->make(WithinContext::class)->run($panel, AccessScope::in($tenant, $context), $callback);
     }
 
     /**
@@ -188,7 +189,7 @@ final class AzGuard
     public function currentScope(): ?AssignmentScopeRef
     {
         $panel = $this->scopePanel();
-        $context = $panel === null ? null : $this->app->make(CurrentContext::class)->get($panel)?->context;
+        $context = $panel === null ? null : $this->container()->make(CurrentContext::class)->get($panel)?->context;
 
         return $context === null || $context->isGlobal() ? null : $context;
     }
@@ -205,7 +206,7 @@ final class AzGuard
      */
     public function actingAs(Model|Authenticatable|SubjectRef|string $actor, Closure $callback): mixed
     {
-        return $this->app->make(ActingActor::class)->run($this->actorOf($actor), $callback);
+        return $this->container()->make(ActingActor::class)->run($this->actorOf($actor), $callback);
     }
 
     /**
@@ -216,7 +217,7 @@ final class AzGuard
      */
     public function storage(string $id = 'default'): StorageDescriptor
     {
-        return $this->app->make(StorageRegistry::class)->descriptor($id);
+        return $this->container()->make(StorageRegistry::class)->descriptor($id);
     }
 
     /**
@@ -226,7 +227,7 @@ final class AzGuard
      */
     public function storages(): array
     {
-        return $this->app->make(StorageRegistry::class)->descriptors();
+        return $this->container()->make(StorageRegistry::class)->descriptors();
     }
 
     /**
@@ -259,9 +260,14 @@ final class AzGuard
         if (! $subject instanceof Model && ! $subject instanceof SubjectRef) {
             throw new SubjectNotAcceptedException(get_debug_type($subject).' is not a subject: pass an Eloquent model or a subject reference.');
         }
-        $panel = $this->app->make(PanelResolver::class)->select($subject, [$permission], [], $guard === null ? [] : [$guard]);
+        $panel = $this->container()->make(PanelResolver::class)->select($subject, [$permission], [], $guard === null ? [] : [$guard]);
 
         return new SubjectAccess($panel, $subject);
+    }
+
+    private function container(): Container
+    {
+        return InternalPanelRegistry::activeContainer($this->app);
     }
 
     /** The panel of the request, otherwise the default panel. */
