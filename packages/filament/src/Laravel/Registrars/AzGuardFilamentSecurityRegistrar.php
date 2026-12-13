@@ -48,6 +48,7 @@ final class AzGuardFilamentSecurityRegistrar implements PackageRegistrar
         // Provider discovery has finished before boot, regardless of registration order.
         // Packman recognises AzGuard resources through the nested AuthorizesResource trait.
         $standalone = $app->getProviders(PackmanFilamentServiceProvider::class) === [];
+
         if ($standalone) {
             Table::configureUsing(static function (Table $table): void {
                 if (! $table->getLivewire() instanceof ManageRelatedRecords) {
@@ -78,6 +79,7 @@ final class AzGuardFilamentSecurityRegistrar implements PackageRegistrar
                 self::attachLivewireHooks($app->make(LivewireManager::class));
             }
             self::repeatPanelEntryOnLivewireUpdates($app);
+
             if ($app->getProviders(PackmanFilamentServiceProvider::class) === []) {
                 self::attachGate($app->make(Gate::class));
             }
