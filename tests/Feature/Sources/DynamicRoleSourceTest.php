@@ -149,7 +149,7 @@ it('evaluates DynamicRoleSource across scalar check, Visibility::visibleTo, and 
     expect($dynamicDesc)->not->toBeNull()
         ->and($dynamicDesc->matrix['exact_visibility']['status'])->toBe('conditional')
         ->and($dynamicDesc->matrix['stable_cache']['status'])->toBe('conditional')
-        ->and($dynamicDesc->matrix['stable_cache']['reason'])->toContain('FencesReads');
+        ->and($dynamicDesc->matrix['stable_cache']['reason'])->toContain('FencesReads', 'DynamicRoleSource');
 
     // Doctor check PanelsSources emits zero warnings about Stable without FencesReads for DynamicRoleSource.
     $findings = iterator_to_array((new PanelsSources(app(PanelRegistry::class)))->run(new DoctorContext([$panel], [], false)), false);

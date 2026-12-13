@@ -37,7 +37,7 @@ it('accepts multiple independently configured named storages through the runtime
     expect(array_keys($options->storages()))->toBe(array_keys($storages));
 
     $schema = json_decode((string) file_get_contents(__DIR__.'/../../../packages/core/resources/schemas/config.schema.json'));
-    $data = (object) ['azguard' => (object) ['storages' => (object) $storages]];
+    $data = (object) ['azguard' => (object) ['storages' => (object) array_map(static fn (array $storage): object => (object) $storage, $storages)]];
     expect((new Validator)->validate($data, $schema)->isValid())->toBeTrue();
 });
 
@@ -46,7 +46,7 @@ it('rejects invalid storage names and malformed entries in the runtime and gener
     expect(fn () => AzGuardOptions::fromArray(['storages' => $storages]))->toThrow(InvalidConfiguration::class);
 
     $schema = json_decode((string) file_get_contents(__DIR__.'/../../../packages/core/resources/schemas/config.schema.json'));
-    $data = (object) ['azguard' => (object) ['storages' => (object) $storages]];
+    $data = (object) ['azguard' => (object) ['storages' => (object) array_map(static fn (array $storage): object => (object) $storage, $storages)]];
     expect((new Validator)->validate($data, $schema)->isValid())->toBeFalse();
 })->with([
     'too long' => [str_repeat('z', 65), ['connection' => null]],
