@@ -15,7 +15,7 @@ php -r '
 ' "$root/composer.lock" | while IFS=$'\t' read -r path name version; do
     package=${path##*/}
     archive="$target/${name/\//-}-$version.zip"
-    git -C "$root/../packman" archive --format=zip --output="$archive" "v$version:packages/$package"
+    git -C "$root/../packman" archive --format=zip --output="$archive" "HEAD:packages/$package"
     php -r '
         $zip = new ZipArchive;
         if ($zip->open($argv[1]) !== true) { throw new RuntimeException("Cannot open ".$argv[1]); }

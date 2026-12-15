@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.4', '8.5', '8.6']
+        php: ['8.5', '8.6']
         laravel: ['13.*']
         stability: [prefer-lowest, prefer-stable]
         include:
@@ -47,7 +47,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: axiomasoft/packman
-          ref: v0.1.2
+          ref: 909b7472e57af20eb65e85bbc7434a2c912655bb
           path: build/ci/packman
           persist-credentials: false
 
@@ -167,7 +167,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: axiomasoft/packman
-          ref: v0.1.2
+          ref: 909b7472e57af20eb65e85bbc7434a2c912655bb
           path: build/ci/packman
           persist-credentials: false
 
@@ -180,7 +180,7 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
-          php-version: '8.4'
+          php-version: '8.5'
           extensions: mbstring, pdo, pdo_pgsql, pdo_mysql
           coverage: none
           tools: composer:v2
@@ -263,7 +263,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: axiomasoft/packman
-          ref: v0.1.2
+          ref: 909b7472e57af20eb65e85bbc7434a2c912655bb
           path: build/ci/packman
           persist-credentials: false
 
@@ -273,7 +273,7 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
-          php-version: '8.4'
+          php-version: '8.5'
           extensions: mbstring, pdo, pdo_pgsql
           coverage: none
           tools: composer:v2
@@ -318,7 +318,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: axiomasoft/packman
-          ref: v0.1.2
+          ref: 909b7472e57af20eb65e85bbc7434a2c912655bb
           path: build/ci/packman
           persist-credentials: false
 
@@ -328,7 +328,7 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
-          php-version: '8.4'
+          php-version: '8.5'
           extensions: mbstring, pdo, pdo_sqlite, sqlite3, redis
           coverage: none
           tools: composer:v2
@@ -359,7 +359,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: axiomasoft/packman
-          ref: v0.1.2
+          ref: 909b7472e57af20eb65e85bbc7434a2c912655bb
           path: build/ci/packman
           persist-credentials: false
 
@@ -369,7 +369,7 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
-          php-version: '8.4'
+          php-version: '8.5'
           extensions: mbstring, pdo, pdo_sqlite, sqlite3
           coverage: pcov
           tools: composer:v2
@@ -412,8 +412,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { php: '8.4', laravel: '13' }
           - { php: '8.5', laravel: '13' }
+          - { php: '8.6', laravel: '13' }
     env:
       LARAVEL: ${{ matrix.laravel }}
     steps:
@@ -426,7 +426,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: axiomasoft/packman
-          ref: v0.1.2
+          ref: 909b7472e57af20eb65e85bbc7434a2c912655bb
           path: build/ci/packman
           persist-credentials: false
 
@@ -478,7 +478,7 @@ jobs:
       - name: Setup PHP for the offline matrix checks
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
-          php-version: '8.4'
+          php-version: '8.5'
           coverage: none
       - run: bash bin/test-consumer-matrix.sh
       - run: bash bin/consumer-matrix.sh --verify="$RUNNER_TEMP/consumer"
