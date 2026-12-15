@@ -271,7 +271,9 @@ final readonly class Visibility
         $frame = new EvaluationFrame($panel, $scope, CodeStateToken::of($panel->id(), $registry->buildId(), $registry->fingerprint($panel->id())), $now,
             ActorRef::of($ref->type(), $ref->id()), $model, $model);
 
-        return [AccessRequest::for($ref, $key)->inScope($scope), $frame, $catalog];
+        $request = AccessRequest::for($ref, $key)->inScope($scope);
+
+        return [$model === null ? $request : $request->withSubjectModel($model), $frame, $catalog];
     }
 
     /** @param Builder<*> $query */

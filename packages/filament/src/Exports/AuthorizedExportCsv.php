@@ -105,7 +105,7 @@ class AuthorizedExportCsv extends ExportCsv
         }
         $modelQuery = $model->newQuery();
         $modelQuery->getQuery()->useWritePdo();
-        $query = $access->visibility()->visibleTo($access->definition(), $modelQuery, $subject,
+        $query = $access->visibility()->visibleTo($access->definition(), $modelQuery, $user,
             $authority['permission'], $access->scope());
         $visible = [];
         foreach (ModelKey::where($query, $keys)->get() as $record) {

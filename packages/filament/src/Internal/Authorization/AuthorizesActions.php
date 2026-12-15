@@ -293,14 +293,28 @@ final class AuthorizesActions
         if ($owner === null || ! is_object($livewire)) {
             return Response::deny();
         }
-        $ownerQuery = $owner[1]->newQuery();
-        $ownerQuery->getQuery()->useWritePdo();
-        $record = $ownerQuery->find($owner[1]->getKey());
 
-        if (! $record instanceof Model || $record::class !== $owner[0]::getModel()) {
+        $ownerRecord = $owner[1];
+
+        if ($ownerRecord::class !== $owner[0]::getModel() || $ownerRecord->getKey() === null) {
             return Response::deny();
         }
-        $response = FilamentGate::resource($owner[0], FilamentContext::relationAbility($livewire::class), $record);
+
+        $context = FilamentContext::current();
+
+        if (! ($context !== null && $context->enforced() && ! $context->excludes('resources', $owner[0]))) {
+            $ownerQuery = $ownerRecord->newQuery();
+            $ownerQuery->getQuery()->useWritePdo();
+            $fresh = $ownerQuery->find($ownerRecord->getKey());
+
+            if (! $fresh instanceof Model || $fresh::class !== $owner[0]::getModel()) {
+                return Response::deny();
+            }
+
+            $ownerRecord = $fresh;
+        }
+
+        $response = FilamentGate::resource($owner[0], FilamentContext::relationAbility($livewire::class), $ownerRecord);
 
         if (! $response->allowed() || ! $action instanceof AttachAction && ! $action instanceof AssociateAction) {
             return $response;

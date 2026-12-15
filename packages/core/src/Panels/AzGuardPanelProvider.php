@@ -4,13 +4,16 @@ declare(strict_types=1);
 
 namespace AzGuard\Panels;
 
+use AzGuard\Authorization\Internal\Authorizer;
 use AzGuard\AzGuard;
 use AzGuard\Concerns\Subjects\SubjectAccess;
 use AzGuard\Contracts\Panels\PanelRegistry;
 use AzGuard\Exceptions\Changes\UnknownPermissionException;
 use AzGuard\Exceptions\Definitions\UnknownPanelException;
+use AzGuard\Kernel\Identity\AssignmentScopeRef;
 use AzGuard\Kernel\Identity\SubjectRef;
 use AzGuard\Kernel\Identity\TenantRef;
+use AzGuard\Tenancy\TenantMode;
 use Illuminate\Contracts\Container\Container;
 use Packman\Attributes\Spi;
 use Packman\Attributes\SpiKind;
@@ -50,7 +53,12 @@ final readonly class AzGuardPanelProvider implements PackmanPanelProvider
             return PanelAccess::deny('unauthenticated_actor');
         }
 
-        if ($this->container === null || ! $this->container->bound(PanelRegistry::class) || ! $this->container->bound(AzGuard::class)) {
+        if (
+            $this->container === null
+            || ! $this->container->bound(PanelRegistry::class)
+            || ! $this->container->bound(AzGuard::class)
+            || ! $this->container->bound(Authorizer::class)
+        ) {
             return PanelAccess::deny('panel_access_unavailable');
         }
 
@@ -62,13 +70,18 @@ final readonly class AzGuardPanelProvider implements PackmanPanelProvider
                 return PanelAccess::deny('unknown_panel');
             }
 
+            $container = $target->sourceContainer();
+
+            if (! $container->bound(AzGuard::class) || ! $container->bound(Authorizer::class)) {
+                return PanelAccess::deny('panel_access_unavailable');
+            }
+
             $subject = SubjectRef::of($context->actorKind, $context->actorId);
 
             if (! $target->accepts($subject)) {
                 return PanelAccess::deny('subject_not_accepted');
             }
 
-            $panelAccess = $this->container->make(AzGuard::class)->panel($target->id());
             $tenantKey = $context->tenant->id();
 
             $definition = $target->tenants()->definition();
@@ -78,29 +91,45 @@ final readonly class AzGuardPanelProvider implements PackmanPanelProvider
                 return PanelAccess::deny('invalid_tenant');
             }
 
+            $tenant = $definition !== null ? TenantRef::of($definition->type(), $tenantKey) : TenantRef::global();
+            $panelAccess = $container->make(AzGuard::class)->panel($target->id());
+
             if ($definition !== null) {
-                $panelAccess = $panelAccess->inTenant(TenantRef::of($definition->type(), $tenantKey));
+                $panelAccess = $panelAccess->inTenant($tenant);
             }
 
-            $subjectAccess = $panelAccess->for($subject);
+            $authorizer = $container->make(Authorizer::class);
+            $admission = $authorizer->admission($target, $subject, $tenant);
 
-            if ($subjectAccess->roleNames()->isEmpty()) {
+            if ($admission === null) {
                 return PanelAccess::deny('panel_access_denied');
             }
 
+            [$scope, $subjectModel] = $admission;
+
+            if (
+                ($scope->tenant->isGlobal() && $target->tenants()->mode() === TenantMode::Required)
+                || ! $authorizer->hasQualifyingRole($target, $subject, $scope, $subjectModel, modelResolved: true)
+            ) {
+                return PanelAccess::deny('panel_access_denied');
+            }
+
+            $subjectAccess = $panelAccess->for($subjectModel ?? $subject);
+            $on = $scope->context->isGlobal() ? null : $scope->context;
+
             $entry = $target->entry();
 
-            if ($entry !== null && ! $subjectAccess->hasPermission($entry)) {
+            if ($entry !== null && ! $subjectAccess->hasPermission($entry, $on)) {
                 return PanelAccess::deny('entry_permission_denied');
             }
 
-            $viewPermission = $this->checkOptionalPermission($subjectAccess, 'azguard.view');
+            $viewPermission = $this->checkOptionalPermission($subjectAccess, 'azguard.view', $on);
 
             if ($viewPermission === false) {
                 return PanelAccess::deny('view_permission_denied');
             }
 
-            $actions = $this->authorizedActions($subjectAccess, $viewPermission ?? true);
+            $actions = $this->authorizedActions($subjectAccess, $viewPermission ?? true, $on);
         } catch (UnknownPanelException) {
             return PanelAccess::deny('unknown_panel');
         } catch (Throwable) {
@@ -111,7 +140,7 @@ final readonly class AzGuardPanelProvider implements PackmanPanelProvider
     }
 
     /** @return list<string> */
-    private function authorizedActions(SubjectAccess $subjectAccess, bool $canView): array
+    private function authorizedActions(SubjectAccess $subjectAccess, bool $canView, ?AssignmentScopeRef $on): array
     {
         $authorized = [];
 
@@ -124,7 +153,7 @@ final readonly class AzGuardPanelProvider implements PackmanPanelProvider
                 continue;
             }
 
-            if ($this->checkOptionalPermission($subjectAccess, 'azguard.'.$action) === true) {
+            if ($this->checkOptionalPermission($subjectAccess, 'azguard.'.$action, $on) === true) {
                 $authorized[] = $action;
             }
         }
@@ -132,10 +161,10 @@ final readonly class AzGuardPanelProvider implements PackmanPanelProvider
         return $authorized;
     }
 
-    private function checkOptionalPermission(SubjectAccess $subjectAccess, string $permission): ?bool
+    private function checkOptionalPermission(SubjectAccess $subjectAccess, string $permission, ?AssignmentScopeRef $on): ?bool
     {
         try {
-            return $subjectAccess->hasPermission($permission);
+            return $subjectAccess->hasPermission($permission, $on);
         } catch (UnknownPermissionException) {
             return null;
         }

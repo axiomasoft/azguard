@@ -44,45 +44,67 @@ final class AzGuardFilamentSecurityRegistrar implements PackageRegistrar
 
     public function boot(Application $app): void
     {
-        Action::configureUsing(AuthorizesActions::configure(...));
         // Provider discovery has finished before boot, regardless of registration order.
         // Packman recognises AzGuard resources through the nested AuthorizesResource trait.
-        $standalone = $app->getProviders(PackmanFilamentServiceProvider::class) === [];
+        $standalone = RefusesSurfaceBoot::fixOwner($app, $app->getProviders(PackmanFilamentServiceProvider::class) === []);
 
         if ($standalone) {
-            Table::configureUsing(static function (Table $table): void {
-                if (! $table->getLivewire() instanceof ManageRelatedRecords) {
-                    return;
-                }
-                $table->modifyQueryUsing(static function (Builder $query) use ($table): Builder {
-                    $resource = FilamentContext::resourceOf($table->getLivewire());
-
-                    return $resource === null ? $query : PackmanFilamentGate::visible($resource, $query);
-                });
-            });
+            self::configureActionsAndTables($app);
         }
 
         self::attachEventListeners($app->make(Dispatcher::class), $standalone);
 
-        if ($app->bound('livewire')) {
-            self::attachLivewireHooks($app->make(LivewireManager::class));
-        } else {
-            $app->afterResolving('livewire', static function (mixed $livewire): void {
-                if ($livewire instanceof LivewireManager) {
-                    self::attachLivewireHooks($livewire);
-                }
-            });
+        if ($standalone) {
+            if ($app->bound('livewire')) {
+                self::attachLivewireHooks($app->make(LivewireManager::class));
+            } else {
+                $app->afterResolving('livewire', static function (mixed $livewire): void {
+                    if ($livewire instanceof LivewireManager) {
+                        self::attachLivewireHooks($livewire);
+                    }
+                });
+            }
         }
 
         $app->booted(static function () use ($app): void {
+            $standalone = RefusesSurfaceBoot::fixOwner($app, $app->getProviders(PackmanFilamentServiceProvider::class) === []);
+
             if ($app->bound('livewire')) {
-                self::attachLivewireHooks($app->make(LivewireManager::class));
+                RefusesSurfaceBoot::bindEventBus($app, $standalone);
+
+                if ($standalone) {
+                    self::attachLivewireHooks($app->make(LivewireManager::class));
+                }
             }
             self::repeatPanelEntryOnLivewireUpdates($app);
 
-            if ($app->getProviders(PackmanFilamentServiceProvider::class) === []) {
+            if ($standalone) {
                 self::attachGate($app->make(Gate::class));
             }
+        });
+    }
+
+    private static function configureActionsAndTables(Application $app): void
+    {
+        /** @var WeakMap<Application, true>|null $configured */
+        static $configured = null;
+        $configured ??= new WeakMap;
+
+        if (isset($configured[$app])) {
+            return;
+        }
+        $configured[$app] = true;
+
+        Action::configureUsing(AuthorizesActions::configure(...));
+        Table::configureUsing(static function (Table $table): void {
+            if (! $table->getLivewire() instanceof ManageRelatedRecords) {
+                return;
+            }
+            $table->modifyQueryUsing(static function (Builder $query) use ($table): Builder {
+                $resource = FilamentContext::resourceOf($table->getLivewire());
+
+                return $resource === null ? $query : PackmanFilamentGate::visible($resource, $query);
+            });
         });
     }
 
@@ -108,7 +130,9 @@ final class AzGuardFilamentSecurityRegistrar implements PackageRegistrar
             return;
         }
 
-        $events->listen(ActionCalling::class, AuthorizesActions::class);
+        if ($standalone) {
+            $events->listen(ActionCalling::class, AuthorizesActions::class);
+        }
         $events->listen(ActionCalling::class, AuthorizesExports::class);
         $attached[$events] = true;
 

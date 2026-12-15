@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace AzGuard\Authorization\Internal;
 
-use AzGuard\Context\AssignmentScopeMode;
 use AzGuard\Kernel\Decision\AccessRequest;
 use AzGuard\Kernel\Identity\AccessScope;
 use AzGuard\Kernel\Identity\SubjectRef;
@@ -47,9 +46,9 @@ final readonly class PanelAdmission
             return null;
         }
         $ref = SubjectRef::of($subject->getMorphClass(), $key);
-        $scope = $this->authorizer->admissionScope($panel, $ref);
+        $scope = $this->authorizer->admissionScope($panel, $ref, model: $subject);
 
-        if ($scope === null || ($scope->tenant->isGlobal() && $panel->tenants()->mode() === TenantMode::Required) || ! $this->holdsRole($panel, $ref, $scope, $subject)) {
+        if ($scope === null || ($scope->tenant->isGlobal() && $panel->tenants()->mode() === TenantMode::Required) || ! $this->authorizer->hasQualifyingRole($panel, $ref, $scope, $subject, modelResolved: true)) {
             return null;
         }
         $entry = $panel->entry();
@@ -60,27 +59,5 @@ final readonly class PanelAdmission
         [, $permission] = $this->authorizer->resolve($subject, $entry, $panel->id());
 
         return $this->authorizer->decide($panel, AccessRequest::for($ref, $permission)->withSubjectModel($subject)->inScope($scope))->allowed() ? $scope : null;
-    }
-
-    private function holdsRole(Panel $panel, SubjectRef $subject, AccessScope $scope, Model $model): bool
-    {
-        if ($this->authorizer->roles($panel, $subject, $scope, $model) !== []) {
-            return true;
-        }
-
-        if (! $scope->context->isGlobal() || ($panel->scopeDeclaration()->mode ?? AssignmentScopeMode::None) === AssignmentScopeMode::None) {
-            return false;
-        }
-        foreach (array_keys($panel->scopeDefinitions()) as $type) {
-            foreach ($this->authorizer->roleScopes($panel, $subject, $scope->tenant, $type) ?? [] as $context) {
-                $witness = $this->authorizer->admissionScope($panel, $subject, AccessScope::in($scope->tenant, $context));
-
-                if ($witness !== null && $this->authorizer->roles($panel, $subject, $witness, $model) !== []) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
     }
 }

@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace AzGuard\Filament\Authorization;
 
+use AzGuard\Exceptions\Configuration\InvalidConfigurationException;
+use AzGuard\Facades\AzGuard;
+use AzGuard\Filament\AzGuardPlugin;
 use AzGuard\Filament\Internal\Authorization\FilamentContext;
+use AzGuard\Filament\Laravel\Registrars\AzGuardFilamentConfigurationRegistrar;
 use AzGuard\Panels\Reads;
 use Closure;
 use Filament\Pages\Page;
@@ -19,6 +23,8 @@ use Packman\Filament\Contracts\FilamentPanelPlugin;
 use Packman\Filament\Contracts\FilamentSurfaceGate;
 use Throwable;
 use UnitEnum;
+
+use function Filament\get_authorization_response;
 
 /**
  * Packman `FilamentSurfaceGate` implementation backed by AzGuard's fail-closed `FilamentGate`.
@@ -35,7 +41,24 @@ final readonly class AzGuardFilamentSurfaceGate implements FilamentSurfaceGate
         ?Model $record,
         FilamentPanelPlugin $plugin,
     ): Response {
-        return FilamentGate::resource($resource, $action, $record);
+        $filament = static function () use ($resource, $action, $record): Response {
+            if ($resource::shouldSkipAuthorization()) {
+                return Response::allow();
+            }
+
+            return get_authorization_response($action, $record ?? $resource::getModel(), $resource::shouldCheckPolicyExistence());
+        };
+        $context = FilamentContext::forAzGuardSurface($plugin);
+
+        if ($context !== null) {
+            return $context->authorizeResource($resource, $action, $record, $filament);
+        }
+
+        $fallback = $this->fallback();
+
+        return $fallback !== null
+            ? $fallback->authorizeResource($resource, $action, $record, $plugin)
+            : $filament();
     }
 
     /**
@@ -49,7 +72,25 @@ final readonly class AzGuardFilamentSurfaceGate implements FilamentSurfaceGate
         FilamentPanelPlugin $plugin,
         ?Closure $otherwise = null,
     ): Response {
-        return FilamentGate::relationManager($relationManager, $action, $record, $otherwise);
+        $context = FilamentContext::forAzGuardSurface($plugin);
+
+        if ($context === null) {
+            $fallback = $this->fallback();
+
+            if ($fallback !== null) {
+                return $fallback->authorizeRelationManager($relationManager, $action, $record, $plugin, $otherwise);
+            }
+        }
+
+        $resource = FilamentContext::relationResource($relationManager);
+
+        if ($resource !== null) {
+            return $this->authorizeResource($resource, $action, $record, $plugin);
+        }
+
+        $enforced = $context !== null ? $context->enforced() : $plugin->isEnforced();
+
+        return $enforced ? FilamentContext::refused('azguard.filament.resource') : ($otherwise ?? Response::allow(...))();
     }
 
     /**
@@ -61,7 +102,18 @@ final readonly class AzGuardFilamentSurfaceGate implements FilamentSurfaceGate
         FilamentPanelPlugin $plugin,
         ?Closure $otherwise = null,
     ): Response {
-        return FilamentGate::page($page, $otherwise);
+        $otherwise ??= Response::allow(...);
+        $context = FilamentContext::forAzGuardSurface($plugin);
+
+        if ($context !== null) {
+            return $context->authorizePage($page, $otherwise);
+        }
+
+        $fallback = $this->fallback();
+
+        return $fallback !== null
+            ? $fallback->authorizePage($page, $plugin, $otherwise)
+            : $otherwise();
     }
 
     /**
@@ -73,7 +125,18 @@ final readonly class AzGuardFilamentSurfaceGate implements FilamentSurfaceGate
         FilamentPanelPlugin $plugin,
         ?Closure $otherwise = null,
     ): Response {
-        return FilamentGate::widget($widget, $otherwise);
+        $otherwise ??= Response::allow(...);
+        $context = FilamentContext::forAzGuardSurface($plugin);
+
+        if ($context !== null) {
+            return $context->authorizeWidget($widget, $otherwise);
+        }
+
+        $fallback = $this->fallback();
+
+        return $fallback !== null
+            ? $fallback->authorizeWidget($widget, $plugin, $otherwise)
+            : $otherwise();
     }
 
     /**
@@ -88,7 +151,17 @@ final readonly class AzGuardFilamentSurfaceGate implements FilamentSurfaceGate
         Builder $query,
         FilamentPanelPlugin $plugin,
     ): Builder {
-        return FilamentGate::visible($resource, $query);
+        $context = FilamentContext::forAzGuardSurface($plugin);
+
+        if ($context !== null) {
+            return $context->scopeVisibleQuery($resource, $query);
+        }
+
+        $fallback = $this->fallback();
+
+        return $fallback !== null
+            ? $fallback->scopeVisibleQuery($resource, $query, $plugin)
+            : $query;
     }
 
     /**
@@ -100,7 +173,17 @@ final readonly class AzGuardFilamentSurfaceGate implements FilamentSurfaceGate
         array $arguments,
         FilamentPanelPlugin $plugin,
     ): ?bool {
-        return FilamentGate::before($user, $ability, $arguments);
+        $context = FilamentContext::forAzGuardSurface($plugin, serving: true);
+
+        if ($context !== null) {
+            return $context->before($user, $ability, $arguments);
+        }
+
+        $fallback = $this->fallback();
+
+        return $fallback !== null
+            ? $fallback->beforeGate($user, $ability, $arguments, $plugin)
+            : FilamentContext::beforeForPlugin($plugin, $user, $ability, $arguments);
     }
 
     /**
@@ -115,16 +198,53 @@ final readonly class AzGuardFilamentSurfaceGate implements FilamentSurfaceGate
 
     public function canExport(FilamentPanelPlugin $plugin): bool
     {
-        $context = FilamentContext::serving() ?? FilamentContext::current();
+        $context = FilamentContext::forAzGuardSurface($plugin, serving: true) ?? FilamentContext::forAzGuardSurface($plugin);
 
-        if ($context === null || ! $context->enforced()) {
-            return true;
+        if ($context !== null) {
+            if (! $context->enforced()) {
+                return true;
+            }
+
+            try {
+                return AzGuard::panel($context->guardPanel())->definition()->settings()->reads() === Reads::Primary;
+            } catch (Throwable) {
+                return false;
+            }
         }
 
-        try {
-            return $context->access()->definition()->settings()->reads() === Reads::Primary;
-        } catch (Throwable) {
-            return false;
+        if ($plugin instanceof AzGuardPlugin) {
+            if (! $plugin->isEnforced()) {
+                return true;
+            }
+
+            try {
+                $guardPanel = $plugin->getGuardPanel();
+            } catch (InvalidConfigurationException) {
+                return true;
+            }
+
+            try {
+                return AzGuard::panel($guardPanel)->definition()->settings()->reads() === Reads::Primary;
+            } catch (Throwable) {
+                return false;
+            }
         }
+
+        $fallback = $this->fallback();
+
+        return $fallback !== null ? $fallback->canExport($plugin) : true;
+    }
+
+    private function fallback(): ?FilamentSurfaceGate
+    {
+        $container = app();
+
+        if (! $container->bound(AzGuardFilamentConfigurationRegistrar::FALLBACK_GATE)) {
+            return null;
+        }
+
+        $gate = $container->make(AzGuardFilamentConfigurationRegistrar::FALLBACK_GATE);
+
+        return $gate instanceof FilamentSurfaceGate && ! $gate instanceof self ? $gate : null;
     }
 }

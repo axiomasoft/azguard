@@ -11,9 +11,8 @@ use Illuminate\Auth\Access\Response;
 use Packman\Attributes\Api;
 
 /**
- * The reference HTTP mapping of a decision (audits/2026-10-09-consistency-design.md, step 6): 403 for a policy denial,
- * 503 when authority could not be read now, 500 when host code broke its contract. It is opt-in: `authorize()`,
- * `azguard.can` and the Gate keep answering 403 for every denial, and the final HTTP policy belongs to the host.
+ * Opt-in HTTP mapping for a decision. An ordinary denial maps to 403, a transient failure to 503, and a host-code
+ * contract violation to 500.
  */
 #[Api(since: '1.0')]
 final class DecisionResponder

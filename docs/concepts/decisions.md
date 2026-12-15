@@ -33,9 +33,13 @@ php artisan azguard:explain user:1 posts.update --context=team:3
 
 `SubjectAccess::decide()` returns a `Decision` with:
 
-- `effect`: `allow` or `deny`;
+- `effect`: an `Effect`;
 - `reason`: a `DecisionReason`;
 - `message`, `status` and `code`, from a policy `Response`.
+
+Ordinary checks return `allow` or `deny`. The public `Effect` enum also includes
+`Effect::NotApplicable` (`not_applicable`), which `Decision::notApplicable()` produces. Use `allowed()` for a
+boolean access check. It returns `false` for both `deny` and `not_applicable`.
 
 ```php
 $decision = $user->guard('admin')->decide(PostPermission::Update, $post);
@@ -74,8 +78,11 @@ Configuration errors behave differently depending on the caller:
 - **Direct API.** `hasPermission()` and `check()` throw on an unknown permission, panel or role
   (`UnknownPermissionException`, `PanelNotResolvedException` and so on). A typo fails loudly in development
   and tests.
-- **Gate, middleware and Blade.** These turn the same errors into a denial and a log entry, so production
-  requests get a 403 and not a 500.
+- **Laravel Gate.** When the AzGuard Gate bridge catches an evaluation error, it logs a warning and returns a
+  denial with code `gate_error`. Laravel normally renders that denial as 403 when `Gate::authorize()` throws.
+  Blade's `@can` uses the Gate result to decide whether to render its block.
+- **Route middleware.** [`azguard.can`](../guides/checking-access.md#azguardcanpermissionparameter) applies the
+  route's status settings on a denial. A definition error can propagate to Laravel's exception handler.
 
 ## Checks inside database transactions
 

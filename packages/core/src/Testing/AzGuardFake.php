@@ -58,7 +58,7 @@ final class AzGuardFake
 
     public function __construct(private readonly Container $container)
     {
-        $this->handle = $container->make(EventObservers::class)->add($this->record(...));
+        $this->handle = $container->make(EventObservers::class)->replaceFake($this->record(...));
     }
 
     // The entry point, mirrored: every method forwards to AzGuard\AzGuard, so the fake stands in for it in a test.

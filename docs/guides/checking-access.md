@@ -40,6 +40,8 @@ AzGuard::panel('admin')->for($user)->decide(PostPermission::Update, $post); // D
 ```
 
 `$subject` may be a model, an `Authenticatable` or a `SubjectRef::of('user', 1)`.
+`AzGuard::authorize()` throws an `AuthorizationException` for a denied decision, which Laravel normally renders
+as HTTP 403.
 
 To load the model of a reference id that came from a request or a form, use `AzGuard\Support\ModelKey`. It finds
 only the row whose key is the id as written, as AzGuard does, where a plain `whereKey()` lets the database match
@@ -53,21 +55,23 @@ $user = ModelKey::find(User::query(), $ref->id()); // null for '01', 'a/b' or a 
 
 ### 503 and 500 for failed decisions (opt-in)
 
-`authorize()`, the Gate and `azguard.can` answer 403 for every denial, including a decision that failed because a
-source was down. To answer 503 (with `Retry-After`) for a transient failure and 500 for a host-code failure, change
-the one line at the call site:
+Use `DecisionResponder::authorize()` to map a decision to HTTP 403 for an ordinary denial, 503 (with `Retry-After`)
+for a transient failure, or 500 for a host-code contract violation.
 
 ```php
+use AzGuard\Laravel\Http\DecisionResponder;
+
 DecisionResponder::authorize(AzGuard::panel('admin')->for($user)->decide(PostPermission::Update, $post));
 ```
 
-`AzGuard\Laravel\Http\DecisionResponder` keeps 403 for a real denial and never puts the reason in the body. See
-[Consistency](../advanced/consistency.md#failures) for the failure kinds.
+See [Consistency](../advanced/consistency.md#failures) for the failure kinds and HTTP behavior of each entry point.
 
 ### Many subjects at once
 
-`decideMany()` answers a list of requests and reads the grants of all their subjects in one database snapshot, so
-the answers are consistent with each other:
+`decideMany()` answers a list of requests. Participating database assignment reads share one snapshot per physical
+PDO connection and transaction initializer context (`contextIdentity()`). Separate connections, distinct transaction
+initializer contexts on a shared PDO, and separate calls use separate snapshots. Policies and hooks run outside
+the assignment snapshot.
 
 ```php
 use AzGuard\Kernel\Decision\AccessRequest;
@@ -83,7 +87,7 @@ $decisions->failures(); // the decisions that could not be computed
 ```
 
 One call takes at most `decision_sets.max_subjects` distinct subjects (500 by default). See
-[Consistency](../advanced/consistency.md#decisionset) for the limit and for splitting larger sets.
+[DecisionSet consistency](../advanced/consistency.md#decisionset) for snapshot exceptions and how to split larger sets.
 
 ## Laravel Gate
 
@@ -109,6 +113,8 @@ The rules:
 - **Owned abilities.** A name of a registered panel, or a word that matches exactly one `#[Resource(model:)]`
   permission, belongs to AzGuard. Its answer is final: a denied permission is
   not rescued by a Laravel policy.
+- **Denial status.** Gate authorization uses 403 by default and preserves a status returned by the policy, such
+  as 404 from `Response::denyAsNotFound()`.
 - **Foreign abilities.** Any other ability returns `null` from AzGuard. Laravel continues with your own
   `Gate::define()` and policies as usual.
 - **Callbacks registered earlier.** A `Gate::before` registered before AzGuard that returns `true` wins.
@@ -141,7 +147,8 @@ This middleware enters the panel for the rest of the request:
 ### `azguard.can:{permission}[,{parameter}]`
 
 This middleware checks one permission. The optional second argument names the route parameter that holds the
-resource or scope. A guest is denied. A denial is a 403 `AuthorizationException` without details.
+resource or scope. A guest is denied. The middleware throws an `AuthorizationException` with HTTP status 403
+by default. A matching `#[CheckPermission]` can set the status and message.
 
 ### Controller attributes
 
@@ -211,7 +218,10 @@ to express **every** rule that decides the permission in SQL. Otherwise the call
 | Restrictions | `FiltersAccessQueries` on the restriction |
 | Before hooks | An invokable class with `FiltersAccessQueries`; a closure cannot be compiled |
 | Custom sources | `FiltersQueries` on the source (`DatabaseSource` and `RelationSource` have it) |
-| `GrantedAutomatically` roles | Not supported in lists |
+| `GrantedAutomatically` roles | `SelectsAutomaticRoleScopes` with the complete list of matching scopes for the query |
+
+In `exactAutomaticScopes()`, return `[]` when no scopes match and `null` when exact selection is unavailable. See
+[Custom source capabilities](custom-sources.md#conditional-visibility-is-checked-at-runtime).
 
 `azguard:make:permission --policy` generates a method for every case, and a method that only returns `true` still
 decides its permission. Remove such methods, for example `view` and `viewAny`, before you filter lists by those

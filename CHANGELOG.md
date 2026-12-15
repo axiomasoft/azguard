@@ -17,8 +17,10 @@ covered by the [compatibility policy](docs/reference/compatibility.md) from the 
 
 - **core:** Panels: isolated permission sets with their own subjects, roles, sources and settings
   (`PanelProvider`, `PanelBuilder`), and one rule that selects the panel of a check.
-- **core:** Permissions as backed enums with authority modes `#[RequiresGrant]`, `#[PolicyOnly]` and
-  `#[GrantedToAll]`; roles as classes with stable keys; wildcard grants (`posts.*`, `posts.**`).
+- **core:** Permissions as backed enums with two authority modes, `#[RequiresGrant]` and `#[PolicyOnly]`.
+  `#[GrantedToAll]` supplies a grant for a `#[RequiresGrant]` case to each admitted panel subject in a valid
+  scope. Policy vetoes and restrictions still apply. Roles are classes with stable keys, and grants support
+  wildcards (`posts.*`, `posts.**`).
 - **core:** One decision pipeline for every entry point: before hooks, sources, super admin, policy, authority,
   restrictions, conditions and after hooks. Any error denies; `explain()` and `azguard:explain` show each stage.
 - **core:** Sources: `DatabaseSource`, `FolderSource`, `RelationSource`, `GateSource` and custom sources

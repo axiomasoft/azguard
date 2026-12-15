@@ -220,6 +220,10 @@ final class ReadAttempt
         $items = $cache?->get($key, $frame->panel(), $source->volatility(), true, $frame->now());
 
         if ($items !== null) {
+            if ($state instanceof StateToken) {
+                $this->observe($source, $state);
+            }
+
             return $this->batchSlices[$key] = $items;
         }
 
@@ -511,6 +515,10 @@ final class ReadAttempt
             }
 
             if ($items !== null) {
+                if ($state instanceof StateToken) {
+                    $this->observe($source, $state);
+                }
+
                 foreach ($items as $item) {
                     $trace?->contribution($item, $source::class);
                     $contributions[] = [$source, $item];
@@ -763,10 +771,22 @@ final class ReadAttempt
             $this->begin($source);
             $memoKey = $this->memoKeys[$source->id()] = IdentityCodec::digest([$this->stateKeys[$source->id()], $request->subject()]);
             // A state this attempt already read (the dynamic catalog) is newer than a request memo.
-            $this->states[$source->id()] = (isset($this->states[$source->id()]) ? null : $this->memoized($memoKey))
+            $state = (isset($this->states[$source->id()]) ? null : $this->memoized($memoKey))
                 ?? ($this->fresh[$source->id()] = $source->readObserved($this->sessions[$source->id()], $this->initial, $request->subject()));
+
+            if (isset($this->observed[$source->id()])) {
+                $this->observe($source, $state);
+            } else {
+                $this->states[$source->id()] = $state;
+            }
         } elseif ($source instanceof FencesReads && ! isset($this->states[$source->id()])) {
-            $this->states[$source->id()] = $this->fresh[$source->id()] = $this->readState($source);
+            $state = $this->fresh[$source->id()] = $this->readState($source);
+
+            if (isset($this->observed[$source->id()])) {
+                $this->observe($source, $state);
+            } else {
+                $this->states[$source->id()] = $state;
+            }
         }
 
         return $this->states[$source->id()] ?? $frame->state();

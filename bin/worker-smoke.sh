@@ -76,7 +76,7 @@ bash "$root/bin/packman-consumer-archives.sh" "$work/packman-dist"
 composer config repositories.packman artifact "$work/packman-dist"
 composer config repositories.azguard artifact "$work/dist"
 composer require axiomasoft/azguard:2.0.0 --no-interaction --no-progress
-composer require --dev laravel/octane:2.24.0 spiral/roadrunner-cli:2.7.1 spiral/roadrunner-http:3.6.0 \
+composer require --dev laravel/octane:2.28.0 spiral/roadrunner-cli:2.7.2 spiral/roadrunner-http:3.6.1 \
     --with-all-dependencies --no-interaction --no-progress
 vendor/bin/rr get-binary --filter=3.0.1 --no-config --no-interaction
 ./rr --version

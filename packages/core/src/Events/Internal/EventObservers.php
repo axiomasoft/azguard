@@ -22,6 +22,8 @@ final class EventObservers
 
     private int $next = 0;
 
+    private ?int $fakeHandle = null;
+
     /**
      * @param  Closure(AccessEvent): void  $observer
      * @return int the handle for `forget()`
@@ -33,9 +35,28 @@ final class EventObservers
         return $this->next++;
     }
 
+    /**
+     * Replaces the active test-spy observer, stopping any previous fake across scoped instances.
+     *
+     * @param  Closure(AccessEvent): void  $observer
+     * @return int the handle for `forget()`
+     */
+    public function replaceFake(Closure $observer): int
+    {
+        if ($this->fakeHandle !== null) {
+            unset($this->observers[$this->fakeHandle]);
+        }
+
+        return $this->fakeHandle = $this->add($observer);
+    }
+
     public function forget(int $handle): void
     {
         unset($this->observers[$handle]);
+
+        if ($this->fakeHandle === $handle) {
+            $this->fakeHandle = null;
+        }
     }
 
     public function active(): bool

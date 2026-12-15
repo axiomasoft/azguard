@@ -11,7 +11,9 @@ use AzGuard\Authorization\Internal\Pipeline\Trace;
 use AzGuard\Authorization\Visibility;
 use AzGuard\Catalog\Internal\PanelCatalog;
 use AzGuard\Catalog\Internal\RoleCompiler;
+use AzGuard\Catalog\PermissionDefinition;
 use AzGuard\Configuration\Internal\AzGuardConfig;
+use AzGuard\Context\AssignmentScopeMode;
 use AzGuard\Events\Access\AccessDecided;
 use AzGuard\Events\Internal\EventObservers;
 use AzGuard\Exceptions\Authorization\ConsistencyException;
@@ -118,10 +120,10 @@ final class Authorizer
      *
      * @return list<RoleKey>
      */
-    public function roles(Panel $panel, SubjectRef $subject, AccessScope $scope, ?Model $model = null, bool $primaryRequested = false): array
+    public function roles(Panel $panel, SubjectRef $subject, AccessScope $scope, ?Model $model = null, bool $primaryRequested = false, bool $modelResolved = false): array
     {
         $roles = [];
-        foreach ($this->qualified($panel, $subject, $scope, $model, $primaryRequested)[0] as [$item]) {
+        foreach ($this->qualified($panel, $subject, $scope, $model, $primaryRequested, $modelResolved)[0] as [$item]) {
             if ($item instanceof RoleContribution) {
                 $roles[$item->role->full()] ??= $item->role;
             }
@@ -190,7 +192,7 @@ final class Authorizer
      *
      * @return array{list<array{Grant|RoleContribution, CompiledRole|null}>, PanelCatalog}
      */
-    private function qualified(Panel $panel, SubjectRef $subject, AccessScope $scope, ?Model $model = null, bool $primaryRequested = false): array
+    private function qualified(Panel $panel, SubjectRef $subject, AccessScope $scope, ?Model $model = null, bool $primaryRequested = false, bool $modelResolved = false): array
     {
         $key = IdentityCodec::compose([$panel->id(), $subject->type(), $subject->id(), 'contributions.qualify', $scope->tenant->key(), $scope->context->key(), (string) (Fiber::getCurrent() === null ? 0 : spl_object_id(Fiber::getCurrent()))]);
 
@@ -202,7 +204,7 @@ final class Authorizer
         try {
             $now = Carbon::now('UTC')->toDateTimeImmutable();
             $trace = new Trace(false);
-            [$request, $catalog, $frame, $denial] = $this->prepare->prepareSuperAdmin($panel, $subject, $scope, $trace, $now, $model, $primaryRequested);
+            [$request, $catalog, $frame, $denial] = $this->prepare->prepareSuperAdmin($panel, $subject, $scope, $trace, $now, $model, $primaryRequested, $modelResolved);
 
             if ($denial !== null) {
                 return [[], $catalog];
@@ -228,21 +230,246 @@ final class Authorizer
     }
 
     /**
-     * @internal The scope a request of the subject takes in the panel: the given one, otherwise the ambient scope of
-     * the panel and its tenant and assignment scope resolvers, as for a decision. Null when the scope boundary refuses
-     * it, the subject is not a member of its tenant, or an input fails. Scope membership is a restriction of the decisions inside the scope.
+     * @internal The scope a request of the subject takes in the panel together with the resolved subject model: the
+     * given scope or tenant, otherwise the ambient scope of the panel and its tenant and assignment scope resolvers,
+     * as for a decision. Null when the scope boundary refuses it, the subject is not a member of its tenant, or an
+     * input fails. Scope membership is a restriction of the decisions inside the scope.
+     *
+     * @return array{AccessScope, ?Model}|null
      */
-    public function admissionScope(Panel $panel, SubjectRef $subject, ?AccessScope $scope = null): ?AccessScope
+    public function admission(Panel $panel, SubjectRef $subject, AccessScope|TenantRef|null $scope = null, ?Model $model = null): ?array
     {
         $request = AccessRequest::for($subject, PermissionKey::of($panel->id(), 'superadmin.qualify'));
-        $request = $scope === null ? $request : $request->inScope($scope);
+        $request = match (true) {
+            $scope instanceof AccessScope => $request->inScope($scope),
+            $scope instanceof TenantRef => $request->inTenant($scope),
+            default => $request,
+        };
+
+        if ($model !== null) {
+            $request = $request->withSubjectModel($model);
+        }
 
         try {
             [, , $frame, $denial] = $this->prepare->inputs($panel, $request, null, new Trace(false), qualificationOnly: true);
 
-            return $denial === null && ! $this->membership->check($request, $frame)->denied() ? $frame->scope() : null;
+            if ($denial !== null || $this->membership->check($request, $frame)->denied()) {
+                return null;
+            }
+
+            return [$frame->scope(), $frame->subjectModel()];
         } catch (Throwable) {
             return null;
+        }
+    }
+
+    /**
+     * @internal The scope a request of the subject takes in the panel: the given one, otherwise the ambient scope of
+     * the panel and its tenant and assignment scope resolvers, as for a decision. Null when the scope boundary refuses
+     * it, the subject is not a member of its tenant, or an input fails. Scope membership is a restriction of the decisions inside the scope.
+     */
+    public function admissionScope(Panel $panel, SubjectRef $subject, AccessScope|TenantRef|null $scope = null, ?Model $model = null): ?AccessScope
+    {
+        return $this->admission($panel, $subject, $scope, $model)[0] ?? null;
+    }
+
+    /**
+     * @internal Whether the subject holds at least one qualifying role in the admitted scope, or (only when the
+     * admitted context is global) in at least one eligible assignment scope of the tenant. Caller must already have
+     * verified tenant membership for `$scope->tenant` via `admission()` / `admissionScope()`.
+     */
+    public function hasQualifyingRole(
+        Panel $panel,
+        SubjectRef $subject,
+        AccessScope $scope,
+        ?Model $model = null,
+        bool $modelResolved = false,
+        bool $primaryRequested = false,
+    ): bool {
+        if ($this->roles($panel, $subject, $scope, $model, $primaryRequested, $modelResolved) !== []) {
+            return true;
+        }
+
+        if (! $scope->context->isGlobal() || ($panel->scopeDeclaration()->mode ?? AssignmentScopeMode::None) === AssignmentScopeMode::None) {
+            return false;
+        }
+
+        /** @var array<string, AssignmentScopeRef> $candidates */
+        $candidates = [];
+
+        foreach (array_keys($panel->scopeDefinitions()) as $type) {
+            foreach ($this->roleScopes($panel, $subject, $scope->tenant, $type, $model, $modelResolved) ?? [] as $context) {
+                $candidates[$context->key()] = $context;
+            }
+        }
+
+        if ($candidates === []) {
+            return false;
+        }
+
+        return $this->hasRoleInScopes($panel, $subject, $scope->tenant, array_values($candidates), $model, $modelResolved, $primaryRequested);
+    }
+
+    /**
+     * @param  non-empty-list<AssignmentScopeRef>  $contexts
+     */
+    private function hasRoleInScopes(
+        Panel $panel,
+        SubjectRef $subject,
+        TenantRef $tenant,
+        array $contexts,
+        ?Model $model,
+        bool $modelResolved,
+        bool $primaryRequested,
+    ): bool {
+        $batch = new BatchInputs;
+
+        try {
+            $now = Carbon::now('UTC')->toDateTimeImmutable();
+
+            if ($modelResolved) {
+                $batch->seedSubject($panel, $subject, $model);
+            }
+
+            /** @var list<array{Panel, AccessRequest}> $requests */
+            $requests = [];
+
+            foreach ($contexts as $context) {
+                $request = AccessRequest::for($subject, PermissionKey::of($panel->id(), 'superadmin.qualify'))
+                    ->inScope(AccessScope::in($tenant, $context));
+
+                if ($model !== null) {
+                    $request = $request->withSubjectModel($model);
+                }
+
+                if ($primaryRequested) {
+                    $request = $request->onPrimary();
+                }
+
+                $requests[] = [$panel, $request];
+            }
+
+            if (! $modelResolved) {
+                $batch->loadSubjects($requests, null);
+            }
+
+            /** @var list<array{request: AccessRequest, catalog: PanelCatalog, definition: ?PermissionDefinition, frame: EvaluationFrame, trace: Trace}> $raw */
+            $raw = [];
+            /** @var list<array{AccessRequest, EvaluationFrame}> $witnesses */
+            $witnesses = [];
+
+            foreach ($requests as [, $request]) {
+                $trace = new Trace(false);
+
+                try {
+                    [$catalog, $definition, $frame, $denial] = $this->prepare->inputs($panel, $request, null, $trace, $now, $batch, qualificationOnly: true);
+                } catch (Throwable) {
+                    continue;
+                }
+
+                if ($denial !== null) {
+                    continue;
+                }
+
+                $raw[] = ['request' => $request, 'catalog' => $catalog, 'definition' => $definition, 'frame' => $frame, 'trace' => $trace];
+                $witnesses[] = [$request, $frame];
+            }
+
+            if ($raw === []) {
+                return false;
+            }
+
+            $batch->loadScopes($witnesses);
+
+            /** @var list<array{request: AccessRequest, catalog: PanelCatalog, frame: EvaluationFrame, trace: Trace}> $eligible */
+            $eligible = [];
+            /** @var array<int, ReadAttempt> $attempts */
+            $attempts = [];
+            /** @var array<int, array<string, AccessScope>> $attemptScopes */
+            $attemptScopes = [];
+            /** @var list<array{AccessRequest, EvaluationFrame}> $consuming */
+            $consuming = [];
+
+            foreach ($raw as $entry) {
+                try {
+                    [$catalog, , $frame, $denial] = $this->prepare->complete(
+                        $entry['request'],
+                        $entry['catalog'],
+                        $entry['definition'],
+                        $entry['frame'],
+                        null,
+                        $entry['trace'],
+                        $batch,
+                    );
+                } catch (Throwable) {
+                    continue;
+                }
+
+                if ($denial !== null) {
+                    continue;
+                }
+
+                $eligible[] = ['request' => $entry['request'], 'catalog' => $catalog, 'frame' => $frame, 'trace' => $entry['trace']];
+                $attempt = $frame->readAttempt;
+
+                if ($attempt !== null) {
+                    $id = spl_object_id($attempt);
+                    $attempts[$id] = $attempt;
+                    foreach ($frame->sourceScopes() as $sourceScope) {
+                        $attemptScopes[$id][IdentityCodec::compose([$sourceScope])] = $sourceScope;
+                    }
+                    $consuming[] = [$entry['request'], $frame];
+                }
+            }
+
+            if ($eligible === []) {
+                return false;
+            }
+
+            foreach ($attempts as $id => $attempt) {
+                $attempt->batch(array_values($attemptScopes[$id] ?? []));
+            }
+
+            if ($consuming !== []) {
+                ReadAttempt::readMany($consuming);
+            }
+
+            $this->batch->seedRoleWitnesses($eligible);
+
+            foreach ($eligible as ['request' => $request, 'catalog' => $catalog, 'frame' => $frame, 'trace' => $trace]) {
+                $scope = $frame->scope();
+                $key = IdentityCodec::compose([$panel->id(), $subject->type(), $subject->id(), 'contributions.qualify', $scope->tenant->key(), $scope->context->key(), (string) (Fiber::getCurrent() === null ? 0 : spl_object_id(Fiber::getCurrent()))]);
+
+                if (isset($this->active[$key])) {
+                    throw new RecursionDetectedException('Recursive qualification of the same panel, subject and scope.');
+                }
+                $this->active[$key] = true;
+
+                try {
+                    if ($catalog->isDynamic() && $frame->readAttempt !== null) {
+                        $catalog = $frame->readAttempt->catalog();
+                        $frame = $frame->withDynamicRead();
+                    }
+                    [$frame, $qualified, $denial] = $this->authority->qualifiedContributions($request, $frame, $catalog, $trace);
+                    $frame->readAttempt?->confirm($frame);
+
+                    if ($denial === null) {
+                        foreach ($qualified as [$item]) {
+                            if ($item instanceof RoleContribution) {
+                                return true;
+                            }
+                        }
+                    }
+                } catch (Throwable $error) {
+                    $trace->error('state', $error instanceof ConsistencyException ? 'consistency_error' : 'source_error', 'sources', $error);
+                } finally {
+                    unset($this->active[$key]);
+                }
+            }
+
+            return false;
+        } finally {
+            $batch->close();
         }
     }
 
@@ -253,12 +480,12 @@ final class Authorizer
      *
      * @return list<AssignmentScopeRef>|null
      */
-    public function roleScopes(Panel $panel, SubjectRef $subject, TenantRef $tenant, string $type): ?array
+    public function roleScopes(Panel $panel, SubjectRef $subject, TenantRef $tenant, string $type, ?Model $model = null, bool $modelResolved = false): ?array
     {
         $now = Carbon::now('UTC')->toDateTimeImmutable();
 
         try {
-            [$request, , $frame, $denial] = $this->prepare->prepareSuperAdmin($panel, $subject, AccessScope::in($tenant), new Trace(false), $now);
+            [$request, , $frame, $denial] = $this->prepare->prepareSuperAdmin($panel, $subject, AccessScope::in($tenant), new Trace(false), $now, $model, subjectResolved: $modelResolved);
 
             if ($denial !== null || $frame->readAttempt === null) {
                 return null;

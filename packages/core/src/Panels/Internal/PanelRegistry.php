@@ -26,6 +26,8 @@ use AzGuard\Sources\Internal\PanelSources;
 use AzGuard\Sources\Relation\RelationSource;
 use AzGuard\Sources\SourceManager;
 use Closure;
+use Illuminate\Container\Container as LaravelContainer;
+use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Foundation\Application;
 use Packman\Attributes\Internal;
 
@@ -208,7 +210,7 @@ final class PanelRegistry implements PanelRegistryContract
             $stored = $this->storedDiscovery($cached, $buildId, $id);
             $discovery = PanelDiscovery::resolve($recipes[$id], $this->app, $stored);
             $this->registerDiscoveredSources($discovery->sources);
-            $resolved = PanelSources::of($recipes[$id], $this->app, $discovery);
+            $resolved = PanelSources::of($recipes[$id], $this->app, $discovery, compile: true);
             $panels[$id] = $this->compiler->compile($recipes[$id], $resolved, $this->app);
             $recipeFingerprints[$id] = PanelFingerprint::of($panels[$id], $recipes[$id], $resolved->identity(), $discovery->fingerprint());
             $catalogs[$id] = self::cachedCatalog($cached, $buildId, $id, $recipeFingerprints[$id])
@@ -559,6 +561,30 @@ final class PanelRegistry implements PanelRegistryContract
                 $manager->register($class);
             }
         }
+    }
+
+    /**
+     * Resolves the active container for a long-lived panel or entry point: switches to the current request sandbox
+     * container only when it shares this exact PanelRegistry singleton, otherwise stays on the owning container.
+     */
+    public static function activeContainer(?Container $owner): Container
+    {
+        $active = LaravelContainer::getInstance();
+
+        if ($owner === null) {
+            return $active;
+        }
+
+        if (
+            $active !== $owner
+            && $active->bound(self::class)
+            && $owner->bound(self::class)
+            && $active->make(self::class) === $owner->make(self::class)
+        ) {
+            return $active;
+        }
+
+        return $owner;
     }
 
     private function unknown(string $id): UnknownPanelException
