@@ -195,7 +195,7 @@ final readonly class FilamentContext
      */
     public function before(?object $user, string $ability, array $arguments = []): ?bool
     {
-        return self::beforeForAbilities($this->enforced(), $this->abilitiesOverride ?? $this->plugin->getAbilities(), $user, $ability, $arguments);
+        return self::beforeForAbilities($this->enforced(), $this->abilitiesOverride ?? $this->plugin->getAbilities(), $ability, $arguments);
     }
 
     /**
@@ -347,14 +347,14 @@ final readonly class FilamentContext
      */
     public static function beforeForPlugin(FilamentPanelPlugin $plugin, ?object $user, string $ability, array $arguments = []): ?bool
     {
-        return self::beforeForAbilities($plugin->isEnforced(), $plugin->getAbilities(), $user, $ability, $arguments);
+        return self::beforeForAbilities($plugin->isEnforced(), $plugin->getAbilities(), $ability, $arguments);
     }
 
     /**
      * @param  list<string>  $abilities
      * @param  array<mixed>  $arguments
      */
-    private static function beforeForAbilities(bool $enforced, array $abilities, ?object $user, string $ability, array $arguments = []): ?bool
+    private static function beforeForAbilities(bool $enforced, array $abilities, string $ability, array $arguments = []): ?bool
     {
         if (! $enforced || ! in_array(self::ability($ability), $abilities, true)) {
             return null;

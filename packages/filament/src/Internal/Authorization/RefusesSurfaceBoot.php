@@ -38,9 +38,7 @@ final class RefusesSurfaceBoot extends ComponentHook
     {
         self::$owned ??= new WeakMap;
 
-        if (! isset(self::$owned[$app])) {
-            self::$owned[$app] = $azguardOwns;
-        }
+        self::$owned[$app] ??= $azguardOwns;
 
         return self::$owned[$app];
     }
@@ -58,9 +56,7 @@ final class RefusesSurfaceBoot extends ComponentHook
         $bus = $app->make(EventBus::class);
         self::$owned ??= new WeakMap;
 
-        if (! isset(self::$owned[$bus])) {
-            self::$owned[$bus] = $azguardOwns;
-        }
+        self::$owned[$bus] ??= $azguardOwns;
     }
 
     public function mount(): void

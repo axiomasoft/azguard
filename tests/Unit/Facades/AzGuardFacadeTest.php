@@ -22,7 +22,7 @@ beforeEach(function (): void {
     FixturePanel::reset();
 });
 
-it('binds one manager as azguard that keeps only the test spy and resolves the facade to it', function (): void {
+it('binds one manager as azguard that keeps only the application container and resolves the facade to it', function (): void {
     $manager = app(AzGuardEntry::class);
 
     expect($manager)->toBe(app('azguard'))
@@ -30,7 +30,7 @@ it('binds one manager as azguard that keeps only the test spy and resolves the f
         ->and(array_map(
             static fn (ReflectionProperty $property): string => $property->getName(),
             (new ReflectionClass(AzGuardEntry::class))->getProperties(),
-        ))->toBe(['fake', 'app'])
+        ))->toBe(['app'])
         ->and((new ReflectionProperty(AzGuardEntry::class, 'app'))->getType()?->getName())->toBe(Application::class);
 });
 
