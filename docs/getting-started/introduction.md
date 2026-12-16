@@ -56,7 +56,7 @@ $user->can('update', $post);                         // the same decision throug
 
 | | Supported |
 |---|---|
-| PHP | 8.4, 8.5 |
+| PHP | 8.5, 8.6 |
 | Laravel | 13 |
 | Databases (tested in CI) | SQLite, MySQL 9.7, PostgreSQL 18 |
 | Filament development | `^5.8.4`, via the monorepo development package `axiomasoft/azguard-filament`, matching the core version |

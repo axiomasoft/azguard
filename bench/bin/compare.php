@@ -3,7 +3,8 @@
 declare(strict_types=1);
 
 // Compare only matched, independently stable runs. Missing evidence is not a passing comparison.
-$args = array_slice($argv, 1);
+$rawArgv = $_SERVER['argv'] ?? [];
+$args = is_array($rawArgv) ? array_slice(array_values(array_filter($rawArgv, 'is_string')), 1) : [];
 
 if (count($args) !== 2) {
     fwrite(STDERR, "usage: php bench/bin/compare.php BASE.json HEAD.json\n");
