@@ -11636,6 +11636,54 @@
             "phase": "\u2014",
             "reason": "extract catalog snapshot encoding and decoding from PanelCatalog",
             "used_by": null
+        },
+        {
+            "current": null,
+            "current_path": null,
+            "kind": "class",
+            "lines": 92,
+            "current_marker": null,
+            "owner": "core",
+            "target": "AzGuard\\Authorization\\Internal\\RecursionGuard",
+            "target_path": "packages/core/src/Authorization/Internal/RecursionGuard.php",
+            "marker": "internal",
+            "enum": null,
+            "action": "new",
+            "phase": "\u2014",
+            "reason": "extract fiber-aware recursion guard from Authorizer",
+            "used_by": null
+        },
+        {
+            "current": null,
+            "current_path": null,
+            "kind": "class",
+            "lines": 385,
+            "current_marker": null,
+            "owner": "core",
+            "target": "AzGuard\\Authorization\\Internal\\SubjectQualifier",
+            "target_path": "packages/core/src/Authorization/Internal/SubjectQualifier.php",
+            "marker": "internal",
+            "enum": null,
+            "action": "new",
+            "phase": "\u2014",
+            "reason": "extract subject qualification, role, permission-set, and admission queries from Authorizer",
+            "used_by": null
+        },
+        {
+            "current": null,
+            "current_path": null,
+            "kind": "class",
+            "lines": 75,
+            "current_marker": null,
+            "owner": "core",
+            "target": "AzGuard\\Authorization\\Internal\\DecisionTracePublisher",
+            "target_path": "packages/core/src/Authorization/Internal/DecisionTracePublisher.php",
+            "marker": "internal",
+            "enum": null,
+            "action": "new",
+            "phase": "\u2014",
+            "reason": "extract AccessDecided trace event publication from Authorizer",
+            "used_by": null
         }
     ]
 }
