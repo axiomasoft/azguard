@@ -115,11 +115,17 @@ final class ExplainAction
             if (($step['outcome'] ?? null) === 'skipped') {
                 continue;
             }
+            $isError = ($step['outcome'] ?? null) === 'error';
             $detail = [];
 
             foreach (is_array($step['detail'] ?? null) ? $step['detail'] : [] as $name => $value) {
+                if ($isError && $name === 'message') {
+                    continue;
+                }
+
                 if ($value !== null && $value !== [] && is_scalar($value)) {
-                    $detail[] = $name.'='.$value;
+                    $rendered = $isError && $name === 'exception' && is_string($value) ? class_basename($value) : $value;
+                    $detail[] = $name.'='.$rendered;
                 }
             }
             $component = is_string($step['component'] ?? null) ? ' · '.class_basename($step['component']) : '';

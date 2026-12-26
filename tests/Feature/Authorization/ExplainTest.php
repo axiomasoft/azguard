@@ -236,3 +236,42 @@ it('reports common and contribution filter exceptions as filter errors without a
         ->and($filters->firstWhere('outcome', 'error')['detail']['exception'])->toBe(RuntimeException::class)
         ->and($filters->firstWhere('outcome', 'error')['detail']['message'])->toBe('filter failed');
 })->with([false, true]);
+
+it('redacts DSN credentials, Bearer and Basic tokens, and expanded secret aliases while preserving benign messages', function (): void {
+    $source = new GeneratedSource(
+        name: 'dsn_error',
+        read: static fn () => throw new RuntimeException(
+            'connect pgsql://dbuser:TopSecretPass@db.internal:5432/prod; redis://:RedisPass9@cache:6379; '
+            .'Authorization: Bearer eyJhbGci.payload.sig; Authorization: Basic dXNlcjpwYXNz; '
+            .'client_secret=cs_live_123, access_token=at_999, private_key=pk_xyz, pwd=p_one, pass=p_two, api-key=ak_three',
+        ),
+    );
+    [$engine, $panel, $request] = AuthorizationWorld::compile($source);
+    $explanation = $engine->explain($panel, $request);
+    $json = json_encode($explanation->toArray(), JSON_THROW_ON_ERROR);
+    $errorStep = collect($explanation->steps())->firstWhere('outcome', 'error');
+    $message = (string) ($errorStep['detail']['message'] ?? '');
+
+    expect($json)
+        ->not->toContain('TopSecretPass', 'RedisPass9', 'eyJhbGci.payload.sig', 'dXNlcjpwYXNz', 'cs_live_123', 'at_999', 'pk_xyz', 'p_one', 'p_two', 'ak_three')
+        ->and($message)
+        ->toContain('pgsql://dbuser:[redacted]@db.internal:5432/prod')
+        ->toContain('redis://:[redacted]@cache:6379')
+        ->toContain('Authorization: Bearer [redacted]')
+        ->toContain('Authorization: Basic [redacted]')
+        ->toContain('client_secret=[redacted]')
+        ->toContain('access_token=[redacted]')
+        ->toContain('private_key=[redacted]')
+        ->toContain('pwd=[redacted]')
+        ->toContain('pass=[redacted]')
+        ->toContain('api-key=[redacted]');
+
+    $benignSource = new GeneratedSource(
+        name: 'benign_error',
+        read: static fn () => throw new RuntimeException('source failure'),
+    );
+    [$benignEngine, $benignPanel, $benignRequest] = AuthorizationWorld::compile($benignSource);
+    $benignError = collect($benignEngine->explain($benignPanel, $benignRequest)->steps())->firstWhere('outcome', 'error');
+
+    expect($benignError['detail']['message'])->toBe('source failure');
+});
