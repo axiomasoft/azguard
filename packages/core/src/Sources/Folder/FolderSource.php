@@ -21,6 +21,7 @@ use AzGuard\Contracts\Sources\Volatility;
 use AzGuard\Diagnostics\Internal\Checks\DiscoveryCached;
 use AzGuard\Exceptions\Authorization\InvalidSourceContributionException;
 use AzGuard\Exceptions\Authorization\VisibilityNotSupportedException;
+use AzGuard\Exceptions\Configuration\InvalidConfigurationException;
 use AzGuard\Exceptions\Definitions\DefinitionException;
 use AzGuard\Exceptions\Definitions\DuplicatePermissionException;
 use AzGuard\Exceptions\Definitions\DuplicatePolicyBindingException;
@@ -44,6 +45,7 @@ use AzGuard\Roles\GrantedAutomatically;
 use AzGuard\Roles\SelectsAutomaticRoleScopes;
 use AzGuard\Sources\Folder\Internal\AttributeReader;
 use AzGuard\Sources\Folder\Internal\DiscoverySnapshot;
+use AzGuard\Sources\Folder\Internal\PanelDiscovery;
 use AzGuard\Sources\Internal\PanelSources;
 use BackedEnum;
 use Illuminate\Contracts\Container\Container;
@@ -91,6 +93,8 @@ final class FolderSource implements ChecksHealth, DescribesSchema, EvaluatesAuto
      *
      * Names left null keep the `discovery` section of the configuration. `permissions` and `policies`
      * must stay different directories.
+     *
+     * @throws InvalidConfigurationException when any folder name contains traversal, wildcards, backslashes or invalid segments
      */
     public function folders(
         ?string $permissions = null,
@@ -100,10 +104,10 @@ final class FolderSource implements ChecksHealth, DescribesSchema, EvaluatesAuto
     ): static {
         $copy = clone $this;
         $copy->folders = [
-            'permissions' => $permissions,
-            'policies' => $policies,
-            'roles' => $roles,
-            'abilities' => $abilities,
+            'permissions' => $permissions === null ? null : PanelDiscovery::validateFolder('permissions', $permissions),
+            'policies' => $policies === null ? null : PanelDiscovery::validateFolder('policies', $policies),
+            'roles' => $roles === null ? null : PanelDiscovery::validateFolder('roles', $roles),
+            'abilities' => $abilities === null ? null : PanelDiscovery::validateFolder('abilities', $abilities),
         ];
 
         return $copy;

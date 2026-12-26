@@ -75,40 +75,48 @@ final class PhpFileScanner
     }
 
     /**
-     * Sorted real paths of all PHP files in `$directory`, optionally scanning recursively.
+     * Sorted real paths of all regular PHP files in `$directory`, optionally scanning recursively,
+     * rejecting symlinks and any path escaping `$root` (or `$directory` when `$root` is null).
      *
      * @return list<string>
      */
-    public static function phpFiles(string $directory, bool $recursive): array
+    public static function phpFiles(string $directory, bool $recursive, ?string $root = null): array
     {
-        if (! is_dir($directory)) {
+        if (is_link($directory) || ! is_dir($directory)) {
             return [];
         }
 
-        $files = [];
+        $dirReal = realpath($directory);
+        $rootReal = $root === null ? $dirReal : realpath($root);
 
-        if (! $recursive) {
-            $matched = glob(rtrim($directory, '/').'/*.php');
-            foreach ($matched === false ? [] : $matched as $file) {
-                if (is_file($file)) {
-                    $files[] = $file;
-                }
-            }
-        } else {
-            $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($directory, FilesystemIterator::SKIP_DOTS));
-
-            foreach ($iterator as $file) {
-                if ($file instanceof SplFileInfo && $file->isFile() && $file->getExtension() === 'php') {
-                    $files[] = $file->getPathname();
-                }
-            }
+        if ($dirReal === false || $rootReal === false) {
+            return [];
         }
+
+        $boundary = rtrim($rootReal, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR;
+
+        if ($dirReal !== $rootReal && ! str_starts_with($dirReal, $boundary)) {
+            return [];
+        }
+
+        $entries = $recursive
+            ? new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dirReal, FilesystemIterator::SKIP_DOTS))
+            : new FilesystemIterator($dirReal, FilesystemIterator::SKIP_DOTS);
 
         $resolved = [];
 
-        foreach ($files as $file) {
-            $path = realpath($file);
-            $resolved[] = $path === false ? $file : $path;
+        foreach ($entries as $entry) {
+            if (! $entry instanceof SplFileInfo || $entry->isLink() || ! $entry->isFile() || strtolower($entry->getExtension()) !== 'php') {
+                continue;
+            }
+
+            $realPath = $entry->getRealPath();
+
+            if ($realPath === false || ! str_starts_with($realPath, $boundary)) {
+                continue;
+            }
+
+            $resolved[] = $realPath;
         }
 
         sort($resolved, SORT_STRING);
