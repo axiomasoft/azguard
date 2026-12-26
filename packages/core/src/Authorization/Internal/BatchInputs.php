@@ -66,9 +66,10 @@ final class BatchInputs
     }
 
     /** @param list<array{Panel, AccessRequest}> $requests */
-    public function loadSubjects(array $requests, ?ActorRef $actor): void
+    public function loadSubjects(array $requests, ?ActorRef $actor, ?ModelSubjectResolver $resolver = null): void
     {
         $groups = [];
+        $customResolvers = [];
         foreach ($requests as [$panel, $request]) {
             $refs = ModelSubjectResolver::given($panel, $request->subjectModel(), $request->subject()) === null
                 ? [$request->subject()] : [];
@@ -76,6 +77,28 @@ final class BatchInputs
             if ($actor?->id !== null && ($actor->type !== $request->subject()->type() || $actor->id !== $request->subject()->id())) {
                 $refs[] = SubjectRef::of($actor->type, $actor->id);
             }
+
+            if ($panel->subjectResolver() !== null) {
+                $subjectResolver = $resolver ?? $panel->sourceContainer()->make(ModelSubjectResolver::class);
+
+                foreach ($refs as $ref) {
+                    $key = self::subjectKey($panel, $ref);
+
+                    if (array_key_exists($key, $this->subjects)) {
+                        continue;
+                    }
+
+                    try {
+                        $custom = $customResolvers[$panel->id()] ??= $subjectResolver->custom($panel);
+                        $this->subjects[$key] = $custom !== null ? $custom->model($ref) : null;
+                    } catch (Throwable $error) {
+                        $this->subjects[$key] = $error;
+                    }
+                }
+
+                continue;
+            }
+
             foreach ($refs as $ref) {
                 $key = self::subjectKey($panel, $ref);
                 $this->subjects[$key] = null;

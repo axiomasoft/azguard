@@ -21447,6 +21447,20 @@
                     ]
                 },
                 {
+                    "name": "subjectResolver",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "AzGuard\\Contracts\\Subjects\\SubjectResolver|string|null",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": [
+                        "@return SubjectResolver|class-string<SubjectResolver>|null"
+                    ]
+                },
+                {
                     "name": "subjects",
                     "visibility": "public",
                     "static": false,
@@ -22198,6 +22212,28 @@
                     "namedArguments": true,
                     "contracts": [
                         "@param list<AssignmentScopeResolver|class-string<AssignmentScopeResolver>> $resolvers"
+                    ]
+                },
+                {
+                    "name": "subjectResolver",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "resolver",
+                            "type": "AzGuard\\Contracts\\Subjects\\SubjectResolver|string",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "static",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": [
+                        "@param SubjectResolver|class-string<SubjectResolver> $resolver"
                     ]
                 },
                 {

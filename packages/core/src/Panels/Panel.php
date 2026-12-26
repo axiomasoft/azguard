@@ -17,6 +17,7 @@ use AzGuard\Contracts\Scopes\AssignmentScopeResolver;
 use AzGuard\Contracts\Scopes\ResourceScopeResolver;
 use AzGuard\Contracts\Sources\Source;
 use AzGuard\Contracts\Sources\SourceDescription;
+use AzGuard\Contracts\Subjects\SubjectResolver;
 use AzGuard\Contracts\Tenancy\TenantResolver;
 use AzGuard\Kernel\Identity\SubjectRef;
 use AzGuard\Panels\Internal\PanelRegistry;
@@ -62,6 +63,7 @@ final readonly class Panel
      * @param  list<string>  $entryMiddleware
      * @param  list<array{check: DoctorCheck|class-string<DoctorCheck>, origin: string}>  $healthChecks
      * @param  array<class-string, object>  $options
+     * @param  SubjectResolver|class-string<SubjectResolver>|null  $subjectResolver
      */
     #[Internal('built by the panel compiler')]
     public function __construct(
@@ -94,6 +96,7 @@ final readonly class Panel
         private bool $routeChecks = false,
         private array $healthChecks = [],
         private array $options = [],
+        private SubjectResolver|string|null $subjectResolver = null,
     ) {
         if ($resolved !== null && ! $resolved instanceof PanelSources) {
             throw new InvalidArgumentException('Panel resolved sources must be an internal PanelSources instance.');
@@ -246,6 +249,16 @@ final readonly class Panel
     public function tenants(): TenantPolicy
     {
         return $this->tenantPolicy ?? TenantPolicy::none();
+    }
+
+    /**
+     * Custom subject resolver declared for the panel, or null when default Eloquent lookup is used.
+     *
+     * @return SubjectResolver|class-string<SubjectResolver>|null
+     */
+    public function subjectResolver(): SubjectResolver|string|null
+    {
+        return $this->subjectResolver;
     }
 
     /**

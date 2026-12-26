@@ -126,6 +126,7 @@ final class PanelFingerprint
             ),
             ...($options === [] ? [] : ['options' => $options]),
             ...($participants === [] ? [] : ['participants' => $participants]),
+            ...($panel->subjectResolver() === null ? [] : ['subject_resolver' => self::name($panel->subjectResolver())]),
         ];
     }
 

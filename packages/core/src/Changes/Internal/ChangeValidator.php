@@ -522,7 +522,7 @@ final class ChangeValidator
     private function target(SubjectRef $subject): ?Model
     {
         if (! array_key_exists($subject->key(), $this->targets)) {
-            $this->targets[$subject->key()] = (new ModelSubjectResolver)->resolve($this->panel, $subject);
+            $this->targets[$subject->key()] = $this->container->make(ModelSubjectResolver::class)->resolve($this->panel, $subject);
         }
 
         return $this->targets[$subject->key()];

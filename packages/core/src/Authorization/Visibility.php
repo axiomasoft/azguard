@@ -234,7 +234,10 @@ final readonly class Visibility
     /** @return array{AccessRequest, EvaluationFrame, PanelCatalog} */
     private function inputs(Panel $panel, Model|SubjectRef $subject, UnitEnum|string $permission, ?AccessScope $scope, DateTimeImmutable $now): array
     {
-        $ref = $subject instanceof Model ? SubjectRef::of($subject->getMorphClass(), ModelKey::of($subject)) : $subject;
+        $subjectResolver = $this->container->make(ModelSubjectResolver::class);
+        $ref = $subject instanceof Model
+            ? ($panel->subjectResolver() !== null ? $subjectResolver->resolveSubject($panel, $subject) : SubjectRef::of($subject->getMorphClass(), ModelKey::of($subject)))
+            : $subject;
 
         if (! $panel->accepts($ref)) {
             throw new SubjectNotAcceptedException('Selected panel does not accept this subject.');
@@ -267,7 +270,7 @@ final readonly class Visibility
             || (! $scope->context->isGlobal() && (($panel->scopeDeclaration()->mode ?? AssignmentScopeMode::None) === AssignmentScopeMode::None || $panel->scopeDefinition($scope->context->type() ?? '') === null))) {
             throw new VisibilityNotSupportedException('selected_scope');
         }
-        $model = ModelSubjectResolver::given($panel, $subject, $ref) ?? $this->container->make(ModelSubjectResolver::class)->resolve($panel, $ref);
+        $model = ModelSubjectResolver::given($panel, $subject, $ref) ?? $subjectResolver->resolve($panel, $ref);
         $frame = new EvaluationFrame($panel, $scope, CodeStateToken::of($panel->id(), $registry->buildId(), $registry->fingerprint($panel->id())), $now,
             ActorRef::of($ref->type(), $ref->id()), $model, $model);
 

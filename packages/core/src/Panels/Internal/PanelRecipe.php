@@ -45,6 +45,8 @@ final class PanelRecipe
 
     public const string SUBJECTS = 'subjects';
 
+    public const string SUBJECT_RESOLVER = 'subject_resolver';
+
     public const string MIDDLEWARE = 'middleware';
 
     public const string ENTRY = 'entry';

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AzGuard;
 
+use AzGuard\Authorization\Internal\ModelSubjectResolver;
 use AzGuard\Changes\Internal\ActingActor;
 use AzGuard\Concerns\Internal\ScopedPanelAccess;
 use AzGuard\Concerns\Subjects\SubjectAccess;
@@ -46,6 +47,7 @@ use Illuminate\Database\Eloquent\Model;
 use InvalidArgumentException;
 use Packman\Attributes\Api;
 use Packman\Attributes\Internal;
+use Throwable;
 use UnitEnum;
 
 /**
@@ -258,11 +260,73 @@ final class AzGuard
     private function subjectAccess(Model|Authenticatable|SubjectRef $subject, string|UnitEnum $permission, ?string $guard): SubjectAccess
     {
         if (! $subject instanceof Model && ! $subject instanceof SubjectRef) {
-            throw new SubjectNotAcceptedException(get_debug_type($subject).' is not a subject: pass an Eloquent model or a subject reference.');
+            [$panel, $ref] = $this->resolveCustomSubject($subject, $permission, $guard);
+
+            return new SubjectAccess($panel, $ref);
         }
         $panel = $this->container()->make(PanelResolver::class)->select($subject, [$permission], [], $guard === null ? [] : [$guard]);
 
         return new SubjectAccess($panel, $subject);
+    }
+
+    /**
+     * @return array{Panel, SubjectRef}
+     *
+     * @throws SubjectNotAcceptedException
+     */
+    private function resolveCustomSubject(Authenticatable $subject, string|UnitEnum $permission, ?string $guard): array
+    {
+        $resolver = $this->container()->make(PanelResolver::class);
+        $subjects = $this->container()->make(ModelSubjectResolver::class);
+        $resolvedPanel = true;
+
+        try {
+            $panel = $resolver->select(null, [$permission], [], $guard === null ? [] : [$guard]);
+        } catch (PanelNotResolvedException) {
+            $panel = $this->scopePanel();
+            $resolvedPanel = false;
+        }
+
+        if ($panel !== null) {
+            $custom = $subjects->custom($panel);
+
+            if ($custom !== null) {
+                $ref = $custom->resolve($subject);
+                $selected = $resolver->select($ref, [$permission], [], $guard === null ? [] : [$guard]);
+
+                return [$selected, $ref];
+            }
+
+            if ($resolvedPanel) {
+                throw new SubjectNotAcceptedException(get_debug_type($subject).' is not a subject: pass an Eloquent model or a subject reference.');
+            }
+        }
+
+        if ($guard === null) {
+            foreach ($this->panels() as $candidate) {
+                if ($candidate === $panel || $candidate->subjectResolver() === null) {
+                    continue;
+                }
+
+                $custom = $subjects->custom($candidate);
+
+                if ($custom === null) {
+                    continue;
+                }
+
+                try {
+                    $ref = $custom->resolve($subject);
+                } catch (Throwable) {
+                    continue;
+                }
+
+                if ($candidate->accepts($ref)) {
+                    return [$resolver->select($ref, [$permission], [], []), $ref];
+                }
+            }
+        }
+
+        throw new SubjectNotAcceptedException(get_debug_type($subject).' is not a subject: pass an Eloquent model or a subject reference.');
     }
 
     private function container(): Container

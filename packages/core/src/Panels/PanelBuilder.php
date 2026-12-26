@@ -14,6 +14,7 @@ use AzGuard\Contracts\Plugins\Plugin;
 use AzGuard\Contracts\Scopes\AssignmentScopeResolver;
 use AzGuard\Contracts\Scopes\ResourceScopeResolver;
 use AzGuard\Contracts\Sources\Source;
+use AzGuard\Contracts\Subjects\SubjectResolver;
 use AzGuard\Contracts\Tenancy\TenantResolver;
 use AzGuard\Exceptions\Definitions\DefinitionException;
 use AzGuard\Exceptions\Definitions\RegistryFrozenException;
@@ -506,6 +507,19 @@ final class PanelBuilder
     }
 
     /**
+     * Custom subject resolver that converts subject values to references and loads subject models for this panel.
+     *
+     * @param  SubjectResolver|class-string<SubjectResolver>  $resolver
+     *
+     * @throws DefinitionException
+     * @throws RegistryFrozenException
+     */
+    public function subjectResolver(SubjectResolver|string $resolver): static
+    {
+        return $this->record(PanelRecipe::SUBJECT_RESOLVER, $this->subjectResolverValue($resolver));
+    }
+
+    /**
      * Contributes to the assignment scope declaration of the panel. The mode is taken from the highest layer (the
      * provider, then plugins, then `configure`); definitions and directories of every layer are merged, a scope type
      * declared twice must keep its structure, and two layers cannot name different directories for one type or
@@ -699,6 +713,28 @@ final class PanelBuilder
         }
 
         throw $this->invalid($method.'() expects objects or classes that implement '.$contract.', got '.self::describe($resolver));
+    }
+
+    /**
+     * @return SubjectResolver|class-string<SubjectResolver>
+     *
+     * @throws DefinitionException
+     */
+    private function subjectResolverValue(mixed $resolver): SubjectResolver|string
+    {
+        if ($resolver instanceof SubjectResolver) {
+            return $resolver;
+        }
+
+        if (is_string($resolver)) {
+            $normalized = ltrim($resolver, '\\');
+
+            if (is_a($normalized, SubjectResolver::class, true)) {
+                return $normalized;
+            }
+        }
+
+        throw $this->invalid('subjectResolver() expects objects or classes that implement '.SubjectResolver::class.', got '.self::describe($resolver));
     }
 
     /**

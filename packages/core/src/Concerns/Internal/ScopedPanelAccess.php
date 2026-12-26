@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AzGuard\Concerns\Internal;
 
 use AzGuard\Authorization\Internal\Authorizer;
+use AzGuard\Authorization\Internal\ModelSubjectResolver;
 use AzGuard\Authorization\Visibility;
 use AzGuard\Changes\Internal\ChangePipeline;
 use AzGuard\Changes\Internal\PanelManagers;
@@ -90,7 +91,13 @@ final readonly class ScopedPanelAccess implements PanelAccess
     public function for(Model|Authenticatable|SubjectRef $subject): SubjectAccess
     {
         if (! $subject instanceof Model && ! $subject instanceof SubjectRef) {
-            throw new SubjectNotAcceptedException($subject::class.' is not an Eloquent model: panel "'.$this->panel->id().'" takes models and subject references.');
+            $custom = $this->panel->sourceContainer()->make(ModelSubjectResolver::class)->custom($this->panel);
+
+            if ($custom === null) {
+                throw new SubjectNotAcceptedException($subject::class.' is not an Eloquent model: panel "'.$this->panel->id().'" takes models and subject references.');
+            }
+
+            $subject = $custom->resolve($subject);
         }
 
         return new SubjectAccess($this->panel, $subject, $this->tenant, $this->origin);

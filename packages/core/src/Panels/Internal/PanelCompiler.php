@@ -14,6 +14,7 @@ use AzGuard\Contracts\Changes\ChangePipe;
 use AzGuard\Contracts\Diagnostics\DoctorCheck;
 use AzGuard\Contracts\Scopes\AssignmentScopeResolver;
 use AzGuard\Contracts\Scopes\ResourceScopeResolver;
+use AzGuard\Contracts\Subjects\SubjectResolver;
 use AzGuard\Contracts\Tenancy\TenantResolver;
 use AzGuard\Exceptions\Configuration\InvalidConfigurationException;
 use AzGuard\Exceptions\Definitions\DefaultPanelConflictException;
@@ -103,6 +104,11 @@ final class PanelCompiler
         [$scopes, $definitions] = $this->scopes->compile($recipe, $tenants, $container);
 
         $subjects = $this->subjects($recipe);
+        $subjectResolver = LayerPrecedence::resolved($recipe, PanelRecipe::SUBJECT_RESOLVER)['value'] ?? null;
+
+        if ($subjectResolver !== null && ! $subjectResolver instanceof SubjectResolver && (! is_string($subjectResolver) || ! is_a($subjectResolver, SubjectResolver::class, true))) {
+            throw new DefinitionException('Panel '.$id.' requires a subject resolver implementing '.SubjectResolver::class.'.');
+        }
 
         return new Panel(
             id: $id,
@@ -134,6 +140,7 @@ final class PanelCompiler
             routeChecks: (LayerPrecedence::resolved($recipe, PanelRecipe::REQUIRE_ROUTE_CHECKS)['value'] ?? false) === true,
             healthChecks: $this->doctorChecks($recipe),
             options: $options,
+            subjectResolver: $subjectResolver,
         );
     }
 

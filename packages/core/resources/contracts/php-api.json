@@ -18966,6 +18966,16 @@
                     "return": "array",
                     "doc": []
                 },
+                "subjectResolver": {
+                    "visibility": "public",
+                    "static": false,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [],
+                    "return": "AzGuard\\Contracts\\Subjects\\SubjectResolver|string|null",
+                    "doc": []
+                },
                 "subjects": {
                     "visibility": "public",
                     "static": false,
@@ -19667,6 +19677,26 @@
                         {
                             "name": "resolvers",
                             "type": "array",
+                            "by_reference": false,
+                            "variadic": false,
+                            "optional": false,
+                            "default": null,
+                            "flags": 0
+                        }
+                    ],
+                    "return": "static",
+                    "doc": []
+                },
+                "subjectResolver": {
+                    "visibility": "public",
+                    "static": false,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [
+                        {
+                            "name": "resolver",
+                            "type": "AzGuard\\Contracts\\Subjects\\SubjectResolver|string",
                             "by_reference": false,
                             "variadic": false,
                             "optional": false,
