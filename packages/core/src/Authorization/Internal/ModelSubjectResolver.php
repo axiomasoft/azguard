@@ -13,11 +13,16 @@ use AzGuard\Panels\Panel;
 use AzGuard\Support\ModelKey;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Packman\Attributes\Internal;
+use WeakMap;
 
 #[Internal]
 final class ModelSubjectResolver
 {
+    /** @var WeakMap<Panel, array{morphMap: array<string, class-string<Model>>, map: array<string, class-string<Model>>}>|null */
+    private static ?WeakMap $morphMaps = null;
+
     public function __construct(private readonly ?Container $container = null) {}
 
     /**
@@ -61,15 +66,13 @@ final class ModelSubjectResolver
             return $custom->model($subject);
         }
 
-        foreach ($panel->subjectModels() as $class) {
-            $model = new $class;
+        $class = self::subjectModelMap($panel)[$subject->type()] ?? null;
 
-            if ($model->getMorphClass() === $subject->type()) {
-                return ModelKey::find($model->newQuery(), $subject->id());
-            }
+        if ($class === null) {
+            return null;
         }
 
-        return null;
+        return ModelKey::find((new $class)->newQuery(), $subject->id());
     }
 
     public function custom(Panel $panel): ?SubjectResolver
@@ -95,24 +98,58 @@ final class ModelSubjectResolver
     }
 
     /**
+     * Cached morph-class to model-class map per panel, automatically invalidated when `Relation::morphMap()` changes.
+     *
+     * @return array<string, class-string<Model>>
+     */
+    public static function subjectModelMap(Panel $panel): array
+    {
+        $currentMorphMap = Relation::morphMap();
+
+        if (self::$morphMaps === null) {
+            /** @var WeakMap<Panel, array{morphMap: array<string, class-string<Model>>, map: array<string, class-string<Model>>}> $morphMaps */
+            $morphMaps = new WeakMap;
+            self::$morphMaps = $morphMaps;
+        }
+
+        $entry = self::$morphMaps[$panel] ?? null;
+
+        if ($entry !== null && $entry['morphMap'] === $currentMorphMap) {
+            return $entry['map'];
+        }
+
+        $map = [];
+
+        foreach ($panel->subjectModels() as $class) {
+            $morph = (new $class)->getMorphClass();
+            $map[$morph] ??= $class;
+        }
+
+        self::$morphMaps[$panel] = ['morphMap' => $currentMorphMap, 'map' => $map];
+
+        return $map;
+    }
+
+    /**
      * The given model when it is a stored instance of the very class a read would return for the reference (a subclass
      * or another model with the same morph alias is read again), otherwise null.
      */
     public static function given(Panel $panel, mixed $model, SubjectRef $subject): ?Model
     {
-        if (! $model instanceof Model || ! $model->exists || $model->getMorphClass() !== $subject->type()) {
+        if (! $model instanceof Model || ! $model->exists) {
             return null;
         }
 
-        if (! ModelKey::matches($model, $subject->id())) {
+        $expected = self::subjectModelMap($panel)[$subject->type()] ?? null;
+
+        if ($expected === null || $model::class !== $expected) {
             return null;
         }
-        foreach ($panel->subjectModels() as $class) {
-            if ((new $class)->getMorphClass() === $subject->type()) {
-                return $model::class === $class ? $model : null;
-            }
+
+        if ($model->getMorphClass() !== $subject->type() || ! ModelKey::matches($model, $subject->id())) {
+            return null;
         }
 
-        return null;
+        return $model;
     }
 }

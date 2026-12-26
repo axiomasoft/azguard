@@ -99,19 +99,24 @@ final class BatchInputs
                 continue;
             }
 
+            if ($refs === []) {
+                continue;
+            }
+
+            $morphMap = ModelSubjectResolver::subjectModelMap($panel);
+            $prototypes ??= [];
+
             foreach ($refs as $ref) {
                 $key = self::subjectKey($panel, $ref);
                 $this->subjects[$key] = null;
-                foreach ($panel->subjectModels() as $class) {
-                    $model = new $class;
+                $class = $morphMap[$ref->type()] ?? null;
 
-                    if ($model->getMorphClass() === $ref->type()) {
-                        // An id the key cannot hold names no model; querying it would fail the whole chunk on PostgreSQL.
-                        if (ModelKey::canHold($model, $ref->id())) {
-                            $groups[$class][$key] = $ref;
-                        }
+                if ($class !== null) {
+                    $model = $prototypes[$class] ??= new $class;
 
-                        break;
+                    // An id the key cannot hold names no model; querying it would fail the whole chunk on PostgreSQL.
+                    if (ModelKey::canHold($model, $ref->id())) {
+                        $groups[$class][$key] = $ref;
                     }
                 }
             }

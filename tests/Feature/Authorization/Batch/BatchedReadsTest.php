@@ -58,7 +58,10 @@ it('reads the grants of every subject of a set in one statement per table', func
         ->and(count(array_filter($five, static fn (string $sql): bool => str_contains($sql, 'storage_state'))))->toBe(1)
         ->and(count(array_filter($five, static fn (string $sql): bool => str_contains($sql, 'permission_grants'))))->toBe(1)
         ->and(count(array_filter($five, static fn (string $sql): bool => str_contains($sql, 'role_grants'))))->toBe(1)
-        ->and($fifty)->toHaveCount(4)
+        ->and($fifty)->toHaveCount(3)
+        ->and(count(array_filter($fifty, static fn (string $sql): bool => str_contains($sql, 'storage_state'))))->toBe(0)
+        ->and(count(array_filter($fifty, static fn (string $sql): bool => str_contains($sql, 'permission_grants'))))->toBe(1)
+        ->and(count(array_filter($fifty, static fn (string $sql): bool => str_contains($sql, 'role_grants'))))->toBe(1)
         ->and($reasons)->toBe([DecisionReason::Granted, DecisionReason::NotGranted, DecisionReason::Granted, DecisionReason::NotGranted, DecisionReason::Granted]);
 });
 
