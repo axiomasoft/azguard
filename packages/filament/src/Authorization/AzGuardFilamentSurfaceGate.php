@@ -220,7 +220,7 @@ final readonly class AzGuardFilamentSurfaceGate implements FilamentSurfaceGate
             try {
                 $guardPanel = $plugin->getGuardPanel();
             } catch (InvalidConfigurationException) {
-                return true;
+                return false;
             }
 
             try {
