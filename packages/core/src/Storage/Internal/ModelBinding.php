@@ -40,9 +40,14 @@ final class ModelBinding
         return $storage instanceof Storage ? $storage : throw new StorageMismatchException('Model must be obtained through Storage::model().');
     }
 
+    /** @var array<class-string<Model>, ReflectionProperty> */
+    private static array $slots = [];
+
     private static function slot(Model $model): ReflectionProperty
     {
-        return new ReflectionProperty(self::base($model), 'boundStorage');
+        $base = self::base($model);
+
+        return self::$slots[$base] ??= new ReflectionProperty($base, 'boundStorage');
     }
 
     /** @return class-string<Model> */

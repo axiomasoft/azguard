@@ -64,6 +64,9 @@ final class Storage
     /** @var WeakMap<PDO, array<string, true>> */
     private WeakMap $verifiedReadPdos;
 
+    /** @var array<string, array{table: string, connections: list<mixed>}> */
+    private array $validatedModels = [];
+
     /**
      * @param  (?Closure(): Connection)|null  $connectionResolver
      * @param  TransactionContextInitializer|(Closure(): TransactionContextInitializer)|null  $transactionInitializer
@@ -275,6 +278,17 @@ final class Storage
             default => throw new StorageMismatchException('Unknown storage model kind '.$kind.'.'),
         };
         $class ??= $this->defaultModels[$kind] ?? $base;
+        $cacheKey = $kind.'|'.$class;
+        $cached = $this->validatedModels[$cacheKey] ?? null;
+
+        if ($cached !== null) {
+            foreach ($cached['connections'] as $declaredConnection) {
+                $this->assertConnectionSetting($class, $declaredConnection);
+            }
+
+            /** @var class-string<Model> $class */
+            return $bind ? ModelBinding::bind(new $class, $this, $cached['table']) : new $class;
+        }
 
         if (! is_a($class, $base, true)) {
             throw new StorageMismatchException('Storage model '.$class.' must extend '.$base.'.');
@@ -287,20 +301,30 @@ final class Storage
         $expectedTable = $this->prefix.$table;
         $defaults = $reflection->getDefaultProperties();
         $this->assertModelSetting($class, 'table', $defaults['table'] ?? null, $expectedTable);
-        $this->assertConnectionSetting($class, $defaults['connection'] ?? null);
+        $declaredConnections = [];
+
+        if (($defaults['connection'] ?? null) !== null) {
+            $this->assertConnectionSetting($class, $defaults['connection']);
+            $declaredConnections[] = $defaults['connection'];
+        }
 
         do {
-            $this->assertModelAttributes($class, $reflection, $expectedTable);
+            $this->assertModelAttributes($class, $reflection, $expectedTable, $declaredConnections);
             foreach ($reflection->getTraits() as $trait) {
-                $this->assertModelAttributes($class, $trait, $expectedTable);
+                $this->assertModelAttributes($class, $trait, $expectedTable, $declaredConnections);
             }
         } while (($reflection = $reflection->getParentClass()) !== false);
+
+        $this->validatedModels[$cacheKey] = ['table' => $expectedTable, 'connections' => $declaredConnections];
 
         return $bind ? ModelBinding::bind(new $class, $this, $expectedTable) : new $class;
     }
 
-    /** @param ReflectionClass<object> $reflection */
-    private function assertModelAttributes(string $class, ReflectionClass $reflection, string $table): void
+    /**
+     * @param  ReflectionClass<object>  $reflection
+     * @param  list<mixed>  $declaredConnections
+     */
+    private function assertModelAttributes(string $class, ReflectionClass $reflection, string $table, array &$declaredConnections): void
     {
         if (class_exists(Table::class)) {
             foreach ($reflection->getAttributes(Table::class) as $declaration) {
@@ -310,7 +334,9 @@ final class Storage
 
         if (class_exists(ModelConnection::class)) {
             foreach ($reflection->getAttributes(ModelConnection::class) as $declaration) {
-                $this->assertConnectionSetting($class, $declaration->newInstance()->name);
+                $declared = $declaration->newInstance()->name;
+                $this->assertConnectionSetting($class, $declared);
+                $declaredConnections[] = $declared;
             }
         }
     }
