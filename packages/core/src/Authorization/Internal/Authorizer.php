@@ -31,6 +31,7 @@ use AzGuard\Sources\Database\DatabaseSource;
 use AzGuard\Tenancy\Internal\TenantMembershipRestriction;
 use Closure;
 use DateTimeImmutable;
+use DateTimeZone;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
@@ -163,7 +164,7 @@ final class Authorizer
             $selected[] = [$panel, $request];
         }
 
-        $now = Carbon::now('UTC')->toDateTimeImmutable();
+        $now = self::utcNow();
         $set = $this->batch->evaluate(
             $selected,
             $actor,
@@ -220,7 +221,7 @@ final class Authorizer
             $this->recursion->operationKey($panel, $request),
             self::RECURSIVE_DECISION,
             function () use ($panel, $request, $actor, $diagnostic, $now): array {
-                $now ??= Carbon::now('UTC')->toDateTimeImmutable();
+                $now ??= self::utcNow();
                 // One preparation, one consistent read of the sources, one evaluation: nothing here runs twice.
                 $trace = new Trace($diagnostic || $request->isTraced(), diagnostic: $diagnostic);
                 [$catalog, $definition, $frame, $denial] = $this->prepare->prepare($panel, $request, $actor, $trace, $now);
@@ -231,5 +232,17 @@ final class Authorizer
                 return [$decision, $trace, $now];
             },
         );
+    }
+
+    private static function utcNow(): DateTimeImmutable
+    {
+        if (Carbon::hasTestNow()) {
+            return Carbon::now('UTC')->toDateTimeImmutable();
+        }
+
+        /** @var DateTimeZone|null $utc */
+        static $utc = null;
+
+        return new DateTimeImmutable('now', $utc ??= new DateTimeZone('UTC'));
     }
 }

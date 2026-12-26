@@ -48,6 +48,7 @@ use AzGuard\Roles\BaseRole;
 use AzGuard\Support\ModelKey;
 use AzGuard\Tenancy\TenantMode;
 use DateTimeImmutable;
+use DateTimeZone;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -81,7 +82,7 @@ final readonly class Visibility
                 throw new VisibilityNotSupportedException('unsafe_host_query', $error::class);
             }
         }
-        $now = Carbon::now('UTC')->toDateTimeImmutable();
+        $now = self::utcNow();
 
         try {
             $candidate = $this->build($panel, clone $query, $subject, $permission, $scope, $now);
@@ -519,7 +520,7 @@ final readonly class Visibility
         if ($subject === null) {
             return new LengthAwarePaginator([], 0, $perPage, $page);
         }
-        $now = Carbon::now('UTC')->toDateTimeImmutable();
+        $now = self::utcNow();
         [$request, $frame] = $this->inputs($panel, $subject, $permission, $scope, $now);
         $candidate = (new PredicateCompiler)->constrain(clone $query, P::pass());
 
@@ -560,5 +561,17 @@ final readonly class Visibility
         }
 
         return new LengthAwarePaginator(array_slice($allowed, ($page - 1) * $perPage, $perPage), count($allowed), $perPage, $page);
+    }
+
+    private static function utcNow(): DateTimeImmutable
+    {
+        if (Carbon::hasTestNow()) {
+            return Carbon::now('UTC')->toDateTimeImmutable();
+        }
+
+        /** @var DateTimeZone|null $utc */
+        static $utc = null;
+
+        return new DateTimeImmutable('now', $utc ??= new DateTimeZone('UTC'));
     }
 }

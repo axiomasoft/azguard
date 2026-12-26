@@ -58,6 +58,11 @@ final readonly class IdentityCodec
      */
     public static function assertSourceLabel(string $label): void
     {
+        if ($label === self::DEFAULT_ORIGIN || $label === 'database' || $label === 'folder'
+            || $label === 'automatic' || $label === 'granted_to_all' || $label === 'generated') {
+            return;
+        }
+
         if (preg_match(self::SOURCE_LABEL_PATTERN, $label) !== 1) {
             throw new InvalidIdentityException(self::message('source label', $label, 'must match '.self::SOURCE_LABEL_PATTERN));
         }
@@ -72,17 +77,19 @@ final readonly class IdentityCodec
      */
     public static function canonicalId(int|string $id, string $exception = InvalidIdentityException::class): string
     {
-        $canonical = (string) $id;
+        if (is_int($id)) {
+            return (string) $id;
+        }
 
-        if (preg_match(self::ID_PATTERN, $canonical) !== 1) {
+        if (preg_match(self::ID_PATTERN, $id) !== 1) {
             throw new $exception(self::message(
                 'id',
-                $canonical,
+                $id,
                 'must be 1-'.self::MAX_ID_LENGTH.' bytes of printable ASCII without whitespace',
             ));
         }
 
-        return $canonical;
+        return $id;
     }
 
     /**

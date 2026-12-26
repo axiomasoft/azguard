@@ -35,8 +35,11 @@ final readonly class AccessPipeline
 
         if ($decision === null) {
             [$frame,$decision] = $this->authority->decide($request, $frame, $catalog, $definition, $trace);
-            $trace->record('authority', $decision->reason->value, null, null, [], $decision->allowed() ? 'pass' : 'deny');
-        } else {
+
+            if ($trace->enabled) {
+                $trace->record('authority', $decision->reason->value, null, null, [], $decision->allowed() ? 'pass' : 'deny');
+            }
+        } elseif ($trace->enabled) {
             foreach (['sources', 'superadmin', 'policy', 'authority'] as $stage) {
                 $trace->record($stage, 'skipped');
             }
@@ -44,7 +47,7 @@ final readonly class AccessPipeline
 
         if ($decision->allowed()) {
             $decision = $restrictionDenial ?? $this->restrictions->decide($request, $frame, $restrictions, $trace) ?? $decision;
-        } else {
+        } elseif ($trace->enabled) {
             $trace->record('restriction', 'skipped');
         }
 
@@ -60,25 +63,32 @@ final readonly class AccessPipeline
     /** @return array{?Decision, list<Restriction>, ?Decision} */
     public function start(AccessRequest $request, EvaluationFrame $frame, Trace $trace, ?Decision $denial): array
     {
-        $trace->inputs($frame);
-        $trace->record('prepare', 'prepared');
+        if ($trace->enabled) {
+            $trace->inputs($frame);
+            $trace->record('prepare', 'prepared');
+        }
         $restrictions = [];
         $restrictionDenial = null;
 
-        try {
-            $restrictions = $this->restrictions->resolve($frame);
-        } catch (Throwable $error) {
-            $trace->error('restriction', 'restriction_error', 'restrictions', $error);
-            $restrictionDenial = Decision::deny(DecisionReason::RestrictionError, $frame->state(), $frame->scope(), 'restrictions');
+        if ($frame->panel()->restrictions() !== []) {
+            try {
+                $restrictions = $this->restrictions->resolve($frame);
+            } catch (Throwable $error) {
+                $trace->error('restriction', 'restriction_error', 'restrictions', $error);
+                $restrictionDenial = Decision::deny(DecisionReason::RestrictionError, $frame->state(), $frame->scope(), 'restrictions');
+            }
+            $restrictionDenial ??= $this->restrictions->validateKeys($frame, $restrictions, $trace);
         }
-        $restrictionDenial ??= $this->restrictions->validateKeys($frame, $restrictions, $trace);
 
         $decision = $denial ?? $this->boundary->decide($frame);
-        $trace->record('boundary', $decision?->reason->value ?? 'pass', null, null, [], $decision === null ? 'pass' : 'deny');
+
+        if ($trace->enabled) {
+            $trace->record('boundary', $decision?->reason->value ?? 'pass', null, null, [], $decision === null ? 'pass' : 'deny');
+        }
 
         if ($decision === null) {
             $decision = $this->before->decide($request, $frame, $trace);
-        } else {
+        } elseif ($trace->enabled) {
             $trace->record('before', 'skipped');
         }
 
@@ -94,19 +104,22 @@ final readonly class AccessPipeline
                 $frame = $frame->readAttempt->confirm($frame);
                 // A read that stayed inconsistent consumed no state.
                 $frame = $decision->reason === DecisionReason::ConsistencyError ? $frame->readAttempt?->discardedFrame($frame) ?? $frame : $frame;
-                $decision = $decision->allowed()
-                    ? Decision::allow($decision->reason, $frame->state(), $decision->scope, $decision->component, $decision->grants, $decision->message, $decision->status, $decision->code)
-                    : Decision::deny($decision->reason, $frame->state(), $decision->scope, $decision->component, $decision->message, $decision->status, $decision->code);
             } catch (Throwable $error) {
                 $confirmed = false;
                 $trace->error('state', 'source_error', 'dynamic_sources', $error);
                 $decision = Decision::failed(DecisionReason::SourceError, $frame->state(), $frame->scope(), 'dynamic_sources');
             }
         }
-        $decision = $decision->allowed()
-            ? Decision::allow($decision->reason, $frame->state(), $decision->scope, $decision->component, $decision->grants, $decision->message, $decision->status, $decision->code)
-            : Decision::deny($decision->reason, $frame->state(), $decision->scope, $decision->component, $decision->message, $decision->status, $decision->code);
-        $trace->record('state', $confirmed ? 'confirmed' : 'source_error', null, null, ['sources' => array_map(static fn (StateToken $state): array => $state->fields(), $frame->sourceStates)], $confirmed ? 'pass' : 'error');
+
+        if ($decision->state !== $frame->state()) {
+            $decision = $decision->allowed()
+                ? Decision::allow($decision->reason, $frame->state(), $decision->scope, $decision->component, $decision->grants, $decision->message, $decision->status, $decision->code)
+                : Decision::deny($decision->reason, $frame->state(), $decision->scope, $decision->component, $decision->message, $decision->status, $decision->code);
+        }
+
+        if ($trace->enabled) {
+            $trace->record('state', $confirmed ? 'confirmed' : 'source_error', null, null, ['sources' => array_map(static fn (StateToken $state): array => $state->fields(), $frame->sourceStates)], $confirmed ? 'pass' : 'error');
+        }
         $this->after->observe($request, $frame, $decision, $trace);
 
         return $decision;

@@ -21,11 +21,20 @@ final readonly class AccessScope
 
     public static function in(TenantRef $tenant, ?AssignmentScopeRef $context = null): self
     {
-        return new self($tenant, $context ?? AssignmentScopeRef::global());
+        $resolvedContext = $context ?? AssignmentScopeRef::global();
+
+        if ($tenant->isGlobal() && $resolvedContext->isGlobal()) {
+            /** @var self|null $global */
+            static $global = null;
+
+            return $global ??= new self(TenantRef::global(), AssignmentScopeRef::global());
+        }
+
+        return new self($tenant, $resolvedContext);
     }
 
     public function equals(self $other): bool
     {
-        return $this->tenant->equals($other->tenant) && $this->context->equals($other->context);
+        return $this === $other || ($this->tenant->equals($other->tenant) && $this->context->equals($other->context));
     }
 }
