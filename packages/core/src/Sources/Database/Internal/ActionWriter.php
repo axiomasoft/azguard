@@ -87,11 +87,11 @@ final readonly class ActionWriter
             && $existing->fields === $fields) {
             return [$existing, null];
         }
-        $this->mutation->table('permissions')->where('panel', $change->panel)->where('id', self::number($existing->id))->update([
+        $this->mutation->table('permissions')->where('panel', $change->panel)->where('id', GrantRows::parseRowId($existing->id, 'permission'))->update([
             'label' => $details->label, 'group' => $details->group, 'description' => $details->description, 'meta' => null,
             'updated_at' => $context->now->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s'),
         ]);
-        $after = $this->reload(self::number($existing->id));
+        $after = $this->reload(GrantRows::parseRowId($existing->id, 'permission'));
 
         return [$after, new ChangeEffect(EffectKind::Updated, $change->type, $existing, $after, self::eventId())];
     }
@@ -102,7 +102,7 @@ final readonly class ActionWriter
         if ($existing === null) {
             throw new UnknownPermissionException('Panel '.$change->panel.' has no dynamic permission "'.$name.'" in this tenant.');
         }
-        $this->mutation->table('permissions')->where('panel', $change->panel)->where('id', self::number($existing->id))->delete();
+        $this->mutation->table('permissions')->where('panel', $change->panel)->where('id', GrantRows::parseRowId($existing->id, 'permission'))->delete();
 
         return [$existing, new ChangeEffect(EffectKind::Deleted, $change->type, $existing, null, self::eventId())];
     }
@@ -110,17 +110,6 @@ final readonly class ActionWriter
     private function reload(int $id): PermissionRecord
     {
         return $this->reads->actionById($id) ?? throw new UnsupportedDirectWriteException('The written dynamic permission cannot be read back inside its mutation.');
-    }
-
-    private static function number(string $id): int
-    {
-        $numeric = substr($id, (int) strpos($id, ':') + 1);
-
-        if (preg_match('/\A[1-9][0-9]*\z/', $numeric) !== 1 || (string) (int) $numeric !== $numeric) {
-            throw new UnsupportedDirectWriteException('The permission id is outside the integer key range.');
-        }
-
-        return (int) $numeric;
     }
 
     private static function eventId(): string

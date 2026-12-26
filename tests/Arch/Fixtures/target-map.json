@@ -11412,6 +11412,38 @@
             "phase": "\u2014",
             "reason": "distinguish the live host partition from optional request candidates",
             "used_by": null
+        },
+        {
+            "current": null,
+            "current_path": null,
+            "kind": "class",
+            "lines": 490,
+            "current_marker": null,
+            "owner": "core",
+            "target": "AzGuard\\Sources\\Database\\Internal\\DatabaseAuthorityReader",
+            "target_path": "packages/core/src/Sources/Database/Internal/DatabaseAuthorityReader.php",
+            "marker": "internal",
+            "enum": null,
+            "action": "new",
+            "phase": "\u2014",
+            "reason": "extract hot-path database authority reading and fencing from DatabaseSource",
+            "used_by": null
+        },
+        {
+            "current": null,
+            "current_path": null,
+            "kind": "class",
+            "lines": 391,
+            "current_marker": null,
+            "owner": "core",
+            "target": "AzGuard\\Sources\\Database\\Internal\\DatabaseGrantInventory",
+            "target_path": "packages/core/src/Sources/Database/Internal/DatabaseGrantInventory.php",
+            "marker": "internal",
+            "enum": null,
+            "action": "new",
+            "phase": "\u2014",
+            "reason": "extract admin, CLI, and doctor grant inventory queries from DatabaseSource",
+            "used_by": null
         }
     ]
 }

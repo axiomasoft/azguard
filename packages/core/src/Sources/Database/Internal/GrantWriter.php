@@ -86,9 +86,10 @@ final readonly class GrantWriter
         $target = $this->reads->exact('role', $change->scope, $subject, $to->key(), $change->origin);
 
         if ($target === null) {
-            $this->mutation->table('role_grants')->where('panel', $change->panel)->where('id', self::number($source->id))
+            $sourceId = GrantRows::parseRowId($source->id);
+            $this->mutation->table('role_grants')->where('panel', $change->panel)->where('id', $sourceId)
                 ->update(['role' => $to->key(), 'updated_at' => $now]);
-            $after = $this->reload('role', self::number($source->id));
+            $after = $this->reload('role', $sourceId);
 
             return [$after, [new ChangeEffect(EffectKind::Updated, $change->type, $source, $after, self::eventId())]];
         }
@@ -97,12 +98,13 @@ final readonly class GrantWriter
         $until = $source->until === null || $target->until === null ? null : max($source->until, $target->until);
 
         if (! self::sameMoment($target->until, $until)) {
-            $this->mutation->table('role_grants')->where('panel', $change->panel)->where('id', self::number($target->id))
+            $targetId = GrantRows::parseRowId($target->id);
+            $this->mutation->table('role_grants')->where('panel', $change->panel)->where('id', $targetId)
                 ->update(['expires_at' => $until === null ? null : self::stamp($until), 'updated_at' => $now]);
-            $kept = $this->reload('role', self::number($target->id));
+            $kept = $this->reload('role', $targetId);
             $effects[] = new ChangeEffect(EffectKind::Updated, $change->type, $target, $kept, self::eventId());
         }
-        $this->mutation->table('role_grants')->where('panel', $change->panel)->where('id', self::number($source->id))->delete();
+        $this->mutation->table('role_grants')->where('panel', $change->panel)->where('id', GrantRows::parseRowId($source->id))->delete();
         $effects[] = new ChangeEffect(EffectKind::Deleted, $change->type, $source, null, self::eventId());
 
         return [$kept, $effects];
@@ -155,7 +157,7 @@ final readonly class GrantWriter
         if ($existing === null) {
             return [null, null];
         }
-        $this->mutation->table($kind.'_grants')->where('panel', $change->panel)->where('id', self::number($existing->id))->delete();
+        $this->mutation->table($kind.'_grants')->where('panel', $change->panel)->where('id', GrantRows::parseRowId($existing->id))->delete();
 
         return [$existing, new ChangeEffect(EffectKind::Deleted, $change->type, $existing, null, self::eventId(), $change->expired)];
     }
@@ -198,12 +200,13 @@ final readonly class GrantWriter
                 $columns[$field->name()] = $row['columns'][$field->name()] ?? null;
             }
         }
-        $this->mutation->table($kind.'_grants')->where('panel', $change->panel)->where('id', self::number($existing->id))->update([
+        $existingId = GrantRows::parseRowId($existing->id);
+        $this->mutation->table($kind.'_grants')->where('panel', $change->panel)->where('id', $existingId)->update([
             'expires_at' => $until === null ? null : self::stamp($until), ...$this->actor($change->actor), ...$columns,
             'meta' => $row['meta'] === [] ? null : json_encode($row['meta'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
             'updated_at' => self::stamp($context->now),
         ]);
-        $after = $this->reload($kind, self::number($existing->id));
+        $after = $this->reload($kind, $existingId);
 
         return [$after, new ChangeEffect(EffectKind::Updated, $change->type, $existing, $after, self::eventId())];
     }
@@ -258,17 +261,6 @@ final readonly class GrantWriter
         }
 
         return $one::class !== $other::class || ! $one->equals($other);
-    }
-
-    private static function number(string $id): int
-    {
-        $numeric = substr($id, (int) strpos($id, ':') + 1);
-
-        if (preg_match('/\A[1-9][0-9]*\z/', $numeric) !== 1 || (string) (int) $numeric !== $numeric) {
-            throw new UnsupportedDirectWriteException('The grant id is outside the integer key range.');
-        }
-
-        return (int) $numeric;
     }
 
     private static function eventId(): string
