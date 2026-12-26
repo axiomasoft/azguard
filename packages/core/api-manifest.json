@@ -259,6 +259,28 @@
             ]
         },
         {
+            "name": "replacePanel",
+            "visibility": "public",
+            "static": false,
+            "abstract": false,
+            "final": false,
+            "parameters": [
+                {
+                    "name": "provider",
+                    "type": "string",
+                    "byRef": false,
+                    "variadic": false,
+                    "hasDefault": false
+                }
+            ],
+            "return": "void",
+            "returnsReference": false,
+            "namedArguments": true,
+            "contracts": [
+                "@param class-string<PanelProvider> $provider"
+            ]
+        },
+        {
             "name": "sources",
             "visibility": "public",
             "static": false,
@@ -927,6 +949,28 @@
                 },
                 {
                     "name": "registerPanel",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "provider",
+                            "type": "string",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "void",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": [
+                        "@param class-string<PanelProvider> $provider"
+                    ]
+                },
+                {
+                    "name": "replacePanel",
                     "visibility": "public",
                     "static": false,
                     "abstract": false,
@@ -21422,6 +21466,18 @@
                     "contracts": []
                 },
                 {
+                    "name": "description",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "?string",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
+                {
                     "name": "entry",
                     "visibility": "public",
                     "static": false,
@@ -21591,6 +21647,20 @@
                     "returnsReference": false,
                     "namedArguments": true,
                     "contracts": []
+                },
+                {
+                    "name": "presentation",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "array",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": [
+                        "@return array<string, mixed>"
+                    ]
                 },
                 {
                     "name": "requiresRouteChecks",
@@ -22324,12 +22394,41 @@
                     ]
                 },
                 {
+                    "name": "reads",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "reads",
+                            "type": "AzGuard\\Panels\\Reads",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "static",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
+                {
                     "name": "requireRouteChecks",
                     "visibility": "public",
                     "static": false,
                     "abstract": false,
                     "final": false,
-                    "parameters": [],
+                    "parameters": [
+                        {
+                            "name": "require",
+                            "type": "bool",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": true,
+                            "default": "true"
+                        }
+                    ],
                     "return": "static",
                     "returnsReference": false,
                     "namedArguments": true,
@@ -22445,6 +22544,26 @@
                     ]
                 },
                 {
+                    "name": "stateRefresh",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "refresh",
+                            "type": "AzGuard\\Panels\\StateRefresh",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "static",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
+                {
                     "name": "subjectResolver",
                     "visibility": "public",
                     "static": false,
@@ -22503,6 +22622,39 @@
                             "hasDefault": false
                         }
                     ],
+                    "return": "static",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
+                {
+                    "name": "traceDecisions",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "trace",
+                            "type": "bool",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": true,
+                            "default": "true"
+                        }
+                    ],
+                    "return": "static",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
+                {
+                    "name": "withoutCache",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
                     "return": "static",
                     "returnsReference": false,
                     "namedArguments": true,
@@ -31434,6 +31586,28 @@
                 },
                 {
                     "name": "registerPanel",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "provider",
+                            "type": "string",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "void",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": [
+                        "@param class-string<PanelProvider> $provider"
+                    ]
+                },
+                {
+                    "name": "replacePanel",
                     "visibility": "public",
                     "static": false,
                     "abstract": false,

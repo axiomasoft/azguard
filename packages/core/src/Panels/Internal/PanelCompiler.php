@@ -94,6 +94,7 @@ final class PanelCompiler
     {
         $id = $recipe->panelId();
         $label = LayerPrecedence::resolved($recipe, PanelRecipe::LABEL)['value'] ?? null;
+        $description = LayerPrecedence::resolved($recipe, PanelRecipe::DESCRIPTION)['value'] ?? null;
         $tenants = LayerPrecedence::resolved($recipe, PanelRecipe::TENANTS)['value'] ?? TenantPolicy::none();
 
         if (! $tenants instanceof TenantPolicy) {
@@ -141,6 +142,8 @@ final class PanelCompiler
             healthChecks: $this->doctorChecks($recipe),
             options: $options,
             subjectResolver: $subjectResolver,
+            description: is_string($description) ? $description : null,
+            presentationOptions: $this->presentation($recipe),
         );
     }
 

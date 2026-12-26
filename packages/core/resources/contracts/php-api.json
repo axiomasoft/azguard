@@ -565,6 +565,26 @@
                     "return": "void",
                     "doc": []
                 },
+                "replacePanel": {
+                    "visibility": "public",
+                    "static": false,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [
+                        {
+                            "name": "provider",
+                            "type": "string",
+                            "by_reference": false,
+                            "variadic": false,
+                            "optional": false,
+                            "default": null,
+                            "flags": 0
+                        }
+                    ],
+                    "return": "void",
+                    "doc": []
+                },
                 "sources": {
                     "visibility": "public",
                     "static": false,
@@ -18994,6 +19014,16 @@
                     "return": "bool",
                     "doc": []
                 },
+                "description": {
+                    "visibility": "public",
+                    "static": false,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [],
+                    "return": "?string",
+                    "doc": []
+                },
                 "entry": {
                     "visibility": "public",
                     "static": false,
@@ -19132,6 +19162,16 @@
                     "by_reference": false,
                     "parameters": [],
                     "return": "?string",
+                    "doc": []
+                },
+                "presentation": {
+                    "visibility": "public",
+                    "static": false,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [],
+                    "return": "array",
                     "doc": []
                 },
                 "requiresRouteChecks": {
@@ -19815,13 +19855,43 @@
                     "return": "static",
                     "doc": []
                 },
+                "reads": {
+                    "visibility": "public",
+                    "static": false,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [
+                        {
+                            "name": "reads",
+                            "type": "AzGuard\\Panels\\Reads",
+                            "by_reference": false,
+                            "variadic": false,
+                            "optional": false,
+                            "default": null,
+                            "flags": 0
+                        }
+                    ],
+                    "return": "static",
+                    "doc": []
+                },
                 "requireRouteChecks": {
                     "visibility": "public",
                     "static": false,
                     "final": false,
                     "abstract": false,
                     "by_reference": false,
-                    "parameters": [],
+                    "parameters": [
+                        {
+                            "name": "require",
+                            "type": "bool",
+                            "by_reference": false,
+                            "variadic": false,
+                            "optional": true,
+                            "default": "true",
+                            "flags": 0
+                        }
+                    ],
                     "return": "static",
                     "doc": []
                 },
@@ -19925,6 +19995,26 @@
                     "return": "static",
                     "doc": []
                 },
+                "stateRefresh": {
+                    "visibility": "public",
+                    "static": false,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [
+                        {
+                            "name": "refresh",
+                            "type": "AzGuard\\Panels\\StateRefresh",
+                            "by_reference": false,
+                            "variadic": false,
+                            "optional": false,
+                            "default": null,
+                            "flags": 0
+                        }
+                    ],
+                    "return": "static",
+                    "doc": []
+                },
                 "subjectResolver": {
                     "visibility": "public",
                     "static": false,
@@ -19982,6 +20072,36 @@
                             "flags": 0
                         }
                     ],
+                    "return": "static",
+                    "doc": []
+                },
+                "traceDecisions": {
+                    "visibility": "public",
+                    "static": false,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [
+                        {
+                            "name": "trace",
+                            "type": "bool",
+                            "by_reference": false,
+                            "variadic": false,
+                            "optional": true,
+                            "default": "true",
+                            "flags": 0
+                        }
+                    ],
+                    "return": "static",
+                    "doc": []
+                },
+                "withoutCache": {
+                    "visibility": "public",
+                    "static": false,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [],
                     "return": "static",
                     "doc": []
                 },
@@ -25595,6 +25715,26 @@
                     "doc": []
                 },
                 "registerPanel": {
+                    "visibility": "public",
+                    "static": false,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [
+                        {
+                            "name": "provider",
+                            "type": "string",
+                            "by_reference": false,
+                            "variadic": false,
+                            "optional": false,
+                            "default": null,
+                            "flags": 0
+                        }
+                    ],
+                    "return": "void",
+                    "doc": []
+                },
+                "replacePanel": {
                     "visibility": "public",
                     "static": false,
                     "final": false,

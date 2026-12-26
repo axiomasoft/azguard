@@ -80,6 +80,16 @@ final class AzGuard
     }
 
     /**
+     * Replaces a previously registered panel provider sharing the same panel id.
+     *
+     * @param  class-string<PanelProvider>  $provider
+     */
+    public function replacePanel(string $provider): void
+    {
+        $this->container()->make(PanelRegistry::class)->replace($provider);
+    }
+
+    /**
      * Adds to one panel on behalf of its provider. An id nobody registered is reported when the panels are compiled.
      *
      * @param  Closure(PanelBuilder): mixed  $callback

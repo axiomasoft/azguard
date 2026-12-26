@@ -205,9 +205,9 @@ final class PanelBuilder
      *
      * @throws RegistryFrozenException
      */
-    public function requireRouteChecks(): static
+    public function requireRouteChecks(bool $require = true): static
     {
-        return $this->record(PanelRecipe::REQUIRE_ROUTE_CHECKS, true);
+        return $this->record(PanelRecipe::REQUIRE_ROUTE_CHECKS, $require);
     }
 
     /**
@@ -492,6 +492,26 @@ final class PanelBuilder
     }
 
     /**
+     * Disables cross-request permission-set caching for this panel, overriding any configured default store.
+     *
+     * @throws RegistryFrozenException
+     */
+    public function withoutCache(): static
+    {
+        return $this->record(PanelSettings::CACHE_STORE, null);
+    }
+
+    /**
+     * Whether every authorization check dispatches a decision trace event for diagnostics.
+     *
+     * @throws RegistryFrozenException
+     */
+    public function traceDecisions(bool $trace = true): static
+    {
+        return $this->record(PanelSettings::TRACE_DECISIONS, $trace);
+    }
+
+    /**
      * Which connection decisions read from and how often the state version is re-read.
      *
      * @throws RegistryFrozenException
@@ -499,6 +519,26 @@ final class PanelBuilder
     public function consistency(Reads $reads = Reads::Primary, StateRefresh $refresh = StateRefresh::Request): static
     {
         return $this->record(PanelSettings::READS, $reads)->record(PanelSettings::STATE_REFRESH, $refresh);
+    }
+
+    /**
+     * Sets which database connection authorization decisions read from without setting `stateRefresh()`.
+     *
+     * @throws RegistryFrozenException
+     */
+    public function reads(Reads $reads): static
+    {
+        return $this->record(PanelSettings::READS, $reads);
+    }
+
+    /**
+     * Sets how often the panel state version is re-read without setting `reads()`.
+     *
+     * @throws RegistryFrozenException
+     */
+    public function stateRefresh(StateRefresh $refresh): static
+    {
+        return $this->record(PanelSettings::STATE_REFRESH, $refresh);
     }
 
     public function tenants(TenantPolicy $policy): static
