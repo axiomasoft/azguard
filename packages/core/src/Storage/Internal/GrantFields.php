@@ -44,14 +44,14 @@ final readonly class GrantFields
             throw new DefinitionException('Grant fields require a grant model.');
         }
 
-        return self::forModel($instance, $panelFields, $decisionFields);
+        return self::fromGrantModel($instance, $panelFields, $decisionFields);
     }
 
     /**
      * @param  list<Field>  $panelFields
      * @param  list<string>  $decisionFields
      */
-    public static function forModel(RoleGrant|PermissionGrant $instance, array $panelFields = [], array $decisionFields = []): self
+    public static function fromGrantModel(RoleGrant|PermissionGrant $instance, array $panelFields = [], array $decisionFields = []): self
     {
         $modelFields = $instance::azguardFields();
 

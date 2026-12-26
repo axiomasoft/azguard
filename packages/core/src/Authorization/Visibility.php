@@ -114,7 +114,6 @@ final readonly class Visibility
         $tenantPredicate = $this->tenantPredicate($query, $frame);
         $contributions = $definition->authority === PermissionAuthority::Grants ? $sourceRead->selections($request, $frame, $mapping?->definition->type()) : [];
         $frame = $sourceRead->consumedFrame($frame);
-        $compiler->constrain($query, P::pass());
         // Assemble on a detached group so an unsupported sibling never mutates the caller.
         $group = $query->getModel()->newModelQuery();
 
@@ -159,42 +158,99 @@ final readonly class Visibility
             $this->restrictions($authority, $request, $frame, $compiler);
         } else {
             $branches = [];
+            $permissionLocal = $request->permission()->local();
+            $roleIndex = $catalog->roleIndex();
+            $roleCovers = [];
+            $grantConditions = $panel->grantConditions();
+            $hasRestrictions = $panel->restrictions() !== [];
+            $unconditionalGlobal = $mapping === null && $grantConditions === [];
+            $seenGlobalOrdinary = false;
+            $seenGlobalAdmin = false;
+            $isolatedMode = ($panel->scopeDeclaration()->mode ?? AssignmentScopeMode::None) === AssignmentScopeMode::Isolated;
+            $tenant = $frame->scope()->tenant;
+            $frameContext = $frame->scope()->context;
+            $frameContextIsGlobal = $frameContext->isGlobal();
+            $modelClass = $query->getModel()::class;
+
             foreach ($contributions as [$source, $item, $everyContext]) {
-                [$roleDefinition, $reason] = ContributionQualifier::qualify($source, $item, $catalog, $panel, $frame->scope()->tenant, $now);
+                [$roleDefinition, $reason] = ContributionQualifier::qualify($source, $item, $catalog, $panel, $tenant, $now);
 
                 if ($reason !== null) {
                     continue;
                 }
                 $ref = $item->scope->context;
-                $fixed = $everyContext;
+                $refIsGlobal = $ref->isGlobal();
 
-                if ($ref->isGlobal() && $mapping !== null && ($panel->scopeDeclaration()->mode ?? AssignmentScopeMode::None) === AssignmentScopeMode::Isolated && ! $fixed) {
+                if ($refIsGlobal && $mapping !== null && $isolatedMode && ! $everyContext) {
                     continue;
                 }
 
-                if (! $ref->isGlobal() && (! $frame->scope()->context->isGlobal() && ! $ref->equals($frame->scope()->context))) {
+                if (! $refIsGlobal && (! $frameContextIsGlobal && ! $ref->equals($frameContext))) {
                     continue;
+                }
+
+                if (! $refIsGlobal && $mapping === null) {
+                    throw new VisibilityNotSupportedException('unexpected_scoped_witness');
                 }
 
                 $admin = $item instanceof RoleContribution && ($roleDefinition['super_admin'] ?? false);
-                $covers = $item instanceof Grant ? PatternMatcher::coversValidated($item->pattern->local(), $request->permission()->local())
-                    : array_filter($roleDefinition['permissions'] ?? [], static fn (string $pattern): bool => PatternMatcher::coversValidated($pattern, $request->permission()->local())) !== [];
+                $covers = self::coversPermission($permissionLocal, $item, $roleDefinition, $roleIndex, $roleCovers);
+
+                if ($unconditionalGlobal) {
+                    if (! $admin && ! $covers) {
+                        continue;
+                    }
+
+                    if (! $hasRestrictions) {
+                        if ($branches !== []) {
+                            continue;
+                        }
+                        $branch = $query->getModel()->newModelQuery();
+                        $branch->getQuery()->whereRaw('1 = 1');
+                        $branches[] = $branch;
+
+                        continue;
+                    }
+
+                    if ($admin) {
+                        if ($seenGlobalAdmin) {
+                            continue;
+                        }
+                        $seenGlobalAdmin = true;
+                    } else {
+                        if ($seenGlobalOrdinary) {
+                            continue;
+                        }
+                        $seenGlobalOrdinary = true;
+                    }
+
+                    $branch = $query->getModel()->newModelQuery();
+                    $branch->getQuery()->whereRaw('1 = 1');
+                    $this->restrictions($branch, $request, $frame->withRowAuthority($admin), $compiler);
+                    $branches[] = $branch;
+
+                    continue;
+                }
+
                 // Conditions and role eligibility qualify each live contribution before permission matching.
                 $role = $roleDefinition === null ? null : Narrow::instance($this->container->make($roleDefinition['class']), BaseRole::class, 'role');
-                $branchFrame = ($ref->isGlobal() ? $frame : $frame->withScope(AccessScope::in($frame->scope()->tenant, $ref)))->forContribution($item, $role);
+                $branchFrame = ($refIsGlobal ? $frame : $frame->withScope(AccessScope::in($tenant, $ref)))->forContribution($item, $role);
                 $branch = $query->getModel()->newModelQuery();
 
                 if ($mapping !== null) {
                     $mapping->constrain($branch, $mapping->query($request, $branchFrame));
-                } elseif (! $ref->isGlobal()) {
-                    throw new VisibilityNotSupportedException('unexpected_scoped_witness');
                 }
                 $conditions = [];
-                foreach ($panel->grantConditions() as $declared) {
+                foreach ($grantConditions as $declared) {
                     $condition = is_string($declared) ? $this->container->make($declared) : $declared;
-                    $conditions[] = $this->predicate($condition, $request, $branchFrame, $query->getModel()::class, $item);
+                    $conditions[] = $this->predicate($condition, $request, $branchFrame, $modelClass, $item);
                 }
-                $compiler->constrain($branch, P::branch($item, P::all(...$conditions)));
+
+                if ($conditions !== []) {
+                    $compiler->constrain($branch, P::branch($item, P::all(...$conditions)));
+                } elseif ($branch->getQuery()->wheres === []) {
+                    $branch->getQuery()->whereRaw('1 = 1');
+                }
 
                 if (! $admin && ! $covers) {
                     continue;
@@ -204,14 +260,56 @@ final readonly class Visibility
                 $branches[] = $branch;
             }
             $this->orBranches($authority->getQuery(), array_map(static fn (Builder $branch): QueryBuilder => $branch->getQuery(), $branches));
-            $compiler->constrain($authority, P::not($policy->outcome('deny')));
+
+            if ($binding !== null) {
+                $compiler->constrain($authority, P::not($policy->outcome('deny')));
+            }
         }
         $group->getQuery()->addNestedWhereQuery($authority->getQuery());
         $sourceRead->confirm($frame);
-        $query->getQuery()->addNestedWhereQuery($group->getQuery());
 
-        // Context relations also contribute native constraints after predicate compilation.
-        return $compiler->constrain($query, P::pass());
+        // Validate host query, isolate host raw ORs, verify correlated relation subqueries, and attach the authority group.
+        return $compiler->attachGroup($query, $group->getQuery());
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $roleDefinition
+     * @param  array<string, array{exact_map: array<string, true>, wildcards: list<string>, scope_types: array<string, true>, is_automatic: bool}>  $roleIndex
+     * @param  array<string, bool>  $roleCovers
+     */
+    private static function coversPermission(string $permission, Grant|RoleContribution $item, ?array $roleDefinition, array $roleIndex, array &$roleCovers): bool
+    {
+        if ($item instanceof Grant) {
+            return PatternMatcher::coversValidated($item->pattern->local(), $permission);
+        }
+
+        if ($roleDefinition === null || ! is_string($roleDefinition['key'] ?? null)) {
+            return false;
+        }
+
+        $roleKey = $roleDefinition['key'];
+
+        if (array_key_exists($roleKey, $roleCovers)) {
+            return $roleCovers[$roleKey];
+        }
+
+        $lookup = $roleIndex[$roleKey] ?? null;
+
+        if ($lookup === null) {
+            return $roleCovers[$roleKey] = false;
+        }
+
+        if (isset($lookup['exact_map'][$permission])) {
+            return $roleCovers[$roleKey] = true;
+        }
+
+        foreach ($lookup['wildcards'] as $pattern) {
+            if (PatternMatcher::coversValidated($pattern, $permission)) {
+                return $roleCovers[$roleKey] = true;
+            }
+        }
+
+        return $roleCovers[$roleKey] = false;
     }
 
     /** @param list<QueryBuilder> $branches */

@@ -473,7 +473,7 @@ final readonly class DatabaseAuthorityReader
         }
 
         $target = $kind === 'role_grant' ? FieldTarget::RoleGrant : FieldTarget::PermissionGrant;
-        $fields = GrantFields::forModel($model, $context->panel()->fields($target), $this->fields[$kind]);
+        $fields = GrantFields::fromGrantModel($model, $context->panel()->fields($target), $this->fields[$kind]);
 
         return [
             'model' => $model,
