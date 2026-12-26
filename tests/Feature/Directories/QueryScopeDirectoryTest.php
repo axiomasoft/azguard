@@ -250,3 +250,18 @@ it('searches nothing for an external definition without a query', function (): v
         ->and($directory->describe(AssignmentScopeRef::of('external.project', 1), $lookup)?->label)->toBe('1')
         ->and($directory->describe(AssignmentScopeRef::of('external.project', 2), $lookup))->toBeNull();
 });
+
+it('rejects search columns ending with a newline', function (): void {
+    $newlineModel = new class extends Model
+    {
+        /** @return list<string> */
+        public static function azguardSearchColumns(): array
+        {
+            return ["name\n"];
+        }
+    };
+
+    $scopeSearch = new ReflectionMethod(QueryScopeDirectory::class, 'searchColumns');
+
+    expect(fn () => $scopeSearch->invoke(null, $newlineModel))->toThrow(DefinitionException::class);
+});

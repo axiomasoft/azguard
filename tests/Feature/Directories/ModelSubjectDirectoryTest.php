@@ -12,7 +12,6 @@ use AzGuard\Kernel\Identity\SubjectRef;
 use AzGuard\Kernel\Identity\TenantRef;
 use AzGuard\Panels\Panel;
 use AzGuard\Panels\PanelBuilder;
-use AzGuard\Scopes\Internal\QueryScopeDirectory;
 use AzGuard\Tenancy\TenantPolicy;
 use AzGuard\Tests\Feature\Directories\Support\FixtureSubjectDirectory;
 use AzGuard\Tests\Feature\Directories\Support\Lookups;
@@ -154,10 +153,6 @@ it('refuses search columns that are not plain column names or end with a newline
 
     expect(fn () => DirectoryResolver::for($panel, app())->subjects('dir.unsafe')->search('x', $lookup, 5))->toThrow(DefinitionException::class)
         ->and(fn () => ModelLookup::searchColumns($newlineModel))->toThrow(DefinitionException::class);
-
-    $scopeSearch = new ReflectionMethod(QueryScopeDirectory::class, 'searchColumns');
-
-    expect(fn () => $scopeSearch->invoke(null, $newlineModel))->toThrow(DefinitionException::class);
 });
 
 it('keeps a custom subject directory declared with for() and selects the default for the others', function (): void {
