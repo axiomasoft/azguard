@@ -259,6 +259,28 @@
             ]
         },
         {
+            "name": "replacePanel",
+            "visibility": "public",
+            "static": false,
+            "abstract": false,
+            "final": false,
+            "parameters": [
+                {
+                    "name": "provider",
+                    "type": "string",
+                    "byRef": false,
+                    "variadic": false,
+                    "hasDefault": false
+                }
+            ],
+            "return": "void",
+            "returnsReference": false,
+            "namedArguments": true,
+            "contracts": [
+                "@param class-string<PanelProvider> $provider"
+            ]
+        },
+        {
             "name": "sources",
             "visibility": "public",
             "static": false,
@@ -927,6 +949,28 @@
                 },
                 {
                     "name": "registerPanel",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "provider",
+                            "type": "string",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "void",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": [
+                        "@param class-string<PanelProvider> $provider"
+                    ]
+                },
+                {
+                    "name": "replacePanel",
                     "visibility": "public",
                     "static": false,
                     "abstract": false,
@@ -8210,6 +8254,122 @@
             ]
         },
         {
+            "name": "AzGuard\\Contracts\\Sources\\BatchesGrants",
+            "publication": "spi-implement",
+            "since": "1.0",
+            "kind": "interface",
+            "final": false,
+            "abstract": false,
+            "readonly": false,
+            "parent": null,
+            "interfaces": [
+                "AzGuard\\Contracts\\Sources\\ProvidesGrants",
+                "AzGuard\\Contracts\\Sources\\Source"
+            ],
+            "namedArguments": true,
+            "contracts": [],
+            "constants": [],
+            "properties": [],
+            "methods": [
+                {
+                    "name": "grantsMany",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "subjects",
+                            "type": "array",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        },
+                        {
+                            "name": "scopes",
+                            "type": "array",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        },
+                        {
+                            "name": "context",
+                            "type": "AzGuard\\Contracts\\Authorization\\EvaluationContext",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "array",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": [
+                        "@param list<SubjectRef> $subjects",
+                        "@param list<AccessScope> $scopes",
+                        "@return array<string, iterable<Grant>>"
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "AzGuard\\Contracts\\Sources\\BatchesRoleGrants",
+            "publication": "spi-implement",
+            "since": "1.0",
+            "kind": "interface",
+            "final": false,
+            "abstract": false,
+            "readonly": false,
+            "parent": null,
+            "interfaces": [
+                "AzGuard\\Contracts\\Sources\\ProvidesRoleGrants",
+                "AzGuard\\Contracts\\Sources\\Source"
+            ],
+            "namedArguments": true,
+            "contracts": [],
+            "constants": [],
+            "properties": [],
+            "methods": [
+                {
+                    "name": "roleGrantsMany",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "subjects",
+                            "type": "array",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        },
+                        {
+                            "name": "scopes",
+                            "type": "array",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        },
+                        {
+                            "name": "context",
+                            "type": "AzGuard\\Contracts\\Authorization\\EvaluationContext",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "array",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": [
+                        "@param list<SubjectRef> $subjects",
+                        "@param list<AccessScope> $scopes",
+                        "@return array<string, iterable<RoleContribution>>"
+                    ]
+                }
+            ]
+        },
+        {
             "name": "AzGuard\\Contracts\\Sources\\ChecksHealth",
             "publication": "spi-implement",
             "since": "1.0",
@@ -8446,6 +8606,45 @@
                         }
                     ],
                     "return": "?AzGuard\\Contracts\\Sources\\AssignmentScopeSelection",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                }
+            ]
+        },
+        {
+            "name": "AzGuard\\Contracts\\Sources\\PanelAwareSource",
+            "publication": "spi-implement",
+            "since": "1.0",
+            "kind": "interface",
+            "final": false,
+            "abstract": false,
+            "readonly": false,
+            "parent": null,
+            "interfaces": [
+                "AzGuard\\Contracts\\Sources\\Source"
+            ],
+            "namedArguments": true,
+            "contracts": [],
+            "constants": [],
+            "properties": [],
+            "methods": [
+                {
+                    "name": "bindPanel",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "panel",
+                            "type": "string",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "void",
                     "returnsReference": false,
                     "namedArguments": true,
                     "contracts": []
@@ -8912,6 +9111,52 @@
                         "@param list<class-string<Source>> $capabilities capability interfaces the source implements",
                         "@param array<string, list<Field>> $fields grant fields of the models the source stores, by `FieldTarget` value"
                     ]
+                }
+            ]
+        },
+        {
+            "name": "AzGuard\\Contracts\\Sources\\ValidatesCatalog",
+            "publication": "spi-implement",
+            "since": "1.0",
+            "kind": "interface",
+            "final": false,
+            "abstract": false,
+            "readonly": false,
+            "parent": null,
+            "interfaces": [
+                "AzGuard\\Contracts\\Sources\\Source"
+            ],
+            "namedArguments": true,
+            "contracts": [],
+            "constants": [],
+            "properties": [],
+            "methods": [
+                {
+                    "name": "validateCatalog",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "panel",
+                            "type": "AzGuard\\Panels\\Panel",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        },
+                        {
+                            "name": "catalog",
+                            "type": "AzGuard\\Contracts\\Catalog\\PermissionCatalog",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "void",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
                 }
             ]
         },
@@ -9863,6 +10108,35 @@
                     "final": false,
                     "parameters": [],
                     "return": "AzGuard\\Kernel\\Identity\\TenantRef",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                }
+            ]
+        },
+        {
+            "name": "AzGuard\\Contracts\\Tenancy\\MapsTenant",
+            "publication": "spi-implement",
+            "since": "1.0",
+            "kind": "interface",
+            "final": false,
+            "abstract": false,
+            "readonly": false,
+            "parent": null,
+            "interfaces": [],
+            "namedArguments": true,
+            "contracts": [],
+            "constants": [],
+            "properties": [],
+            "methods": [
+                {
+                    "name": "azguardTenantColumn",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "string",
                     "returnsReference": false,
                     "namedArguments": true,
                     "contracts": []
@@ -21192,6 +21466,18 @@
                     "contracts": []
                 },
                 {
+                    "name": "description",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "?string",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
+                {
                     "name": "entry",
                     "visibility": "public",
                     "static": false,
@@ -21363,6 +21649,20 @@
                     "contracts": []
                 },
                 {
+                    "name": "presentation",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "array",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": [
+                        "@return array<string, mixed>"
+                    ]
+                },
+                {
                     "name": "requiresRouteChecks",
                     "visibility": "public",
                     "static": false,
@@ -21444,6 +21744,20 @@
                     "namedArguments": true,
                     "contracts": [
                         "@return list<class-string<Model>>"
+                    ]
+                },
+                {
+                    "name": "subjectResolver",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "AzGuard\\Contracts\\Subjects\\SubjectResolver|string|null",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": [
+                        "@return SubjectResolver|class-string<SubjectResolver>|null"
                     ]
                 },
                 {
@@ -22080,12 +22394,41 @@
                     ]
                 },
                 {
+                    "name": "reads",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "reads",
+                            "type": "AzGuard\\Panels\\Reads",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "static",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
+                {
                     "name": "requireRouteChecks",
                     "visibility": "public",
                     "static": false,
                     "abstract": false,
                     "final": false,
-                    "parameters": [],
+                    "parameters": [
+                        {
+                            "name": "require",
+                            "type": "bool",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": true,
+                            "default": "true"
+                        }
+                    ],
                     "return": "static",
                     "returnsReference": false,
                     "namedArguments": true,
@@ -22201,6 +22544,48 @@
                     ]
                 },
                 {
+                    "name": "stateRefresh",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "refresh",
+                            "type": "AzGuard\\Panels\\StateRefresh",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "static",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
+                {
+                    "name": "subjectResolver",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "resolver",
+                            "type": "AzGuard\\Contracts\\Subjects\\SubjectResolver|string",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "static",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": [
+                        "@param SubjectResolver|class-string<SubjectResolver> $resolver"
+                    ]
+                },
+                {
                     "name": "tenantResolvers",
                     "visibility": "public",
                     "static": false,
@@ -22237,6 +22622,39 @@
                             "hasDefault": false
                         }
                     ],
+                    "return": "static",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
+                {
+                    "name": "traceDecisions",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "trace",
+                            "type": "bool",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": true,
+                            "default": "true"
+                        }
+                    ],
+                    "return": "static",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
+                {
+                    "name": "withoutCache",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
                     "return": "static",
                     "returnsReference": false,
                     "namedArguments": true,
@@ -25649,6 +26067,7 @@
                 "AzGuard\\Contracts\\Sources\\DescribesSchema",
                 "AzGuard\\Contracts\\Sources\\FencesReads",
                 "AzGuard\\Contracts\\Sources\\FiltersQueries",
+                "AzGuard\\Contracts\\Sources\\PanelAwareSource",
                 "AzGuard\\Contracts\\Sources\\ProvidesGrants",
                 "AzGuard\\Contracts\\Sources\\ProvidesPermissions",
                 "AzGuard\\Contracts\\Sources\\ProvidesRoleGrants",
@@ -25682,6 +26101,26 @@
                         }
                     ],
                     "return": "AzGuard\\Changes\\ChangeResult",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
+                {
+                    "name": "bindPanel",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "panel",
+                            "type": "string",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "void",
                     "returnsReference": false,
                     "namedArguments": true,
                     "contracts": []
@@ -26615,14 +27054,36 @@
             "interfaces": [
                 "AzGuard\\Contracts\\Sources\\DescribesSchema",
                 "AzGuard\\Contracts\\Sources\\FiltersQueries",
+                "AzGuard\\Contracts\\Sources\\PanelAwareSource",
                 "AzGuard\\Contracts\\Sources\\ProvidesRoleGrants",
-                "AzGuard\\Contracts\\Sources\\Source"
+                "AzGuard\\Contracts\\Sources\\Source",
+                "AzGuard\\Contracts\\Sources\\ValidatesCatalog"
             ],
             "namedArguments": true,
             "contracts": [],
             "constants": [],
             "properties": [],
             "methods": [
+                {
+                    "name": "bindPanel",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "panel",
+                            "type": "string",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "void",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
                 {
                     "name": "contextsCovering",
                     "visibility": "public",
@@ -26793,6 +27254,33 @@
                         "@param list<AccessScope> $scopes",
                         "@return list<RoleContribution>"
                     ]
+                },
+                {
+                    "name": "validateCatalog",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "panel",
+                            "type": "AzGuard\\Panels\\Panel",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        },
+                        {
+                            "name": "catalog",
+                            "type": "AzGuard\\Contracts\\Catalog\\PermissionCatalog",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "void",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
                 },
                 {
                     "name": "volatility",
@@ -30445,6 +30933,42 @@
                     "contracts": []
                 },
                 {
+                    "name": "directory",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "directory",
+                            "type": "string",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "self",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": [
+                        "@param class-string<TenantDirectory> $directory"
+                    ]
+                },
+                {
+                    "name": "directoryClass",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "?string",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": [
+                        "@return class-string<TenantDirectory>|null"
+                    ]
+                },
+                {
                     "name": "globalRoles",
                     "visibility": "public",
                     "static": false,
@@ -31062,6 +31586,28 @@
                 },
                 {
                     "name": "registerPanel",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "provider",
+                            "type": "string",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "void",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": [
+                        "@param class-string<PanelProvider> $provider"
+                    ]
+                },
+                {
+                    "name": "replacePanel",
                     "visibility": "public",
                     "static": false,
                     "abstract": false,

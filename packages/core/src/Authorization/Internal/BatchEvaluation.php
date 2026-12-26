@@ -177,7 +177,7 @@ final readonly class BatchEvaluation
     public function prepareQualification(BatchInputs $batch, array $requests, DateTimeImmutable $now, bool $loadSubjects): array
     {
         if ($loadSubjects) {
-            $batch->loadSubjects($requests, null);
+            $batch->loadSubjects($requests, null, $this->container->make(ModelSubjectResolver::class));
         }
 
         /** @var list<array{request: AccessRequest, catalog: PanelCatalog, definition: ?PermissionDefinition, frame: EvaluationFrame, trace: Trace}> $raw */
@@ -255,7 +255,7 @@ final readonly class BatchEvaluation
      */
     private function prepare(BatchInputs $batch, array $requests, ?ActorRef $actor, DateTimeImmutable $now, Closure $enter, Closure $leave): array
     {
-        $batch->loadSubjects($requests, $actor);
+        $batch->loadSubjects($requests, $actor, $this->container->make(ModelSubjectResolver::class));
         $raw = [];
         $witnesses = [];
         foreach ($requests as $i => [$panel, $request]) {

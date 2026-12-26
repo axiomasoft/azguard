@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AzGuard\Laravel\Gate;
 
 use AzGuard\Authorization\Internal\Authorizer;
+use AzGuard\Authorization\Internal\ModelSubjectResolver;
 use AzGuard\Contracts\Scopes\ProvidesAssignmentScope;
 use AzGuard\Exceptions\Changes\UnknownPermissionException;
 use AzGuard\Kernel\Decision\AccessRequest;
@@ -14,6 +15,7 @@ use AzGuard\Kernel\Identity\AssignmentScopeRef;
 use AzGuard\Kernel\Identity\SubjectRef;
 use AzGuard\Panels\Internal\PanelRegistry;
 use AzGuard\Panels\Internal\PanelResolver;
+use AzGuard\Panels\Panel;
 use AzGuard\Support\ModelKey;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\Container\Container;
@@ -42,16 +44,29 @@ final readonly class GateBridge
             $resolver = $this->container->make(PanelResolver::class);
             $registry = $this->container->make(PanelRegistry::class);
             $authorizer = $this->container->make(Authorizer::class);
+            $subjects = $this->container->make(ModelSubjectResolver::class);
             $subject = $user instanceof Model || $user instanceof SubjectRef ? $user : null;
             $resource = $arguments[0] ?? null;
             $model = $resource instanceof Model ? $resource::class
                 : (is_string($resource) && is_subclass_of($resource, Model::class) ? $resource : null);
             $owner = $resolver->owner($ability, $subject, $model);
 
+            if ($owner === null && $user !== null && $subject === null) {
+                [$owner, $subject] = $this->resolveCustomSubject($user, $ability, $model, $resolver, $registry, $subjects);
+            }
+
             if ($owner === null) {
                 return null;
             }
             $owned = true;
+
+            if ($subject === null && $user !== null) {
+                $custom = $subjects->custom($owner);
+
+                if ($custom !== null) {
+                    $subject = $custom->resolve($user);
+                }
+            }
 
             if ($subject === null) {
                 throw new InvalidArgumentException('Owned abilities require an accepted subject.');
@@ -74,7 +89,9 @@ final readonly class GateBridge
             if ($model !== null && $definition?->resourceModel !== null && ! is_a($model, $definition->resourceModel, true)) {
                 throw new InvalidArgumentException('Resource class does not match the permission binding.');
             }
-            $ref = $subject instanceof SubjectRef ? $subject : SubjectRef::of($subject->getMorphClass(), ModelKey::of($subject));
+            $ref = $subject instanceof SubjectRef
+                ? $subject
+                : ($panel->subjectResolver() !== null ? $subjects->resolveSubject($panel, $subject) : SubjectRef::of($subject->getMorphClass(), ModelKey::of($subject)));
             $context = $arguments[1] ?? null;
             $request = AccessRequest::for($ref, $key);
 
@@ -116,5 +133,41 @@ final readonly class GateBridge
             : Response::deny($decision->message, $decision->code ?? $decision->reason->value);
 
         return $response->withStatus($decision->status);
+    }
+
+    /** @return array{?Panel, ?SubjectRef} */
+    private function resolveCustomSubject(
+        object $user,
+        string $ability,
+        ?string $model,
+        PanelResolver $resolver,
+        PanelRegistry $registry,
+        ModelSubjectResolver $subjects,
+    ): array {
+        foreach ($registry->all() as $candidate) {
+            $custom = $subjects->custom($candidate);
+
+            if ($custom === null) {
+                continue;
+            }
+
+            try {
+                $ref = $custom->resolve($user);
+            } catch (Throwable) {
+                continue;
+            }
+
+            if (! $candidate->accepts($ref)) {
+                continue;
+            }
+
+            $owner = $resolver->owner($ability, $ref, $model);
+
+            if ($owner !== null) {
+                return [$owner, $ref];
+            }
+        }
+
+        return [null, null];
     }
 }

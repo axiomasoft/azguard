@@ -33,7 +33,7 @@ final readonly class CacheIntegrity implements DoctorCheck
             try {
                 AzGuardConfig::memoLimit($name, $this->config->get('azguard.cache.'.$name, 1024));
             } catch (Throwable) {
-                yield DoctorFinding::error('cache.memory', 'Set both cache memory limits to integers between 1 and 1024.');
+                yield DoctorFinding::error('cache.memory', 'Set both cache memory limits to integers between 0 and 1024.');
 
                 break;
             }

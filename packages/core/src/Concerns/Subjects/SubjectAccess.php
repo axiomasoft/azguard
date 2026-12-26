@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AzGuard\Concerns\Subjects;
 
 use AzGuard\Authorization\Internal\Authorizer;
+use AzGuard\Authorization\Internal\ModelSubjectResolver;
 use AzGuard\Authorization\Internal\Pipeline\Stages\BoundaryStage;
 use AzGuard\Changes\Change;
 use AzGuard\Changes\ChangeResult;
@@ -80,15 +81,24 @@ final readonly class SubjectAccess
         private string $origin = IdentityCodec::DEFAULT_ORIGIN,
         private bool $primaryRequested = false,
     ) {
-        if (! $panel->accepts($subject)) {
-            throw new SubjectNotAcceptedException('The subject is not a subject of panel "'.$panel->id().'".');
+        if ($subject instanceof Model && $panel->subjectResolver() !== null) {
+            $resolved = $panel->sourceContainer()->make(ModelSubjectResolver::class)->resolveSubject($panel, $subject);
+
+            if (! $panel->accepts($resolved)) {
+                throw new SubjectNotAcceptedException('The subject is not a subject of panel "'.$panel->id().'".');
+            }
+        } else {
+            if (! $panel->accepts($subject)) {
+                throw new SubjectNotAcceptedException('The subject is not a subject of panel "'.$panel->id().'".');
+            }
+            $resolved = $subject instanceof SubjectRef ? $subject : SubjectRef::of($subject->getMorphClass(), ModelKey::of($subject));
         }
         IdentityCodec::assertSourceLabel($origin);
 
         if ($tenant !== null && ! $tenant->isGlobal() && $tenant->type() !== $panel->tenants()->definition()?->type()) {
             throw new TenantMismatchException('Panel '.$panel->id().' does not take tenants of the type "'.$tenant->type().'".');
         }
-        $this->ref = $subject instanceof SubjectRef ? $subject : SubjectRef::of($subject->getMorphClass(), ModelKey::of($subject));
+        $this->ref = $resolved;
     }
 
     public function panel(): Panel
@@ -161,7 +171,7 @@ final readonly class SubjectAccess
         $abilities = [];
         foreach ($this->decisions($permissions, $on, null) as $i => $allowed) {
             $permission = $permissions[$i];
-            $abilities[is_string($permission) ? $permission : $this->name($this->authorizer()->resolve($this->subject, $permission, $this->panel->id())[1]->local())] = $allowed;
+            $abilities[is_string($permission) ? $permission : $this->name($this->authorizer()->resolve($this->panel->subjectResolver() !== null ? $this->ref : $this->subject, $permission, $this->panel->id())[1]->local())] = $allowed;
         }
 
         return $abilities;
@@ -362,13 +372,13 @@ final readonly class SubjectAccess
      */
     private function select(array $permissions, array $roles, ?string $guard): void
     {
-        $this->resolver()->select($this->subject, $permissions, $roles, $guard === null ? [$this->panel->id()] : [$this->panel->id(), $guard]);
+        $this->resolver()->select($this->panel->subjectResolver() !== null ? $this->ref : $this->subject, $permissions, $roles, $guard === null ? [$this->panel->id()] : [$this->panel->id(), $guard]);
     }
 
     private function request(string|UnitEnum $permission, Model|AssignmentScopeRef|null $on, ?string $guard): AccessRequest
     {
         $this->select([$permission], [], $guard);
-        [, $key] = $this->authorizer()->resolve($this->subject, $permission, $this->panel->id());
+        [, $key] = $this->authorizer()->resolve($this->panel->subjectResolver() !== null ? $this->ref : $this->subject, $permission, $this->panel->id());
         $request = AccessRequest::for($this->ref, $key);
         $request = $this->primaryRequested ? $request->onPrimary() : $request;
 

@@ -6,14 +6,17 @@ namespace AzGuard\Sources\Relation;
 
 use AzGuard\Catalog\Internal\PanelCatalog;
 use AzGuard\Contracts\Authorization\EvaluationContext;
+use AzGuard\Contracts\Catalog\PermissionCatalog;
 use AzGuard\Contracts\Scopes\AssignmentScopeDefinition;
 use AzGuard\Contracts\Scopes\QueryableAssignmentScopeDefinition;
 use AzGuard\Contracts\Scopes\ResolvedAssignmentScope;
 use AzGuard\Contracts\Sources\AssignmentScopeSelection;
 use AzGuard\Contracts\Sources\DescribesSchema;
 use AzGuard\Contracts\Sources\FiltersQueries;
+use AzGuard\Contracts\Sources\PanelAwareSource;
 use AzGuard\Contracts\Sources\ProvidesRoleGrants;
 use AzGuard\Contracts\Sources\SourceDescription;
+use AzGuard\Contracts\Sources\ValidatesCatalog;
 use AzGuard\Contracts\Sources\Volatility;
 use AzGuard\Exceptions\Authorization\InvalidSourceContributionException;
 use AzGuard\Exceptions\Changes\UnknownRoleException;
@@ -45,7 +48,7 @@ use Throwable;
  * Raw roles from membership on a host entity. The engine expands and qualifies the roles.
  */
 #[Api(since: '1.0')]
-final class RelationSource implements DescribesSchema, FiltersQueries, ProvidesRoleGrants
+final class RelationSource implements DescribesSchema, FiltersQueries, PanelAwareSource, ProvidesRoleGrants, ValidatesCatalog
 {
     private ?RelationBinding $binding = null;
 
@@ -75,15 +78,22 @@ final class RelationSource implements DescribesSchema, FiltersQueries, ProvidesR
         return new self($model, $via, $role, $scope, $name);
     }
 
+    public function bindPanel(string $panel): void
+    {
+        if ($this->panelId !== null && $this->panelId !== $panel) {
+            throw new DefinitionException('A RelationSource instance belongs to one panel; create a separate source for each panel.');
+        }
+
+        $this->panelId = $panel;
+    }
+
     /**
      * @param  list<AssignmentScopeDefinition>  $definitions  the declared queryable definitions of the panel
      */
     #[Internal('Binds the source to a queryable scope type the panel declares; the model-class shortcut picks it.')]
     public function bind(string $panel, array $definitions = []): void
     {
-        if ($this->panelId !== null && $this->panelId !== $panel) {
-            throw new DefinitionException('A RelationSource instance belongs to one panel; create a separate source for each panel.');
-        }
+        $this->bindPanel($panel);
 
         $definition = $this->model instanceof AssignmentScopeDefinition ? $this->model : null;
 
@@ -113,18 +123,23 @@ final class RelationSource implements DescribesSchema, FiltersQueries, ProvidesR
             throw new DefinitionException('RelationSource scope type '.$definition->type().' is not a declared queryable assignment scope of panel '.$panel.'.');
         }
 
-        $this->binding = RelationBinding::make($definition, $this->via, $this->role === 'pivot.role', $this->name);
-        $this->panelId = $panel;
+        $pivotColumn = $this->pivotColumn();
+        $this->binding = RelationBinding::make($definition, $this->via, $pivotColumn ?? false, $this->name);
     }
 
-    #[Internal('Validates against the final catalog, including a restored catalog cache.')]
-    public function validateCatalog(object $catalog): void
+    public function validateCatalog(Panel $panel, PermissionCatalog $catalog): void
     {
         if (! $catalog instanceof PanelCatalog) {
             throw new InvalidArgumentException('RelationSource catalog validation requires an internal PanelCatalog instance.');
         }
 
-        if (! is_string($this->role) || $this->role === 'pivot.role') {
+        $this->validatePanelCatalog($catalog);
+    }
+
+    #[Internal('Validates against the final catalog, including a restored catalog cache.')]
+    public function validatePanelCatalog(PanelCatalog $catalog): void
+    {
+        if (! is_string($this->role) || $this->pivotColumn() !== null) {
             return;
         }
 
@@ -300,8 +315,10 @@ final class RelationSource implements DescribesSchema, FiltersQueries, ProvidesR
             $membership->getQuery()->setEagerLoads([]);
             $membership->getQuery()->getQuery()->limit(10001);
 
-            if ($membership instanceof BelongsToMany && $this->role === 'pivot.role') {
-                $membership->withPivot('role');
+            $pivotColumn = $this->pivotColumn();
+
+            if ($membership instanceof BelongsToMany && $pivotColumn !== null) {
+                $membership->withPivot($pivotColumn);
             }
         }]);
 
@@ -373,13 +390,31 @@ final class RelationSource implements DescribesSchema, FiltersQueries, ProvidesR
                 throw new InvalidSourceContributionException('RelationSource membership is missing its eager-loaded pivot.');
             }
         }
+        $pivotColumn = $this->pivotColumn();
         $role = $this->role instanceof Closure ? ($this->role)($value)
-            : ($this->role === 'pivot.role' ? $value->getAttribute('role') : $this->role);
+            : ($pivotColumn !== null ? $value->getAttribute($pivotColumn) : $this->role);
 
         if ($role !== null && ! is_string($role)) {
-            throw new InvalidSourceContributionException('RelationSource role callback or pivot.role must return a string role key or null.');
+            $label = $pivotColumn !== null ? 'pivot.'.$pivotColumn : 'role callback';
+
+            throw new InvalidSourceContributionException('RelationSource role callback or '.$label.' must return a string role key or null.');
         }
 
         return $role;
+    }
+
+    private function pivotColumn(): ?string
+    {
+        if (! is_string($this->role) || ! str_starts_with($this->role, 'pivot.')) {
+            return null;
+        }
+
+        $column = substr($this->role, 6);
+
+        if ($column === '' || preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*\z/', $column) !== 1) {
+            throw new DefinitionException('RelationSource pivot role column "'.$this->role.'" must name a valid pivot column such as "pivot.role".');
+        }
+
+        return $column;
     }
 }

@@ -11,6 +11,7 @@ use AzGuard\Contracts\Sources\SourceDescription;
 use AzGuard\Exceptions\Configuration\InvalidConfigurationException;
 use AzGuard\Filament\AzGuardPlugin;
 use AzGuard\Filament\FilamentDefinitions;
+use AzGuard\Kernel\Identity\IdentityCodec;
 use AzGuard\Kernel\Identity\TenantRef;
 use AzGuard\Panels\Panel;
 use Filament\Facades\Filament;
@@ -27,16 +28,33 @@ use Packman\Attributes\Api;
 #[Api(since: '1.0')]
 final readonly class FilamentSource implements DescribesSchema, ProvidesPermissions
 {
-    private function __construct(private string $filamentPanel) {}
+    private function __construct(
+        private string $filamentPanel,
+        private ?string $customId = null,
+    ) {}
 
-    public static function make(string $filamentPanel): self
+    public static function make(string $filamentPanel, ?string $id = null): self
     {
-        return new self($filamentPanel);
+        if ($id !== null) {
+            IdentityCodec::assertSourceLabel($id);
+        }
+
+        return new self($filamentPanel, $id);
+    }
+
+    /**
+     * Returns a copy with an explicit source id so multiple Filament panels can attach to one AzGuard panel.
+     */
+    public function withId(string $id): self
+    {
+        IdentityCodec::assertSourceLabel($id);
+
+        return new self($this->filamentPanel, $id);
     }
 
     public function id(): string
     {
-        return 'filament';
+        return $this->customId ?? 'filament';
     }
 
     public function filamentPanel(): string

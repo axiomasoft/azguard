@@ -14,6 +14,7 @@ use AzGuard\Contracts\Changes\ChangePipe;
 use AzGuard\Contracts\Diagnostics\DoctorCheck;
 use AzGuard\Contracts\Scopes\AssignmentScopeResolver;
 use AzGuard\Contracts\Scopes\ResourceScopeResolver;
+use AzGuard\Contracts\Subjects\SubjectResolver;
 use AzGuard\Contracts\Tenancy\TenantResolver;
 use AzGuard\Exceptions\Configuration\InvalidConfigurationException;
 use AzGuard\Exceptions\Definitions\DefaultPanelConflictException;
@@ -93,6 +94,7 @@ final class PanelCompiler
     {
         $id = $recipe->panelId();
         $label = LayerPrecedence::resolved($recipe, PanelRecipe::LABEL)['value'] ?? null;
+        $description = LayerPrecedence::resolved($recipe, PanelRecipe::DESCRIPTION)['value'] ?? null;
         $tenants = LayerPrecedence::resolved($recipe, PanelRecipe::TENANTS)['value'] ?? TenantPolicy::none();
 
         if (! $tenants instanceof TenantPolicy) {
@@ -103,6 +105,11 @@ final class PanelCompiler
         [$scopes, $definitions] = $this->scopes->compile($recipe, $tenants, $container);
 
         $subjects = $this->subjects($recipe);
+        $subjectResolver = LayerPrecedence::resolved($recipe, PanelRecipe::SUBJECT_RESOLVER)['value'] ?? null;
+
+        if ($subjectResolver !== null && ! $subjectResolver instanceof SubjectResolver && (! is_string($subjectResolver) || ! is_a($subjectResolver, SubjectResolver::class, true))) {
+            throw new DefinitionException('Panel '.$id.' requires a subject resolver implementing '.SubjectResolver::class.'.');
+        }
 
         return new Panel(
             id: $id,
@@ -134,6 +141,9 @@ final class PanelCompiler
             routeChecks: (LayerPrecedence::resolved($recipe, PanelRecipe::REQUIRE_ROUTE_CHECKS)['value'] ?? false) === true,
             healthChecks: $this->doctorChecks($recipe),
             options: $options,
+            subjectResolver: $subjectResolver,
+            description: is_string($description) ? $description : null,
+            presentationOptions: $this->presentation($recipe),
         );
     }
 
@@ -181,9 +191,15 @@ final class PanelCompiler
     private function participants(PanelRecipe $recipe, ?PanelSources $sources, ?Container $container): array
     {
         $panel = $recipe->panelId();
-        $participants = $owners = [];
+        $participants = $owners = $explicit = [];
+        $records = [
+            ...array_map(static fn (array $record): array => ['record' => $record, 'optional' => false], $recipe->layered(PanelRecipe::PARTICIPANTS)),
+            ...($sources !== null && $sources->writable()
+                ? array_map(static fn (array $record): array => ['record' => $record, 'optional' => true], $recipe->layered(PanelRecipe::WRITABLE_PARTICIPANTS))
+                : []),
+        ];
 
-        foreach ($recipe->layered(PanelRecipe::PARTICIPANTS) as $record) {
+        foreach ($records as ['record' => $record, 'optional' => $optional]) {
             foreach (is_array($record['value']) ? $record['value'] : [] as $item) {
                 $where = 'Panel '.$panel.' participant '.LayerPrecedence::describe($item).' from '.json_encode($record['origin']).': ';
 
@@ -191,6 +207,10 @@ final class PanelCompiler
                     throw new DefinitionException($where.'participants need the database writer of the panel.');
                 }
                 $participant = $this->participant($where, $item, $container);
+
+                if ($optional && (in_array($item, $explicit, true) || in_array($participant::class, $explicit, true))) {
+                    continue;
+                }
                 $tables = [];
 
                 foreach (self::declared($participant->tables()) as $table) {
@@ -213,7 +233,13 @@ final class PanelCompiler
                     $owners[$table] = $participant::class;
                     $tables[] = $table;
                 }
-                $participants[] = ['participant' => is_string($item) && is_subclass_of($item, ChangeParticipant::class) ? $item : $participant, 'tables' => $tables];
+                $resolved = is_string($item) && is_subclass_of($item, ChangeParticipant::class) ? $item : $participant;
+                $participants[] = ['participant' => $resolved, 'tables' => $tables];
+
+                if (! $optional) {
+                    $explicit[] = $resolved;
+                    $explicit[] = $participant::class;
+                }
             }
         }
 

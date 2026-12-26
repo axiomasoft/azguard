@@ -976,6 +976,30 @@
                     ]
                 },
                 {
+                    "name": "getNavigationGroup",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "UnitEnum|string|null",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
+                {
+                    "name": "getNavigationSort",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "?int",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
+                {
                     "name": "guardPanel",
                     "visibility": "public",
                     "static": false,
@@ -1060,6 +1084,46 @@
                     "contracts": [
                         "@param list<string>|null $panels"
                     ]
+                },
+                {
+                    "name": "navigationGroup",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "group",
+                            "type": "UnitEnum|string|null",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "static",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
+                {
+                    "name": "navigationSort",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "sort",
+                            "type": "?int",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "static",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
                 },
                 {
                     "name": "register",
@@ -2470,6 +2534,30 @@
                     "contracts": []
                 },
                 {
+                    "name": "getNavigationGroup",
+                    "visibility": "public",
+                    "static": true,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "UnitEnum|string|null",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
+                {
+                    "name": "getNavigationSort",
+                    "visibility": "public",
+                    "static": true,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "?int",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
+                {
                     "name": "mount",
                     "visibility": "public",
                     "static": false,
@@ -2574,6 +2662,30 @@
                     "contracts": []
                 },
                 {
+                    "name": "getNavigationGroup",
+                    "visibility": "public",
+                    "static": true,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "UnitEnum|string|null",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
+                {
+                    "name": "getNavigationSort",
+                    "visibility": "public",
+                    "static": true,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "?int",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
+                {
                     "name": "mount",
                     "visibility": "public",
                     "static": false,
@@ -2645,6 +2757,30 @@
                     ]
                 },
                 {
+                    "name": "getNavigationGroup",
+                    "visibility": "public",
+                    "static": true,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "UnitEnum|string|null",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
+                {
+                    "name": "getNavigationSort",
+                    "visibility": "public",
+                    "static": true,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "?int",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
+                {
                     "name": "getPages",
                     "visibility": "public",
                     "static": true,
@@ -2714,6 +2850,30 @@
                     "contracts": [
                         "@return Builder<Model>"
                     ]
+                },
+                {
+                    "name": "getNavigationGroup",
+                    "visibility": "public",
+                    "static": true,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "UnitEnum|string|null",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
+                {
+                    "name": "getNavigationSort",
+                    "visibility": "public",
+                    "static": true,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "?int",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
                 },
                 {
                     "name": "getPages",
@@ -2829,6 +2989,30 @@
                     ]
                 },
                 {
+                    "name": "getNavigationGroup",
+                    "visibility": "public",
+                    "static": true,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "UnitEnum|string|null",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
+                {
+                    "name": "getNavigationSort",
+                    "visibility": "public",
+                    "static": true,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "?int",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
+                {
                     "name": "getPages",
                     "visibility": "public",
                     "static": true,
@@ -2900,6 +3084,30 @@
                     "contracts": [
                         "@return Builder<Model>"
                     ]
+                },
+                {
+                    "name": "getNavigationGroup",
+                    "visibility": "public",
+                    "static": true,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "UnitEnum|string|null",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
+                {
+                    "name": "getNavigationSort",
+                    "visibility": "public",
+                    "static": true,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "?int",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
                 },
                 {
                     "name": "getPages",
@@ -3063,6 +3271,14 @@
                             "byRef": false,
                             "variadic": false,
                             "hasDefault": false
+                        },
+                        {
+                            "name": "id",
+                            "type": "?string",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": true,
+                            "default": "NULL"
                         }
                     ],
                     "return": "self",
@@ -3099,6 +3315,26 @@
                     "contracts": [
                         "@return list<PermissionDefinition>"
                     ]
+                },
+                {
+                    "name": "withId",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "id",
+                            "type": "string",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "self",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
                 }
             ]
         }

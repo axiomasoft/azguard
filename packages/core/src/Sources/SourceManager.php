@@ -6,11 +6,11 @@ namespace AzGuard\Sources;
 
 use AzGuard\Attributes\AsSource;
 use AzGuard\Configuration\Internal\AzGuardConfig;
+use AzGuard\Contracts\Sources\PanelAwareSource;
 use AzGuard\Contracts\Sources\Source;
 use AzGuard\Exceptions\Definitions\DefinitionException;
 use AzGuard\Exceptions\Definitions\UnknownSourceException;
 use AzGuard\Panels\Internal\PanelRegistry;
-use AzGuard\Sources\Database\DatabaseSource;
 use Closure;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Foundation\Application;
@@ -109,8 +109,8 @@ final class SourceManager extends Manager
         $config = $container->make(AzGuardConfig::class)->source($name);
 
         $created = match (true) {
-            isset($this->customCreators[$name]) => ($this->customCreators[$name])($this->application($container), $config),
-            isset($this->attributes[$name]) => $container->make($this->attributes[$name], ['config' => $config]),
+            isset($this->customCreators[$name]) => ($this->customCreators[$name])($this->application($container), $config, $panel),
+            isset($this->attributes[$name]) => $container->make($this->attributes[$name], ['config' => $config, 'panel' => $panel]),
             default => throw new UnknownSourceException(
                 'No source is registered under the name "'.$name.'": add #[AsSource(\''.$name.'\')] or sources()->extend().',
             ),
@@ -122,7 +122,7 @@ final class SourceManager extends Manager
             );
         }
 
-        if ($created instanceof DatabaseSource) {
+        if ($created instanceof PanelAwareSource) {
             $created->bindPanel($panel);
         }
 

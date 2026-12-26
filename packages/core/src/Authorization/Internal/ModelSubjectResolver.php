@@ -4,16 +4,45 @@ declare(strict_types=1);
 
 namespace AzGuard\Authorization\Internal;
 
+use AzGuard\Contracts\Subjects\SubjectResolver;
+use AzGuard\Exceptions\Definitions\DefinitionException;
+use AzGuard\Exceptions\Definitions\SubjectNotAcceptedException;
 use AzGuard\Kernel\Decision\AccessRequest;
 use AzGuard\Kernel\Identity\SubjectRef;
 use AzGuard\Panels\Panel;
 use AzGuard\Support\ModelKey;
+use Illuminate\Contracts\Container\Container;
 use Illuminate\Database\Eloquent\Model;
 use Packman\Attributes\Internal;
 
 #[Internal]
 final class ModelSubjectResolver
 {
+    public function __construct(private readonly ?Container $container = null) {}
+
+    /**
+     * Resolves a subject value to its reference using the panel's custom SubjectResolver when configured,
+     * falling back to default Eloquent / SubjectRef conversion.
+     */
+    public function resolveSubject(Panel $panel, mixed $subject): SubjectRef
+    {
+        $custom = $this->custom($panel);
+
+        if ($custom !== null) {
+            return $custom->resolve($subject);
+        }
+
+        if ($subject instanceof SubjectRef) {
+            return $subject;
+        }
+
+        if ($subject instanceof Model) {
+            return SubjectRef::of($subject->getMorphClass(), ModelKey::of($subject));
+        }
+
+        throw new SubjectNotAcceptedException(get_debug_type($subject).' is not a subject of panel "'.$panel->id().'".');
+    }
+
     /** The model the caller passed with the request, or a fresh read for a bare reference. */
     public function forRequest(Panel $panel, AccessRequest $request): ?Model
     {
@@ -21,13 +50,17 @@ final class ModelSubjectResolver
     }
 
     /**
-     * The stored model whose key is exactly the id of the reference. An id that an integer key cannot hold (`a/b`, `01`)
-     * names no model and is not sent to the database: PostgreSQL rejects it with an error (and aborts the surrounding
-     * transaction) where SQLite and MySQL coerce it to another row. A row the database matched by coercion or by a
-     * case-insensitive collation is not the subject either.
+     * The stored model whose key is exactly the id of the reference. When the panel declares a custom SubjectResolver,
+     * hydration delegates to it; otherwise default Eloquent lookup runs without coercing non-integer keys.
      */
     public function resolve(Panel $panel, SubjectRef $subject): ?Model
     {
+        $custom = $this->custom($panel);
+
+        if ($custom !== null) {
+            return $custom->model($subject);
+        }
+
         foreach ($panel->subjectModels() as $class) {
             $model = new $class;
 
@@ -37,6 +70,28 @@ final class ModelSubjectResolver
         }
 
         return null;
+    }
+
+    public function custom(Panel $panel): ?SubjectResolver
+    {
+        $declared = $panel->subjectResolver();
+
+        if ($declared === null) {
+            return null;
+        }
+
+        if ($declared instanceof SubjectResolver) {
+            return $declared;
+        }
+
+        $container = $this->container ?? $panel->sourceContainer();
+        $resolved = $container->make($declared);
+
+        if (! $resolved instanceof SubjectResolver) {
+            throw new DefinitionException('Subject resolver '.$declared.' must implement '.SubjectResolver::class.'.');
+        }
+
+        return $resolved;
     }
 
     /**

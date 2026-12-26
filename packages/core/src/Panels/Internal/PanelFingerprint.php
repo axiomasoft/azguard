@@ -104,6 +104,7 @@ final class PanelFingerprint
                 ],
                 'membership' => self::name($panel->tenants()->membership()),
                 'global_roles' => $panel->tenants()->globalRoles(),
+                ...($panel->tenants()->directoryClass() === null ? [] : ['directory' => $panel->tenants()->directoryClass()]),
             ],
             'scopes' => [
                 'mode' => ($panel->scopeDeclaration()->mode ?? AssignmentScopeMode::None)->value,
@@ -125,6 +126,7 @@ final class PanelFingerprint
             ),
             ...($options === [] ? [] : ['options' => $options]),
             ...($participants === [] ? [] : ['participants' => $participants]),
+            ...($panel->subjectResolver() === null ? [] : ['subject_resolver' => self::name($panel->subjectResolver())]),
         ];
     }
 

@@ -8,6 +8,8 @@ use AzGuard\Authorization\Internal\Cache\PermissionSetCache;
 use AzGuard\Authorization\Internal\Pipeline\Trace;
 use AzGuard\Catalog\Internal\PanelCatalog;
 use AzGuard\Contracts\Sources\AssignmentScopeSelection;
+use AzGuard\Contracts\Sources\BatchesGrants;
+use AzGuard\Contracts\Sources\BatchesRoleGrants;
 use AzGuard\Contracts\Sources\DynamicRoleSource;
 use AzGuard\Contracts\Sources\EvaluatesAutomaticRoles;
 use AzGuard\Contracts\Sources\FencesReads;
@@ -252,6 +254,32 @@ final class ReadAttempt
                 if (! $state instanceof StateToken || ! $state->equals($observed)) {
                     $salt = null;
                 }
+            } elseif ($this->batch->isActive() && ($source instanceof BatchesGrants || $source instanceof BatchesRoleGrants)) {
+                $failure = $this->batch->failure($source->id());
+
+                if ($failure !== null) {
+                    throw $failure;
+                }
+
+                if ($this->batch->hasAssignments($source->id())) {
+                    $items = $this->batch->assignmentsFor($source->id(), $frame);
+                    foreach ($items as $item) {
+                        $trace?->contribution($item, $source::class);
+                    }
+                    $state = $this->states[$source->id()] ?? $frame->state();
+                    $revision = $this->batch->revision($source->id());
+
+                    if ($cache !== null && ! $this->batch->saltMatches($source->id(), $frame, $salt ?? [])) {
+                        $salt = null;
+                    }
+                } else {
+                    [[$items, $salt], $revision] = $this->fenced($source, function (EvaluationFrame $context) use ($source, $request, $frame, $trace, $cache): array {
+                        $salt = $cache === null ? null : $this->cacheBuffer->saltDimensions($context);
+
+                        return [self::external($source, $request, $frame, $trace), $salt];
+                    }, $frame);
+                    $state = $this->states[$source->id()] ?? $frame->state();
+                }
             } else {
                 [[$items, $salt], $revision] = $this->fenced($source, function (EvaluationFrame $context) use ($source, $request, $frame, $trace, $cache): array {
                     $salt = $cache === null ? null : $this->cacheBuffer->saltDimensions($context);
@@ -393,6 +421,23 @@ final class ReadAttempt
         return $sources;
     }
 
+    /**
+     * @internal
+     *
+     * @return list<Source>
+     */
+    public function batchedExternalSources(): array
+    {
+        $sources = [];
+        foreach ($this->sources as ['source' => $source]) {
+            if (! $source instanceof DatabaseSource && ($source instanceof BatchesGrants || $source instanceof BatchesRoleGrants)) {
+                $sources[] = $source;
+            }
+        }
+
+        return $sources;
+    }
+
     /** @internal */
     public function prepareBatchDatabase(DatabaseSource $source, SubjectRef $subject): ?StorageReadSession
     {
@@ -439,7 +484,7 @@ final class ReadAttempt
     }
 
     /** @internal */
-    public function observeBatch(DatabaseSource $source, StateToken $state): void
+    public function observeBatch(Source $source, StateToken $state): void
     {
         $this->observe($source, $state);
     }
@@ -647,6 +692,24 @@ final class ReadAttempt
         }
 
         return [$result, $revision];
+    }
+
+    /**
+     * @internal
+     *
+     * @template T
+     *
+     * @param  Closure(EvaluationFrame): T  $read
+     * @return array{T, ?StateToken, ?string}
+     */
+    public static function fencedExternalBatch(
+        Source $source,
+        Panel $panel,
+        TenantRef $tenant,
+        EvaluationFrame $contextBase,
+        Closure $read,
+    ): array {
+        return self::fencedExternal($source, $panel, $tenant, $contextBase, $read);
     }
 
     /**
