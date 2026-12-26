@@ -339,7 +339,7 @@ final readonly class AuthorityStage
             $definition = $branch->panel()->scopeDefinition($context->type() ?? '') ?? throw new RuntimeException('Selected scope definition is missing.');
             $resolved = $definition->resolve($context);
 
-            if ($resolved === null || ! $resolved->ref->equals($context) || ! $resolved->tenant->equals($branch->scope()->tenant)) {
+            if ($resolved === null || ! BoundaryStage::resolvedMatches($resolved, $definition, $context, $branch->scope()->tenant)) {
                 return false;
             }
             $branch = $branch->withAssignmentScope($resolved);

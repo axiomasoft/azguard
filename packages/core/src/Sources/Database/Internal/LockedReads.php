@@ -256,7 +256,7 @@ final class LockedReads
         if (! $model instanceof Permission || $model->panel() !== $this->panel->id()) {
             throw new InvalidSourceContributionException('Stored dynamic permission identity differs from its query.');
         }
-        $fields = is_string($row->meta ?? null) ? json_decode($row->meta, true, flags: JSON_THROW_ON_ERROR) : [];
+        $fields = is_string($row->meta ?? null) ? json_decode($row->meta, true, 16, JSON_THROW_ON_ERROR) : [];
 
         return new PermissionRecord(
             id: 'action:'.Narrow::string($row->id ?? null, 'action id'), panel: $model->panel(), tenant: $model->tenantRef(), key: $model->permissionKey(),

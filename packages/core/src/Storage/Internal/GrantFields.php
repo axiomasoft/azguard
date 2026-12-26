@@ -239,7 +239,7 @@ final readonly class GrantFields
         if (! $field->isMultiple() || ! is_string($value)) {
             return $value;
         }
-        $list = json_decode($value, true, flags: JSON_THROW_ON_ERROR);
+        $list = json_decode($value, true, 3, JSON_THROW_ON_ERROR);
 
         return is_array($list) && array_is_list($list) ? $list : throw new InvalidSourceContributionException('The column of the list field '.$field->name().' does not hold a JSON list.');
     }

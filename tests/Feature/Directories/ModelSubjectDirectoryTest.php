@@ -5,12 +5,14 @@ declare(strict_types=1);
 use AzGuard\Context\AssignmentScopePhase;
 use AzGuard\Contracts\Tenancy\TenantMembership;
 use AzGuard\Directories\Internal\DirectoryResolver;
+use AzGuard\Directories\Internal\ModelLookup;
 use AzGuard\Directories\Internal\ModelSubjectDirectory;
 use AzGuard\Exceptions\Definitions\DefinitionException;
 use AzGuard\Kernel\Identity\SubjectRef;
 use AzGuard\Kernel\Identity\TenantRef;
 use AzGuard\Panels\Panel;
 use AzGuard\Panels\PanelBuilder;
+use AzGuard\Scopes\Internal\QueryScopeDirectory;
 use AzGuard\Tenancy\TenantPolicy;
 use AzGuard\Tests\Feature\Directories\Support\FixtureSubjectDirectory;
 use AzGuard\Tests\Feature\Directories\Support\Lookups;
@@ -19,6 +21,7 @@ use AzGuard\Tests\Feature\Directories\Support\UnsafePerson;
 use AzGuard\Tests\Fixtures\Crm\CrmWorld as World;
 use AzGuard\Tests\Fixtures\Crm\Models\Organization;
 use AzGuard\Tests\Fixtures\Crm\Models\User;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Carbon;
@@ -137,11 +140,24 @@ it('works without a selected target and for every phase', function (AssignmentSc
     expect(DirectoryResolver::for($panel, app())->subjects('dir.person')->search('olga', $lookup, 5))->toHaveCount(1);
 })->with([[AssignmentScopePhase::Assignment], [AssignmentScopePhase::Inspection], [AssignmentScopePhase::Revocation]]);
 
-it('refuses search columns that are not plain column names', function (): void {
+it('refuses search columns that are not plain column names or end with a newline', function (): void {
     $panel = World::compile(fn (PanelBuilder $p) => $p->for(model: UnsafePerson::class));
     $lookup = Lookups::make($panel, target: null);
+    $newlineModel = new class extends Model
+    {
+        /** @return list<string> */
+        public static function azguardSearchColumns(): array
+        {
+            return ["name\n"];
+        }
+    };
 
-    expect(fn () => DirectoryResolver::for($panel, app())->subjects('dir.unsafe')->search('x', $lookup, 5))->toThrow(DefinitionException::class);
+    expect(fn () => DirectoryResolver::for($panel, app())->subjects('dir.unsafe')->search('x', $lookup, 5))->toThrow(DefinitionException::class)
+        ->and(fn () => ModelLookup::searchColumns($newlineModel))->toThrow(DefinitionException::class);
+
+    $scopeSearch = new ReflectionMethod(QueryScopeDirectory::class, 'searchColumns');
+
+    expect(fn () => $scopeSearch->invoke(null, $newlineModel))->toThrow(DefinitionException::class);
 });
 
 it('keeps a custom subject directory declared with for() and selects the default for the others', function (): void {

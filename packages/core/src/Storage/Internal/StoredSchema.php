@@ -17,7 +17,7 @@ final class StoredSchema
     public static function decoded(?object $row): mixed
     {
         return $row !== null && isset($row->schema) && is_string($row->schema)
-            ? json_decode($row->schema, true, flags: JSON_THROW_ON_ERROR)
+            ? json_decode($row->schema, true, 3, JSON_THROW_ON_ERROR)
             : null;
     }
 
