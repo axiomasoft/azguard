@@ -63,7 +63,11 @@ final readonly class RestrictionStage
     public function decide(AccessRequest $request, EvaluationFrame $frame, array $restrictions, Trace $trace): ?Decision
     {
         if ($restrictions === []) {
-            $trace->record('restriction', 'skipped');
+            if ($trace->enabled) {
+                $trace->record('restriction', 'skipped');
+            }
+
+            return null;
         }
         foreach ($restrictions as $restriction) {
             $component = $restriction::class;

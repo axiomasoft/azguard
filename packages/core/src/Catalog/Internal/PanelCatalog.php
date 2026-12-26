@@ -19,12 +19,17 @@ use AzGuard\Kernel\Decision\PermissionAuthority;
 use AzGuard\Kernel\Identity\PermissionKey;
 use AzGuard\Kernel\Internal\Narrow;
 use AzGuard\Panels\Panel;
+use AzGuard\Permissions\GrantedToAll;
 use AzGuard\Policies\PolicyBinding;
+use AzGuard\Roles\BaseRole;
+use AzGuard\Roles\GrantedAutomatically;
+use AzGuard\Sources\Folder\FolderSource;
 use AzGuard\Sources\Internal\PanelSources;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 use Packman\Attributes\Internal;
+use ReflectionEnum;
 use UnitEnum;
 
 /**
@@ -36,6 +41,7 @@ use UnitEnum;
  *
  * @phpstan-import-type CompiledRole from RoleCompiler
  *
+ * @phpstan-type RoleLookup array{exact_map: array<string, true>, wildcards: list<string>, scope_types: array<string, true>, is_automatic: bool}
  * @phpstan-type Owner array{source: string, origin: string}
  * @phpstan-type SourceEntry array{id: string, class: string, origin: string}
  * @phpstan-type DefinitionEntry array{local: string, authority: string, label: ?string, group: ?string, description: ?string, case: array{enum: string, name: string}|null, resource_model: class-string<Model>|null, source: string, origin: string}
@@ -74,6 +80,15 @@ final class PanelCatalog implements PermissionCatalog
 
     /** @var array<string, CompiledRole> */
     private array $roles = [];
+
+    /** @var list<string>|null */
+    private ?array $grantedToAll = null;
+
+    /** @var list<class-string<BaseRole>>|null */
+    private ?array $automaticRoleClasses = null;
+
+    /** @var array<string, RoleLookup>|null */
+    private ?array $roleIndex = null;
 
     /**
      * @param  list<SourceEntry>  $sources
@@ -124,6 +139,10 @@ final class PanelCatalog implements PermissionCatalog
                 }
 
                 $catalog->add($definition, ['source' => $source->id(), 'origin' => $origin]);
+            }
+
+            if ($source instanceof FolderSource) {
+                $catalog->grantedToAll = $source->collectedGrantedToAll();
             }
         }
 
@@ -318,6 +337,113 @@ final class PanelCatalog implements PermissionCatalog
     public function roles(): array
     {
         return $this->roles;
+    }
+
+    /**
+     * Local names of folder permissions declared with `#[GrantedToAll]`.
+     *
+     * @return list<string>
+     */
+    public function grantedToAll(): array
+    {
+        if ($this->grantedToAll !== null) {
+            return $this->grantedToAll;
+        }
+
+        $enums = [];
+
+        foreach ($this->static as $local => $definition) {
+            if ($definition->case === null || ($this->owners[$local]['source'] ?? null) !== 'folder') {
+                continue;
+            }
+
+            $enums[$definition->case::class][$definition->case->name] = $local;
+        }
+
+        $granted = [];
+
+        foreach ($enums as $enumClass => $cases) {
+            $reflection = new ReflectionEnum($enumClass);
+
+            foreach ($cases as $caseName => $local) {
+                if ($reflection->getCase($caseName)->getAttributes(GrantedToAll::class) !== []) {
+                    $granted[] = $local;
+                }
+            }
+        }
+
+        return $this->grantedToAll = $granted;
+    }
+
+    /**
+     * Compiled role classes that implement {@see GrantedAutomatically}.
+     *
+     * @return list<class-string<BaseRole>>
+     */
+    public function automaticRoleClasses(): array
+    {
+        if ($this->automaticRoleClasses !== null) {
+            return $this->automaticRoleClasses;
+        }
+
+        $classes = [];
+
+        foreach ($this->roles as $role) {
+            $class = $role['class'];
+
+            if (is_subclass_of($class, GrantedAutomatically::class)) {
+                $classes[$class] = $class;
+            }
+        }
+
+        return $this->automaticRoleClasses = array_values($classes);
+    }
+
+    public function hasAutomaticRoles(): bool
+    {
+        return $this->automaticRoleClasses() !== [];
+    }
+
+    /**
+     * Lazy-built runtime lookup index for compiled code roles by role key.
+     *
+     * @return array<string, RoleLookup>
+     */
+    public function roleIndex(): array
+    {
+        if ($this->roleIndex !== null) {
+            return $this->roleIndex;
+        }
+
+        $index = [];
+
+        foreach ($this->roles as $key => $role) {
+            $exactMap = [];
+            $wildcards = [];
+
+            foreach ($role['permissions'] as $pattern) {
+                if (str_ends_with($pattern, '*')) {
+                    $wildcards[] = $pattern;
+                } else {
+                    $exactMap[$pattern] = true;
+                }
+            }
+
+            $scopeTypes = [];
+
+            foreach ($role['scopes'] as $scope) {
+                $scopeTypes[$scope['type']] = true;
+            }
+
+            $index[$key] = [
+                'exact_map' => $exactMap,
+                'wildcards' => $wildcards,
+                'scope_types' => $scopeTypes,
+                'is_automatic' => is_subclass_of($role['class'], GrantedAutomatically::class),
+            ];
+        }
+
+        return $this->roleIndex = $index;
     }
 
     /**

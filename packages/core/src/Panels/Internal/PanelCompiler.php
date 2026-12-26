@@ -29,6 +29,7 @@ use AzGuard\Panels\StateRefresh;
 use AzGuard\Panels\SubjectDescriptor;
 use AzGuard\Schema\Field;
 use AzGuard\Schema\FieldTarget;
+use AzGuard\Sources\Folder\Internal\DiscoverySnapshot;
 use AzGuard\Sources\Internal\PanelSources;
 use AzGuard\Tenancy\TenantPolicy;
 use BackedEnum;
@@ -504,9 +505,9 @@ final class PanelCompiler
      *
      * @throws DefinitionException
      */
-    public function catalog(Panel $panel, PanelRecipe $recipe, Container $container): PanelCatalog
+    public function catalog(Panel $panel, PanelRecipe $recipe, Container $container, ?DiscoverySnapshot $discovery = null): PanelCatalog
     {
-        return PanelCatalog::build($panel, PanelSources::of($recipe, $container), $container);
+        return PanelCatalog::build($panel, PanelSources::of($recipe, $container, $discovery), $container);
     }
 
     /**

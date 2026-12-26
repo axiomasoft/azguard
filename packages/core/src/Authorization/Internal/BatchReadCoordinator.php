@@ -14,6 +14,7 @@ use AzGuard\Kernel\Decision\AccessRequest;
 use AzGuard\Kernel\Decision\Grant;
 use AzGuard\Kernel\Decision\RoleContribution;
 use AzGuard\Kernel\Decision\StateToken;
+use AzGuard\Kernel\Grammar\PermissionGrammar;
 use AzGuard\Kernel\Identity\AccessScope;
 use AzGuard\Kernel\Identity\IdentityCodec;
 use AzGuard\Kernel\Identity\SubjectRef;
@@ -128,10 +129,16 @@ final class BatchReadCoordinator
     /** @return list<Grant|RoleContribution> */
     public function assignmentsFor(string $sourceId, EvaluationFrame $frame): array
     {
-        return array_values(array_filter(
-            $this->assignments[$sourceId],
-            static fn (Grant|RoleContribution $item): bool => $frame->acceptsContributionScope($item->scope),
-        ));
+        $accepted = $frame->sourceScopes();
+        $items = [];
+
+        foreach ($this->assignments[$sourceId] as $item) {
+            if (EvaluationFrame::scopeIn($item->scope, $accepted)) {
+                $items[] = $item;
+            }
+        }
+
+        return $items;
     }
 
     /**
@@ -304,6 +311,7 @@ final class BatchReadCoordinator
                                 if (! $item instanceof Grant) {
                                     throw new InvalidSourceContributionException('Unexpected direct grant contribution type.');
                                 }
+                                PermissionGrammar::assertPattern($item->pattern->local());
                                 $list[] = $item;
                             }
                             $grantsBySubject[$subjectKey] = $list;
@@ -315,6 +323,7 @@ final class BatchReadCoordinator
                                 if (! $item instanceof Grant) {
                                     throw new InvalidSourceContributionException('Unexpected direct grant contribution type.');
                                 }
+                                PermissionGrammar::assertPattern($item->pattern->local());
                                 $list[] = $item;
                             }
                             $grantsBySubject[$subject->key()] = $list;

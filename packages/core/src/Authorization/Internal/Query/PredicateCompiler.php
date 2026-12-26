@@ -25,6 +25,27 @@ final class PredicateCompiler
     private array $columns = [];
 
     /**
+     * Validates and isolates the host query once, verifies correlated queries inside `$group`, and attaches `$group`
+     * atomically without wrapping the host query in redundant constant predicates.
+     *
+     * @template TModel of Model
+     *
+     * @param  Builder<TModel>  $query
+     * @return Builder<TModel>
+     */
+    public function attachGroup(Builder $query, QueryBuilder $group): Builder
+    {
+        $effective = $this->prepareHost($query);
+        $this->assertCorrelatedQueries($group);
+        $effective->getQuery()->addNestedWhereQuery($group);
+        $query->setQuery($effective->getQuery());
+        $query->setEagerLoads($effective->getEagerLoads());
+        $query->withoutGlobalScopes();
+
+        return $query;
+    }
+
+    /**
      * @template TModel of Model
      *
      * @param  Builder<TModel>  $query
@@ -33,6 +54,32 @@ final class PredicateCompiler
     public function constrain(Builder $query, AccessPredicate $predicate): Builder
     {
         $predicate->assertBoolean();
+        $effective = $this->prepareHost($query);
+        // Build on a detached group: unsupported siblings and invalid identifiers
+        // leave the host query untouched, including its bindings and structure.
+        $group = $effective->getModel()->newModelQuery();
+        $group->setQuery($effective->getQuery()->forNestedWhere());
+        $this->compile($group, $predicate, $effective->getModel(), $this->columns);
+        $this->assertCorrelatedQueries($group->getQuery());
+        $effective->getQuery()->addNestedWhereQuery($group->getQuery());
+        $query->setQuery($effective->getQuery());
+        $query->setEagerLoads($effective->getEagerLoads());
+        $query->withoutGlobalScopes();
+
+        return $query;
+    }
+
+    /**
+     * Freezes native global scopes on a clone, verifies host query root/unions/booleans/subqueries, and isolates
+     * host conditions that may carry their own OR before any authority group is attached.
+     *
+     * @template TModel of Model
+     *
+     * @param  Builder<TModel>  $query
+     * @return Builder<TModel>
+     */
+    private function prepareHost(Builder $query): Builder
+    {
         // Freeze native scopes on a clone before inspecting the effective SQL.
         // Deferred scopes must not add an unfiltered UNION after this check.
         $effective = (clone $query)->applyScopes()->withoutGlobalScopes();
@@ -51,18 +98,8 @@ final class PredicateCompiler
         }
         $this->assertCorrelatedQueries($effective->getQuery());
         $this->isolateHostConditions($effective);
-        // Build on a detached group: unsupported siblings and invalid identifiers
-        // leave the host query untouched, including its bindings and structure.
-        $group = $effective->getModel()->newModelQuery();
-        $group->setQuery($effective->getQuery()->forNestedWhere());
-        $this->compile($group, $predicate, $effective->getModel(), $this->columns);
-        $this->assertCorrelatedQueries($group->getQuery());
-        $effective->getQuery()->addNestedWhereQuery($group->getQuery());
-        $query->setQuery($effective->getQuery());
-        $query->setEagerLoads($effective->getEagerLoads());
-        $query->withoutGlobalScopes();
 
-        return $query;
+        return $effective;
     }
 
     /** Native relation constraints and deferred scopes have been merged by whereHas at this point. */
@@ -241,11 +278,11 @@ final class PredicateCompiler
         $key = $schemaModel->getConnection()->getName().'|'.$schemaTable;
 
         if (! isset($columns[$key])) {
-            $columnTypes = [];
-            foreach ($schemaModel->getConnection()->getSchemaBuilder()->getColumns($schemaTable) as $definition) {
-                $columnTypes[$definition['name']] = strtolower($definition['type_name']);
-            }
-            $columns[$key] = $columnTypes;
+            $columns[$key] = PredicateSchemaCache::columnsFor($schemaModel);
+        }
+
+        if (! array_key_exists($rawColumn, $columns[$key])) {
+            $columns[$key] = PredicateSchemaCache::refreshFor($schemaModel);
         }
 
         if (! array_key_exists($rawColumn, $columns[$key])) {

@@ -22,6 +22,7 @@ use AzGuard\Panels\Panel;
 use AzGuard\Panels\PanelBuilder;
 use AzGuard\Panels\PanelProvider;
 use AzGuard\Sources\Database\DatabaseSource;
+use AzGuard\Sources\Folder\Internal\DiscoverySnapshot;
 use AzGuard\Sources\Folder\Internal\PanelDiscovery;
 use AzGuard\Sources\Internal\PanelSources;
 use AzGuard\Sources\SourceManager;
@@ -30,6 +31,7 @@ use Illuminate\Container\Container as LaravelContainer;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Foundation\Application;
 use Packman\Attributes\Internal;
+use WeakMap;
 
 /**
  * Collects panel providers and adjustments while the application boots, then compiles every panel and its catalog
@@ -78,6 +80,15 @@ final class PanelRegistry implements PanelRegistryContract
     /** @var array<string, array<mixed>> discovery of each panel, as the catalog cache stores it */
     private array $discoveries = [];
 
+    /** @var array<string, DiscoverySnapshot> immutable compiled discovery snapshot per panel */
+    private array $discoverySnapshots = [];
+
+    /** @var array<string, bool> whether a panel declares any named string sources resolved dynamically */
+    private array $hasNamedSources = [];
+
+    /** @var WeakMap<Container, array<string, PanelSources>> */
+    private WeakMap $runtimeSources;
+
     private bool $frozen = false;
 
     /**
@@ -87,7 +98,11 @@ final class PanelRegistry implements PanelRegistryContract
         private readonly Application $app,
         private readonly PanelCompiler $compiler = new PanelCompiler,
         private readonly ?Closure $cache = null,
-    ) {}
+    ) {
+        /** @var WeakMap<Container, array<string, PanelSources>> $runtimeSources */
+        $runtimeSources = new WeakMap;
+        $this->runtimeSources = $runtimeSources;
+    }
 
     public function get(string $id): Panel
     {
@@ -202,7 +217,7 @@ final class PanelRegistry implements PanelRegistryContract
 
         $buildId = $this->app->make(AzGuardConfig::class)->buildId(array_values($providers));
         $cached = $this->cache === null ? [] : ($this->cache)()->read();
-        $panels = $recipes = $fingerprints = $recipeFingerprints = $catalogs = $enums = [];
+        $panels = $recipes = $fingerprints = $recipeFingerprints = $catalogs = $enums = $discoverySnapshots = $hasNamedSources = [];
 
         foreach ($providers as $id => $providerClass) {
             $id = strval($id);
@@ -226,6 +241,8 @@ final class PanelRegistry implements PanelRegistryContract
             }
             $fingerprints[$id] = IdentityCodec::digest([$buildId, PanelFingerprint::withCatalog($recipeFingerprints[$id], $catalogs[$id])]);
             $this->discoveries[$id] = $discovery->cache();
+            $discoverySnapshots[$id] = $discovery;
+            $hasNamedSources[$id] = self::containsNamedSources($resolved);
             $enums = $this->attachEnums($enums, $id, $catalogs[$id]);
         }
 
@@ -251,6 +268,9 @@ final class PanelRegistry implements PanelRegistryContract
         $this->buildId = $buildId;
         $this->prefixes = $prefixes;
         $this->enums = $enums;
+        $this->discoverySnapshots = $discoverySnapshots;
+        $this->hasNamedSources = $hasNamedSources;
+        $this->resetRuntimeSources();
         $this->frozen = true;
     }
 
@@ -397,6 +417,58 @@ final class PanelRegistry implements PanelRegistryContract
     }
 
     /**
+     * Compiled discovery snapshot retained for the panel at freeze time.
+     *
+     * @throws UnknownPanelException
+     * @throws DefinitionException when the panels are not compiled yet
+     */
+    public function discoverySnapshot(string $id): DiscoverySnapshot
+    {
+        $this->compiled();
+
+        return $this->discoverySnapshots[$id] ?? throw $this->unknown($id);
+    }
+
+    /**
+     * Resolves the runtime sources of a panel for the given container, reusing the retained discovery snapshot
+     * and caching container-scoped sources via WeakMap when the panel does not declare dynamically resolved named sources.
+     *
+     * @throws UnknownPanelException
+     * @throws DefinitionException when the panels are not compiled yet
+     */
+    public function runtimeSources(string $id, Container $container, ?PanelCatalog $catalog = null): PanelSources
+    {
+        $this->compiled();
+        $recipe = $this->recipes[$id] ?? throw $this->unknown($id);
+        $discovery = $this->discoverySnapshots[$id] ?? null;
+        $resolvedCatalog = $catalog ?? $this->catalogs[$id];
+
+        if ($this->hasNamedSources[$id] ?? false) {
+            return PanelSources::of($recipe, $container, $discovery, catalog: $resolvedCatalog);
+        }
+
+        $forContainer = $this->runtimeSources[$container] ?? [];
+
+        if (isset($forContainer[$id])) {
+            return $forContainer[$id];
+        }
+
+        $sources = PanelSources::of($recipe, $container, $discovery, catalog: $this->catalogs[$id]);
+        $forContainer[$id] = $sources;
+        $this->runtimeSources[$container] = $forContainer;
+
+        return $sources;
+    }
+
+    /** Clears all cached container-scoped runtime source assemblies. */
+    public function resetRuntimeSources(): void
+    {
+        /** @var WeakMap<Container, array<string, PanelSources>> $runtimeSources */
+        $runtimeSources = new WeakMap;
+        $this->runtimeSources = $runtimeSources;
+    }
+
+    /**
      * Catalogs of all panels built again from their sources, as the catalog cache stores them.
      *
      * @return array<string, PanelEntry>
@@ -409,7 +481,7 @@ final class PanelRegistry implements PanelRegistryContract
         $catalogs = $entries = [];
 
         foreach ($panels as $id => $panel) {
-            $catalogs[$id] = $this->compiler->catalog($panel, $this->recipes[$id], $this->app);
+            $catalogs[$id] = $this->compiler->catalog($panel, $this->recipes[$id], $this->app, $this->discoverySnapshots[$id] ?? null);
             $entries[$id] = [
                 'fingerprint' => $this->recipeFingerprints[$id],
                 'catalog' => $catalogs[$id]->snapshot(),
@@ -585,6 +657,17 @@ final class PanelRegistry implements PanelRegistryContract
         }
 
         return $owner;
+    }
+
+    private static function containsNamedSources(PanelSources $sources): bool
+    {
+        foreach ($sources->all() as $attached) {
+            if ($attached['name'] !== null) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function unknown(string $id): UnknownPanelException

@@ -34,7 +34,10 @@ final readonly class TenantRef
 
     public static function global(): self
     {
-        return new self(null, null);
+        /** @var self|null $global */
+        static $global = null;
+
+        return $global ??= new self(null, null);
     }
 
     public function isGlobal(): bool
@@ -59,6 +62,6 @@ final readonly class TenantRef
 
     public function equals(self $other): bool
     {
-        return $this->type === $other->type && $this->id === $other->id;
+        return $this === $other || ($this->type === $other->type && $this->id === $other->id);
     }
 }

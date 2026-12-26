@@ -7,10 +7,7 @@ namespace AzGuard\Authorization\Internal;
 use AzGuard\Exceptions\Authorization\RecursionDetectedException;
 use AzGuard\Kernel\Decision\AccessRequest;
 use AzGuard\Kernel\Identity\AccessScope;
-use AzGuard\Kernel\Identity\AssignmentScopeRef;
-use AzGuard\Kernel\Identity\IdentityCodec;
 use AzGuard\Kernel\Identity\SubjectRef;
-use AzGuard\Kernel\Identity\TenantRef;
 use AzGuard\Panels\Panel;
 use Closure;
 use Fiber;
@@ -32,8 +29,8 @@ final class RecursionGuard
             $panel,
             $request->subject(),
             $request->permission()->full(),
-            ($request->tenant() ?? TenantRef::global())->key(),
-            ($request->context() ?? AssignmentScopeRef::global())->key(),
+            $request->tenant()?->key() ?? 'global',
+            $request->context()?->key() ?? 'global',
         );
     }
 
@@ -79,14 +76,18 @@ final class RecursionGuard
 
     private function composeKey(Panel $panel, SubjectRef $subject, string $operation, string $tenantKey, string $contextKey): string
     {
-        return IdentityCodec::compose([
-            $panel->id(),
-            $subject->type(),
-            $subject->id(),
-            $operation,
-            $tenantKey,
-            $contextKey,
-            (string) (Fiber::getCurrent() === null ? 0 : spl_object_id(Fiber::getCurrent())),
-        ]);
+        $panelId = $panel->id();
+        $subjectType = $subject->type();
+        $subjectId = $subject->id();
+        $fiber = Fiber::getCurrent();
+        $fiberId = $fiber === null ? 0 : spl_object_id($fiber);
+
+        return strlen($panelId).':'.$panelId
+            .'|'.strlen($subjectType).':'.$subjectType
+            .'|'.strlen($subjectId).':'.$subjectId
+            .'|'.strlen($operation).':'.$operation
+            .'|'.strlen($tenantKey).':'.$tenantKey
+            .'|'.strlen($contextKey).':'.$contextKey
+            .'|'.$fiberId;
     }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AzGuard\Authorization\Internal\Pipeline\Stages;
 
+use AzGuard\Authorization\Internal\Cache\PermissionSetCache;
 use AzGuard\Authorization\Internal\ContributionQualifier;
 use AzGuard\Authorization\Internal\EvaluationFrame;
 use AzGuard\Authorization\Internal\Pipeline\Trace;
@@ -22,12 +23,10 @@ use AzGuard\Kernel\Decision\DecisionReason;
 use AzGuard\Kernel\Decision\Grant;
 use AzGuard\Kernel\Decision\PermissionAuthority;
 use AzGuard\Kernel\Decision\RoleContribution;
-use AzGuard\Kernel\Grammar\PermissionGrammar;
 use AzGuard\Kernel\Internal\PatternMatcher;
 use AzGuard\Panels\Internal\PanelRegistry;
 use AzGuard\Policies\Internal\PolicyDecider;
 use AzGuard\Roles\BaseRole;
-use AzGuard\Sources\Internal\PanelSources;
 use AzGuard\Tenancy\Internal\TenantMembershipRestriction;
 use Closure;
 use Illuminate\Contracts\Container\Container;
@@ -35,7 +34,11 @@ use Packman\Attributes\Internal;
 use RuntimeException;
 use Throwable;
 
-/** @phpstan-import-type CompiledRole from RoleCompiler */
+/**
+ * @phpstan-import-type CompiledRole from RoleCompiler
+ * @phpstan-import-type RoleLookup from PanelCatalog
+ * @phpstan-import-type CompiledContributionIndex from PermissionSetCache
+ */
 #[Internal]
 final readonly class AuthorityStage
 {
@@ -103,17 +106,22 @@ final readonly class AuthorityStage
     /** @return array{EvaluationFrame,bool,?Decision} */
     public function qualify(AccessRequest $request, EvaluationFrame $frame, PanelCatalog $catalog, Trace $trace): array
     {
+        $permission = $request->permission()->local();
+
+        if (! $trace->enabled && $frame->scope()->context->isGlobal() && $frame->panel()->grantConditions() === [] && $frame->readAttempt !== null) {
+            return $this->qualifyIndexed($request, $frame, $catalog, $permission, $trace);
+        }
+
         $matching = [];
         $superAdmin = false;
         $qualified = false;
-        $permission = $request->permission()->local();
-        $wildcards = [];
+        $roleIndex = $catalog->roleIndex();
         $roleCovers = [];
         [$frame, $denial, $count] = $this->walk($request, $frame, $catalog, $trace,
-            function (Source $source, Grant|RoleContribution $item, ?array $roleDefinition) use ($permission, $trace, &$matching, &$superAdmin, &$qualified, &$wildcards, &$roleCovers): void {
+            function (Source $source, Grant|RoleContribution $item, ?array $roleDefinition) use ($permission, $trace, $roleIndex, &$matching, &$superAdmin, &$qualified, &$roleCovers): void {
                 $admin = $item instanceof RoleContribution && $this->superAdmin($roleDefinition);
                 // Exact patterns are a lookup, as in permissionSet(); only wildcards are matched.
-                $covers = self::covers($permission, $item, $roleDefinition, $wildcards, $roleCovers);
+                $covers = self::covers($permission, $item, $roleDefinition, $roleIndex, $roleCovers);
 
                 if ($admin || $covers) {
                     $qualified = true;
@@ -140,6 +148,208 @@ final readonly class AuthorityStage
         $trace->record('superadmin', $superAdmin ? 'qualified' : 'not_granted');
 
         return [$frame, $qualified, null];
+    }
+
+    /**
+     * Fast path for global-scope, condition-free, non-traced evaluations: reuses or builds a request-scoped
+     * compiled contribution index for O(1) exact lookups while preserving exact matching grants.
+     *
+     * @return array{EvaluationFrame,bool,?Decision}
+     */
+    private function qualifyIndexed(AccessRequest $request, EvaluationFrame $frame, PanelCatalog $catalog, string $permission, Trace $trace): array
+    {
+        $readAttempt = $frame->readAttempt;
+
+        if ($readAttempt === null) {
+            return [$frame, false, Decision::failed(DecisionReason::SourceError, $frame->state(), $frame->scope(), 'sources')];
+        }
+
+        $component = 'sources';
+
+        try {
+            try {
+                $compiled = $readAttempt->compiledIndex($request, $frame);
+            } catch (Throwable $error) {
+                $component = $readAttempt->currentSource() ?? 'sources';
+
+                throw $error;
+            }
+
+            if ($compiled === null) {
+                try {
+                    $contributions = $readAttempt->contributions($request, $frame, $trace);
+                } catch (Throwable $error) {
+                    $component = $readAttempt->currentSource() ?? 'sources';
+
+                    throw $error;
+                }
+
+                $frame = $readAttempt->consumedFrame($frame);
+                [$compiled, $cacheable] = self::compileIndex($contributions, $catalog, $frame);
+                $readAttempt->rememberCompiledIndex($frame, $compiled, $cacheable);
+            } else {
+                $frame = $readAttempt->consumedFrame($frame);
+            }
+        } catch (Throwable $error) {
+            $reason = $error instanceof ConsistencyException ? DecisionReason::ConsistencyError : DecisionReason::SourceError;
+            $trace->error('sources', $reason->value, $component, $error);
+
+            return [$frame, false, Decision::failed($reason, $frame->state(), $frame->scope(), $component)];
+        }
+
+        [$matching, $superAdmin, $qualified] = self::matchIndex($compiled, $permission);
+
+        return [$frame->withAuthority($matching, $superAdmin), $qualified, null];
+    }
+
+    /**
+     * @param  list<array{Source, Grant|RoleContribution}>  $contributions
+     * @return array{CompiledContributionIndex, bool}
+     */
+    private static function compileIndex(array $contributions, PanelCatalog $catalog, EvaluationFrame $frame): array
+    {
+        $superAdmin = false;
+        $exactGrants = [];
+        $exactOrders = [];
+        $wildcardGrants = [];
+        $wildcardOrders = [];
+        $roleExact = [];
+        $roleWildcards = [];
+        $seenRoles = [];
+        $validUntil = null;
+        $cacheable = true;
+        $panel = $frame->panel();
+        $tenant = $frame->scope()->tenant;
+        $now = $frame->now();
+        $roleIndex = $catalog->roleIndex();
+        $order = 0;
+
+        foreach ($contributions as [$source, $item]) {
+            [$roleDefinition, $reason] = ContributionQualifier::qualify($source, $item, $catalog, $panel, $tenant, $now);
+
+            if ($reason !== null) {
+                if ($reason === 'former_role_key' || $reason === 'unknown_role' || $reason === 'not_grantable_role') {
+                    $cacheable = false;
+                }
+
+                continue;
+            }
+
+            if ($item->expiresAt !== null && ($validUntil === null || $item->expiresAt < $validUntil)) {
+                $validUntil = $item->expiresAt;
+            }
+
+            if ($item instanceof Grant) {
+                $pattern = $item->pattern->local();
+
+                if (str_ends_with($pattern, '*')) {
+                    $wildcardGrants[] = $item;
+                    $wildcardOrders[] = $order++;
+                } else {
+                    $exactGrants[$pattern][] = $item;
+                    $exactOrders[$pattern][] = $order++;
+                }
+
+                continue;
+            }
+
+            if ($roleDefinition === null) {
+                continue;
+            }
+
+            $roleKey = $roleDefinition['key'];
+
+            if (isset($seenRoles[$roleKey])) {
+                continue;
+            }
+            $seenRoles[$roleKey] = true;
+
+            if ($roleDefinition['super_admin']) {
+                $superAdmin = true;
+            }
+
+            $lookup = $roleIndex[$roleKey] ?? null;
+
+            if ($lookup !== null) {
+                foreach ($lookup['exact_map'] as $perm => $present) {
+                    $roleExact[$perm] = $present;
+                }
+
+                foreach ($lookup['wildcards'] as $wc) {
+                    $roleWildcards[$wc] = $wc;
+                }
+            }
+        }
+
+        return [[
+            'super_admin' => $superAdmin,
+            'exact_grants' => $exactGrants,
+            'exact_orders' => $exactOrders,
+            'wildcard_grants' => $wildcardGrants,
+            'wildcard_orders' => $wildcardOrders,
+            'role_exact' => $roleExact,
+            'role_wildcards' => array_values($roleWildcards),
+            'built_at' => $now,
+            'valid_until' => $validUntil,
+            'count' => count($contributions),
+        ], $cacheable];
+    }
+
+    /**
+     * @param  CompiledContributionIndex  $index
+     * @return array{list<Grant>, bool, bool}
+     */
+    private static function matchIndex(array $index, string $permission): array
+    {
+        $superAdmin = $index['super_admin'];
+        $exact = $index['exact_grants'][$permission] ?? [];
+
+        if ($index['wildcard_grants'] === []) {
+            $matching = $exact;
+        } else {
+            $matchedWildcards = [];
+            $matchedWildcardOrders = [];
+
+            foreach ($index['wildcard_grants'] as $i => $grant) {
+                if (PatternMatcher::coversValidated($grant->pattern->local(), $permission)) {
+                    $matchedWildcards[] = $grant;
+                    $matchedWildcardOrders[] = $index['wildcard_orders'][$i];
+                }
+            }
+
+            if ($matchedWildcards === []) {
+                $matching = $exact;
+            } elseif ($exact === []) {
+                $matching = $matchedWildcards;
+            } else {
+                $ordered = [];
+
+                foreach ($exact as $i => $grant) {
+                    $ordered[] = [$index['exact_orders'][$permission][$i], $grant];
+                }
+
+                foreach ($matchedWildcards as $i => $grant) {
+                    $ordered[] = [$matchedWildcardOrders[$i], $grant];
+                }
+
+                usort($ordered, static fn (array $a, array $b): int => $a[0] <=> $b[0]);
+                $matching = array_column($ordered, 1);
+            }
+        }
+
+        $qualified = $superAdmin || $matching !== [] || isset($index['role_exact'][$permission]);
+
+        if (! $qualified && $index['role_wildcards'] !== []) {
+            foreach ($index['role_wildcards'] as $pattern) {
+                if (PatternMatcher::coversValidated($pattern, $permission)) {
+                    $qualified = true;
+
+                    break;
+                }
+            }
+        }
+
+        return [$matching, $superAdmin, $qualified];
     }
 
     /**
@@ -183,7 +393,7 @@ final readonly class AuthorityStage
             }
 
             if ($contributions === null) {
-                $sources = PanelSources::of($this->registry->recipe($frame->panel()->id()), $this->container, catalog: $catalog);
+                $sources = $this->registry->runtimeSources($frame->panel()->id(), $this->container, $catalog);
                 $contributions = [];
                 foreach ($sources->all() as ['source' => $source]) {
                     $component = $source::class;
@@ -192,17 +402,16 @@ final readonly class AuthorityStage
                         $contributions[] = [$source, $item];
                     }
                 }
-            }
-            $component = 'sources';
-            foreach ($contributions as [$source, $item]) {
-                $component = $source::class;
+                $acceptedScopes = $frame->sourceScopes();
+                $panelId = $frame->panel()->id();
+                foreach ($contributions as [$source, $item]) {
+                    $component = $source::class;
 
-                if ($item instanceof Grant) {
-                    PermissionGrammar::assertPattern($item->pattern->local());
-                }
-
-                if (($item instanceof Grant && $item->pattern->panel() !== $frame->panel()->id()) || ($item->role !== null && $item->role->panel() !== $frame->panel()->id()) || ! $frame->acceptsContributionScope($item->scope)) {
-                    throw new InvalidSourceContributionException('Contribution panel or scope differs from the request.');
+                    if (($item instanceof Grant && $item->pattern->panel() !== $panelId)
+                        || ($item->role !== null && $item->role->panel() !== $panelId)
+                        || ! EvaluationFrame::scopeIn($item->scope, $acceptedScopes)) {
+                        throw new InvalidSourceContributionException('Contribution panel or scope differs from the request.');
+                    }
                 }
             }
         } catch (Throwable $error) {
@@ -211,10 +420,16 @@ final readonly class AuthorityStage
 
             return [$frame, Decision::failed($reason, $frame->state(), $frame->scope(), $component), 0];
         }
-        foreach ($contributions as [$source,$item]) {
+        $panel = $frame->panel();
+        $tenant = $frame->scope()->tenant;
+        $now = $frame->now();
+        $conditions = $panel->grantConditions();
+        $needsBranch = ! $frame->scope()->context->isGlobal() || $conditions !== [];
+
+        foreach ($contributions as [$source, $item]) {
             $trace->qualifying($item);
 
-            [$roleDefinition, $reason] = ContributionQualifier::qualify($source, $item, $catalog, $frame->panel(), $frame->scope()->tenant, $frame->now());
+            [$roleDefinition, $reason] = ContributionQualifier::qualify($source, $item, $catalog, $panel, $tenant, $now);
 
             if ($reason !== null) {
                 $trace->record('contribution', $reason, $source::class);
@@ -222,55 +437,57 @@ final readonly class AuthorityStage
                 continue;
             }
 
-            try {
-                $component = $source::class;
-                $role = $roleDefinition === null ? null : $this->container->make($roleDefinition['class']);
-
-                if ($role !== null && ! $role instanceof BaseRole) {
-                    throw new RuntimeException('Role resolver did not return BaseRole.');
-                }
-                $branch = $frame->forContribution($item, $role);
-
+            if ($needsBranch) {
                 try {
-                    if (! $this->contributionEligible($request, $branch, $trace)) {
-                        $trace->record('contribution', 'scope_ineligible', $source::class);
+                    $component = $source::class;
+                    $role = $roleDefinition === null ? null : $this->container->make($roleDefinition['class']);
 
-                        continue;
+                    if ($role !== null && ! $role instanceof BaseRole) {
+                        throw new RuntimeException('Role resolver did not return BaseRole.');
+                    }
+                    $branch = $frame->forContribution($item, $role);
+
+                    try {
+                        if (! $this->contributionEligible($request, $branch, $trace)) {
+                            $trace->record('contribution', 'scope_ineligible', $source::class);
+
+                            continue;
+                        }
+                    } catch (Throwable $error) {
+                        $trace->error('filter', DecisionReason::AssignmentScopeFilterError->value, $source::class, $error);
+
+                        return [$frame, Decision::deny(DecisionReason::AssignmentScopeFilterError, $frame->state(), $frame->scope(), $source::class), 0];
+                    }
+                    $passes = true;
+                    foreach ($conditions as $declared) {
+                        $component = is_string($declared) ? $declared : $declared::class;
+                        $condition = is_string($declared) ? $this->container->make($declared) : $declared;
+                        $component = is_object($condition) ? $condition::class : $component;
+
+                        if (! $condition instanceof GrantCondition) {
+                            throw new RuntimeException('Condition resolver did not return GrantCondition.');
+                        }
+
+                        $allowed = $condition->allows($item, $request, $branch);
+                        $trace->record('condition', $allowed ? 'pass' : 'condition_false', $condition::class);
+
+                        if (! $allowed) {
+                            $passes = false;
+
+                            break;
+                        }
                     }
                 } catch (Throwable $error) {
-                    $trace->error('filter', DecisionReason::AssignmentScopeFilterError->value, $source::class, $error);
+                    $trace->error('condition', 'condition_error', $component, $error);
 
-                    return [$frame, Decision::deny(DecisionReason::AssignmentScopeFilterError, $frame->state(), $frame->scope(), $source::class), 0];
+                    return [$frame, Decision::deny(DecisionReason::ConditionError, $frame->state(), $frame->scope(), $component), 0];
                 }
-                $passes = true;
-                foreach ($frame->panel()->grantConditions() as $declared) {
-                    $component = is_string($declared) ? $declared : $declared::class;
-                    $condition = is_string($declared) ? $this->container->make($declared) : $declared;
-                    $component = is_object($condition) ? $condition::class : $component;
 
-                    if (! $condition instanceof GrantCondition) {
-                        throw new RuntimeException('Condition resolver did not return GrantCondition.');
-                    }
+                if (! $passes) {
+                    $trace->record('contribution', 'condition_false', $source::class);
 
-                    $allowed = $condition->allows($item, $request, $branch);
-                    $trace->record('condition', $allowed ? 'pass' : 'condition_false', $condition::class);
-
-                    if (! $allowed) {
-                        $passes = false;
-
-                        break;
-                    }
+                    continue;
                 }
-            } catch (Throwable $error) {
-                $trace->error('condition', 'condition_error', $component, $error);
-
-                return [$frame, Decision::deny(DecisionReason::ConditionError, $frame->state(), $frame->scope(), $component), 0];
-            }
-
-            if (! $passes) {
-                $trace->record('contribution', 'condition_false', $source::class);
-
-                continue;
             }
             $accept($source, $item, $roleDefinition);
         }
@@ -279,14 +496,14 @@ final readonly class AuthorityStage
     }
 
     /**
-     * Whether the grant pattern or a permission pattern of the role covers the permission: an exact pattern by lookup,
-     * only wildcards by matching. `$wildcards` keeps the wildcard patterns of each role for the rest of the decision.
+     * Whether the grant pattern or a permission pattern of the role covers the permission: an exact pattern by O(1)
+     * index lookup, only pre-extracted wildcards by prefix matching.
      *
      * @param  CompiledRole|null  $role
-     * @param  array<string, list<string>>  $wildcards
+     * @param  array<string, RoleLookup>  $roleIndex
      * @param  array<string, bool>  $roleCovers  whether this decision's permission is already known to match the role
      */
-    private static function covers(string $permission, Grant|RoleContribution $item, ?array $role, array &$wildcards, array &$roleCovers): bool
+    private static function covers(string $permission, Grant|RoleContribution $item, ?array $role, array $roleIndex, array &$roleCovers): bool
     {
         if ($item instanceof Grant) {
             return PatternMatcher::coversValidated($item->pattern->local(), $permission);
@@ -300,11 +517,17 @@ final readonly class AuthorityStage
             return $roleCovers[$role['key']];
         }
 
-        if (in_array($permission, $role['permissions'], true)) {
+        $lookup = $roleIndex[$role['key']] ?? null;
+
+        if ($lookup === null) {
+            return $roleCovers[$role['key']] = false;
+        }
+
+        if (isset($lookup['exact_map'][$permission])) {
             return $roleCovers[$role['key']] = true;
         }
-        $wildcards[$role['key']] ??= array_values(array_filter($role['permissions'], static fn (string $pattern): bool => str_ends_with($pattern, '*')));
-        foreach ($wildcards[$role['key']] as $pattern) {
+
+        foreach ($lookup['wildcards'] as $pattern) {
             if (PatternMatcher::coversValidated($pattern, $permission)) {
                 return $roleCovers[$role['key']] = true;
             }

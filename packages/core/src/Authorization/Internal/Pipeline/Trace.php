@@ -25,7 +25,7 @@ final class Trace
     /** @var array<string, mixed> */
     private array $qualification = [];
 
-    public function __construct(private readonly bool $enabled = false, public readonly bool $diagnostic = false) {}
+    public function __construct(public readonly bool $enabled = false, public readonly bool $diagnostic = false) {}
 
     /** @param array<string, mixed> $detail */
     public function record(string $stage, string $result, ?string $component = null, ?Throwable $error = null, array $detail = [], ?string $outcome = null): void

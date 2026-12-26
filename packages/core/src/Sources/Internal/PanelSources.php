@@ -95,7 +95,7 @@ final readonly class PanelSources
         $folder->bind($discovery, $recipe, $container);
 
         if ($catalog !== null) {
-            $folder->bindRoleClasses(array_column($catalog->roles(), 'class'));
+            $folder->bindCompiled($catalog->grantedToAll(), $catalog->automaticRoleClasses());
         }
         /** @var list<Attached> $sources */
         $sources = [[

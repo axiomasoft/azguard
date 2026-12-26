@@ -18,6 +18,7 @@ use AzGuard\Contracts\Sources\ProvidesGrants;
 use AzGuard\Contracts\Sources\ProvidesPermissions;
 use AzGuard\Contracts\Sources\ProvidesRoleGrants;
 use AzGuard\Contracts\Sources\Source;
+use AzGuard\Contracts\Sources\Volatility;
 use AzGuard\Exceptions\Authorization\ConsistencyException;
 use AzGuard\Exceptions\Authorization\InvalidSourceContributionException;
 use AzGuard\Exceptions\Authorization\VisibilityNotSupportedException;
@@ -26,13 +27,13 @@ use AzGuard\Kernel\Decision\CodeStateToken;
 use AzGuard\Kernel\Decision\Grant;
 use AzGuard\Kernel\Decision\RoleContribution;
 use AzGuard\Kernel\Decision\StateToken;
+use AzGuard\Kernel\Grammar\PermissionGrammar;
 use AzGuard\Kernel\Identity\AccessScope;
 use AzGuard\Kernel\Identity\IdentityCodec;
 use AzGuard\Kernel\Identity\SubjectRef;
 use AzGuard\Kernel\Identity\TenantRef;
 use AzGuard\Kernel\Internal\Narrow;
 use AzGuard\Panels\Panel;
-use AzGuard\Roles\GrantedAutomatically;
 use AzGuard\Sources\Database\DatabaseSource;
 use AzGuard\Sources\Folder\FolderSource;
 use AzGuard\Sources\Internal\PanelSources;
@@ -50,6 +51,7 @@ use Packman\Attributes\Internal;
  * run once per operation. A decision reflects the sources at read time.
  *
  * @phpstan-import-type Attached from PanelSources
+ * @phpstan-import-type CompiledContributionIndex from PermissionSetCache
  */
 #[Internal]
 final class ReadAttempt
@@ -77,6 +79,14 @@ final class ReadAttempt
     private array $observed = [];
 
     private ?string $currentSource = null;
+
+    /** @var array<string, CompiledContributionIndex> */
+    private array $localCompiledIndexes = [];
+
+    /** @var list<string>|null */
+    private ?array $lastCompositeSourceKeys = null;
+
+    private bool $lastLocalIndexable = false;
 
     private readonly AttemptCacheBuffer $cacheBuffer;
 
@@ -136,6 +146,9 @@ final class ReadAttempt
     public function close(): void
     {
         $this->sessions = [];
+        $this->localCompiledIndexes = [];
+        $this->lastCompositeSourceKeys = null;
+        $this->lastLocalIndexable = false;
         $this->cacheBuffer->clearPending();
         $this->batch->clearFrames();
     }
@@ -196,12 +209,127 @@ final class ReadAttempt
         return $this->overlay = $this->static->withDynamic($definitions);
     }
 
+    /**
+     * Resolves an already-compiled contribution index from this attempt (batch reuse) or request memo cache
+     * when every contributing source is backed by a valid in-memory permission-set entry.
+     *
+     * @return CompiledContributionIndex|null
+     */
+    public function compiledIndex(AccessRequest $request, EvaluationFrame $frame): ?array
+    {
+        $localKey = self::localCompiledKey($frame);
+
+        if (isset($this->localCompiledIndexes[$localKey])) {
+            return $this->localCompiledIndexes[$localKey];
+        }
+
+        if ($this->batch->isActive()) {
+            return null;
+        }
+
+        $rawCache = $this->cacheBuffer->cache();
+
+        if ($rawCache === null || ! $rawCache->hasCompiledIndexes($frame->panel()->id())) {
+            return null;
+        }
+
+        $this->currentSource = null;
+
+        foreach ($this->sources as ['source' => $source]) {
+            if ($source instanceof DatabaseSource) {
+                $this->currentSource = $source::class;
+                $this->begin($source);
+            }
+        }
+
+        $cache = $this->cacheBuffer->active($this->transaction);
+
+        if ($cache === null) {
+            $this->currentSource = null;
+
+            return null;
+        }
+
+        $sourceKeys = [];
+        $observedStates = [];
+
+        foreach ($this->sources as ['source' => $source]) {
+            $this->currentSource = $source::class;
+
+            if (! $source instanceof ProvidesGrants && ! $source instanceof ProvidesRoleGrants) {
+                continue;
+            }
+
+            $this->begin($source);
+
+            if ($source->volatility() === Volatility::Volatile
+                || ($source instanceof EvaluatesAutomaticRoles && $this->static->hasAutomaticRoles())) {
+                $this->currentSource = null;
+
+                return null;
+            }
+
+            $state = $this->keyState($source, $request, $frame);
+            $context = $frame->withState($state);
+            $salt = $this->cacheBuffer->saltDimensions($context);
+            $lookupRevision = $source instanceof DynamicRoleSource ? (string) $source->catalogRevision($context) : null;
+            $key = $this->cacheBuffer->keyAt($state, $source, $this->authorityOf($source), $request, $frame, $salt, $lookupRevision);
+
+            if (! $cache->hasValidSet($key, $frame->now())) {
+                $this->currentSource = null;
+
+                return null;
+            }
+
+            $sourceKeys[] = $key;
+            $observedStates[] = [$source, $state];
+        }
+
+        $compositeKey = self::compositeCompiledKey($sourceKeys, $frame);
+        $compiled = $cache->compiledIndex($compositeKey, $frame->now());
+
+        if ($compiled === null) {
+            $this->currentSource = null;
+
+            return null;
+        }
+
+        foreach ($observedStates as [$source, $state]) {
+            if ($state instanceof StateToken) {
+                $this->observe($source, $state);
+            }
+        }
+
+        $this->currentSource = null;
+
+        return $this->localCompiledIndexes[$localKey] = $compiled;
+    }
+
+    /** @param CompiledContributionIndex $index */
+    public function rememberCompiledIndex(EvaluationFrame $frame, array $index, bool $cacheable): void
+    {
+        if (! $cacheable || ! $this->lastLocalIndexable) {
+            return;
+        }
+
+        $this->localCompiledIndexes[self::localCompiledKey($frame)] = $index;
+
+        if ($this->lastCompositeSourceKeys !== null) {
+            $compositeKey = self::compositeCompiledKey($this->lastCompositeSourceKeys, $frame);
+            $this->cacheBuffer->stageCompiledIndex($compositeKey, $this->lastCompositeSourceKeys, $index, $frame->panel()->id(), $frame->now());
+        }
+    }
+
     /** @return list<array{Source, Grant|RoleContribution}> */
     public function contributions(AccessRequest $request, EvaluationFrame $frame, ?Trace $trace = null): array
     {
         $this->currentSource = null;
         $contributions = [];
         $pending = [];
+        $sourceKeys = [];
+        $acceptedScopes = $frame->sourceScopes();
+        $panelId = $frame->panel()->id();
+        $localIndexable = true;
         // Authority is now consumed: recognize its root before any source can reuse request memo.
         foreach ($this->sources as ['source' => $source]) {
             if ($source instanceof DatabaseSource) {
@@ -209,6 +337,7 @@ final class ReadAttempt
                 $this->begin($source);
             }
         }
+        $compositeIndexable = ! $this->batch->isActive() && $this->cacheBuffer->active($this->transaction) !== null;
         foreach ($this->sources as ['source' => $source]) {
             $this->currentSource = $source::class;
 
@@ -217,26 +346,37 @@ final class ReadAttempt
             }
             $this->begin($source);
             // Automatic role predicates consume live subject/host data on every operation.
-            $liveAutomatic = $source instanceof EvaluatesAutomaticRoles && array_filter(array_column($this->static->roles(), 'class'),
-                static fn (string $class): bool => is_subclass_of($class, GrantedAutomatically::class)) !== [];
+            $liveAutomatic = $source instanceof EvaluatesAutomaticRoles && $this->static->hasAutomaticRoles();
+
+            if ($source->volatility() === Volatility::Volatile || $liveAutomatic) {
+                $localIndexable = false;
+                $compositeIndexable = false;
+            }
+
             $cache = $this->cacheBuffer->active($this->transaction, $liveAutomatic);
-            $items = $salt = $revision = null;
+            $items = $salt = $revision = $key = null;
             $state = $frame->state();
             $authority = $this->authorityOf($source);
             $batchDatabase = $source instanceof DatabaseSource && $this->batch->isActive();
+            $fenced = $source instanceof FencesReads || $source instanceof DynamicRoleSource;
+            $probed = $cache !== null && ! $batchDatabase && $cache->canHit($frame->panel(), $source->volatility(), $fenced);
 
-            if ($cache !== null && ! $batchDatabase) {
+            if ($probed) {
                 $state = $this->keyState($source, $request, $frame);
                 $context = $frame->withState($state);
                 $salt = $this->cacheBuffer->saltDimensions($context);
                 $lookupRevision = $source instanceof DynamicRoleSource ? (string) $source->catalogRevision($context) : null;
                 $key = $this->cacheBuffer->keyAt($state, $source, $authority, $request, $frame, $salt, $lookupRevision);
-                $items = $cache->get($key, $frame->panel(), $source->volatility(), $source instanceof FencesReads || $source instanceof DynamicRoleSource, $frame->now());
+                $items = $cache->get($key, $frame->panel(), $source->volatility(), $fenced, $frame->now());
             }
 
             if ($items !== null) {
                 if ($state instanceof StateToken) {
                     $this->observe($source, $state);
+                }
+
+                if ($compositeIndexable) {
+                    $sourceKeys[] = $key;
                 }
 
                 foreach ($items as $item) {
@@ -248,11 +388,21 @@ final class ReadAttempt
             }
 
             if ($source instanceof DatabaseSource) {
+                $saltBefore = (! $probed && $cache !== null && ! $batchDatabase)
+                    ? $this->cacheBuffer->saltDimensions($frame)
+                    : null;
                 $items = $this->databaseItems($source, $request, $frame);
                 $observed = $this->states[$source->id()];
 
-                if (! $state instanceof StateToken || ! $state->equals($observed)) {
-                    $salt = null;
+                if ($probed) {
+                    if (! $state instanceof StateToken || ! $state->equals($observed)) {
+                        $salt = null;
+                    }
+                } elseif ($cache !== null && ! $batchDatabase) {
+                    $this->memoKeys[$source->id()] = IdentityCodec::digest([$this->stateKeys[$source->id()], $request->subject()]);
+                    $state = $observed;
+                    $saltAfter = $this->cacheBuffer->saltDimensions($frame->withState($observed));
+                    $salt = $saltBefore === $saltAfter ? $saltAfter : null;
                 }
             } elseif ($this->batch->isActive() && ($source instanceof BatchesGrants || $source instanceof BatchesRoleGrants)) {
                 $failure = $this->batch->failure($source->id());
@@ -269,8 +419,12 @@ final class ReadAttempt
                     $state = $this->states[$source->id()] ?? $frame->state();
                     $revision = $this->batch->revision($source->id());
 
-                    if ($cache !== null && ! $this->batch->saltMatches($source->id(), $frame, $salt ?? [])) {
-                        $salt = null;
+                    if ($cache !== null) {
+                        $salt ??= $this->cacheBuffer->saltDimensions($frame->withState($state));
+
+                        if (! $this->batch->saltMatches($source->id(), $frame, $salt)) {
+                            $salt = null;
+                        }
                     }
                 } else {
                     [[$items, $salt], $revision] = $this->fenced($source, function (EvaluationFrame $context) use ($source, $request, $frame, $trace, $cache): array {
@@ -293,15 +447,22 @@ final class ReadAttempt
                     $trace?->contribution($item, $source::class);
                 }
 
-                if (($item instanceof Grant && $item->pattern->panel() !== $frame->panel()->id())
-                    || ($item->role !== null && $item->role->panel() !== $frame->panel()->id()) || ! $frame->acceptsContributionScope($item->scope)) {
+                if (($item instanceof Grant && $item->pattern->panel() !== $panelId)
+                    || ($item->role !== null && $item->role->panel() !== $panelId) || ! EvaluationFrame::scopeIn($item->scope, $acceptedScopes)) {
                     throw new InvalidSourceContributionException('Contribution panel or scope differs from the request.');
                 }
                 $contributions[] = [$source, $item];
             }
 
             if ($salt !== null) {
-                $pending[] = $this->cacheBuffer->publication($source, $authority, $request, $frame, $state, $salt, $items, $revision);
+                $publication = $this->cacheBuffer->publication($source, $authority, $request, $frame, $state, $salt, $items, $revision);
+                $pending[] = $publication;
+
+                if ($compositeIndexable) {
+                    $sourceKeys[] = $publication['key'];
+                }
+            } else {
+                $compositeIndexable = false;
             }
         }
 
@@ -311,6 +472,8 @@ final class ReadAttempt
             $this->cacheBuffer->replacePending($pending);
         }
 
+        $this->lastLocalIndexable = $localIndexable;
+        $this->lastCompositeSourceKeys = $compositeIndexable ? $sourceKeys : null;
         $this->currentSource = null;
 
         return $contributions;
@@ -762,6 +925,7 @@ final class ReadAttempt
                 if (! $item instanceof Grant) {
                     throw new InvalidSourceContributionException('Unexpected direct grant contribution type.');
                 }
+                PermissionGrammar::assertPattern($item->pattern->local());
                 // Capture declared secrets before advancing a potentially throwing lazy iterator.
                 $trace?->contribution($item, $source::class);
                 $items[] = $item;
@@ -779,6 +943,25 @@ final class ReadAttempt
         }
 
         return $items;
+    }
+
+    private static function localCompiledKey(EvaluationFrame $frame): string
+    {
+        $panel = $frame->panel()->id();
+        $tenant = $frame->scope()->tenant->key();
+        $fingerprint = $frame->state()->fingerprint();
+
+        return strlen($panel).':'.$panel.'|'.strlen($tenant).':'.$tenant.'|'.strlen($fingerprint).':'.$fingerprint.'|'.$frame->now()->format('U.u');
+    }
+
+    /** @param list<string> $sourceKeys */
+    private static function compositeCompiledKey(array $sourceKeys, EvaluationFrame $frame): string
+    {
+        $panel = $frame->panel()->id();
+        $tenant = $frame->scope()->tenant->key();
+        $fingerprint = $frame->state()->fingerprint();
+
+        return strlen($panel).':'.$panel.'|'.strlen($tenant).':'.$tenant.'|'.strlen($fingerprint).':'.$fingerprint.'|'.implode('|', $sourceKeys);
     }
 
     private function readState(FencesReads $source): StateToken

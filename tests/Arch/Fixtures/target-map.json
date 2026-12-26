@@ -11860,6 +11860,22 @@
             "phase": "\u2014",
             "reason": "opt-in batched role-grant reading SPI for custom sources during decideMany()",
             "used_by": null
+        },
+        {
+            "current": null,
+            "current_path": null,
+            "kind": "class",
+            "lines": 100,
+            "current_marker": null,
+            "owner": "core",
+            "target": "AzGuard\\Authorization\\Internal\\Query\\PredicateSchemaCache",
+            "target_path": "packages/core/src/Authorization/Internal/Query/PredicateSchemaCache.php",
+            "marker": "internal",
+            "enum": null,
+            "action": "new",
+            "phase": "\u2014",
+            "reason": "PDO-scoped WeakMap cache of table column types for PredicateCompiler",
+            "used_by": null
         }
     ]
 }
