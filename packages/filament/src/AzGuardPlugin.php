@@ -335,6 +335,7 @@ final class AzGuardPlugin implements FilamentPanelPlugin
     public function resolveFormExtensions(): array
     {
         $resolved = [];
+        $explicitClasses = [];
 
         foreach ($this->formExtensions as $extension) {
             if (! is_string($extension)) {
@@ -349,6 +350,19 @@ final class AzGuardPlugin implements FilamentPanelPlugin
             $instance = app($extension);
             $resolved[] = $instance instanceof FilamentFormExtension ? $instance
                 : throw self::invalid('The container did not resolve the form extension '.$extension.' to '.FilamentFormExtension::class.'.');
+            $explicitClasses[] = $instance::class;
+        }
+
+        foreach (app()->tagged(FilamentFormExtension::class) as $tagged) {
+            if (! $tagged instanceof FilamentFormExtension) {
+                continue;
+            }
+
+            if (in_array($tagged, $resolved, true) || in_array($tagged::class, $explicitClasses, true)) {
+                continue;
+            }
+
+            $resolved[] = $tagged;
         }
 
         return $resolved;

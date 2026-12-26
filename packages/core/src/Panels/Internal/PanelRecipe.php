@@ -77,6 +77,8 @@ final class PanelRecipe
 
     public const string PARTICIPANTS = 'participants';
 
+    public const string WRITABLE_PARTICIPANTS = 'writable_participants';
+
     public const string GRANT_CONDITIONS = 'grant_conditions';
 
     public const string DOCTOR_CHECKS = 'doctor_checks';

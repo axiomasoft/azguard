@@ -407,6 +407,28 @@ final class PanelBuilder
     }
 
     /**
+     * Adds participants only when the compiled panel has a database writer; read-only panels ignore them.
+     *
+     * @param  list<ChangeParticipant|class-string<ChangeParticipant>>  $participants
+     *
+     * @throws DefinitionException
+     * @throws RegistryFrozenException
+     */
+    #[Internal('used by container-tag auto-discovery so read-only panels are not rejected')]
+    public function participantsWhenWritable(array $participants): static
+    {
+        $participants = self::input($participants);
+
+        foreach ($participants as $participant) {
+            if (! $participant instanceof ChangeParticipant && (! is_string($participant) || ! is_subclass_of($participant, ChangeParticipant::class))) {
+                throw $this->invalid('participants() expects '.ChangeParticipant::class.' objects or class names, got '.self::describe($participant));
+            }
+        }
+
+        return $this->record(PanelRecipe::WRITABLE_PARTICIPANTS, array_values($participants));
+    }
+
+    /**
      * Adds conditions a grant must meet to apply; conditions of one grant are joined with AND.
      *
      * @param  array<mixed>  $conditions
