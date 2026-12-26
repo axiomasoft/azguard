@@ -11,6 +11,7 @@ use AzGuard\Contracts\Sources\DescribesSchema;
 use AzGuard\Contracts\Sources\DynamicRoleSource;
 use AzGuard\Contracts\Sources\FencesReads;
 use AzGuard\Contracts\Sources\FiltersQueries;
+use AzGuard\Contracts\Sources\PanelAwareSource;
 use AzGuard\Contracts\Sources\ProvidesGrants;
 use AzGuard\Contracts\Sources\ProvidesPermissions;
 use AzGuard\Contracts\Sources\ProvidesPolicies;
@@ -143,6 +144,8 @@ final readonly class PanelSources
                     } else {
                         $source = self::databaseForContainer($source, $panel, $container);
                     }
+                } elseif ($name === null && $source instanceof PanelAwareSource) {
+                    $source->bindPanel($panel);
                 }
 
                 if ($source instanceof RelationSource) {

@@ -10,6 +10,7 @@ use AzGuard\Catalog\Internal\PanelCatalog;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Contracts\Panels\PanelRegistry as PanelRegistryContract;
 use AzGuard\Contracts\Sources\Source;
+use AzGuard\Contracts\Sources\ValidatesCatalog;
 use AzGuard\Exceptions\Definitions\DefinitionException;
 use AzGuard\Exceptions\Definitions\DuplicatePanelException;
 use AzGuard\Exceptions\Definitions\RegistryFrozenException;
@@ -23,7 +24,6 @@ use AzGuard\Panels\PanelProvider;
 use AzGuard\Sources\Database\DatabaseSource;
 use AzGuard\Sources\Folder\Internal\PanelDiscovery;
 use AzGuard\Sources\Internal\PanelSources;
-use AzGuard\Sources\Relation\RelationSource;
 use AzGuard\Sources\SourceManager;
 use Closure;
 use Illuminate\Container\Container as LaravelContainer;
@@ -216,8 +216,8 @@ final class PanelRegistry implements PanelRegistryContract
             $catalogs[$id] = self::cachedCatalog($cached, $buildId, $id, $recipeFingerprints[$id])
                 ?? PanelCatalog::build($panels[$id], $resolved, $this->app);
             foreach ($resolved->all() as ['source' => $source]) {
-                if ($source instanceof RelationSource) {
-                    $source->validateCatalog($catalogs[$id]);
+                if ($source instanceof ValidatesCatalog) {
+                    $source->validateCatalog($panels[$id], $catalogs[$id]);
                 }
 
                 if ($source instanceof DatabaseSource) {

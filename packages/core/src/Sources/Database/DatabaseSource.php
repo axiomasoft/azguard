@@ -19,6 +19,7 @@ use AzGuard\Contracts\Sources\ChecksHealth;
 use AzGuard\Contracts\Sources\DescribesSchema;
 use AzGuard\Contracts\Sources\FencesReads;
 use AzGuard\Contracts\Sources\FiltersQueries;
+use AzGuard\Contracts\Sources\PanelAwareSource;
 use AzGuard\Contracts\Sources\ProvidesGrants;
 use AzGuard\Contracts\Sources\ProvidesPermissions;
 use AzGuard\Contracts\Sources\ProvidesRoleGrants;
@@ -79,7 +80,7 @@ use Throwable;
  * Raw database assignments. Role expansion and qualification belong to the engine.
  */
 #[Api(since: '1.0')]
-final class DatabaseSource implements ChecksHealth, DescribesSchema, FencesReads, FiltersQueries, ProvidesGrants, ProvidesPermissions, ProvidesRoleGrants
+final class DatabaseSource implements ChecksHealth, DescribesSchema, FencesReads, FiltersQueries, PanelAwareSource, ProvidesGrants, ProvidesPermissions, ProvidesRoleGrants
 {
     /**
      * Subjects per IN list of {@see assignmentRowsMany()}, with up to 100 scope pairs (two bindings each) beside it:
@@ -265,7 +266,6 @@ final class DatabaseSource implements ChecksHealth, DescribesSchema, FencesReads
         return Volatility::Stable;
     }
 
-    #[Internal('panel attachment binds the writer without reading authority.')]
     public function bindPanel(string $panel): void
     {
         if ($this->panelId !== null && $this->panelId !== $panel) {

@@ -10,6 +10,7 @@ use AzGuard\Context\Internal\ContextIdentity;
 use AzGuard\Contracts\Scopes\AssignmentScopeDefinition;
 use AzGuard\Contracts\Scopes\AssignmentScopeDirectory;
 use AzGuard\Contracts\Scopes\QueryableAssignmentScopeDefinition;
+use AzGuard\Contracts\Sources\EvaluatesAutomaticRoles;
 use AzGuard\Contracts\Sources\ProvidesGrants;
 use AzGuard\Contracts\Sources\ProvidesPermissions;
 use AzGuard\Contracts\Sources\ProvidesRoleGrants;
@@ -38,7 +39,6 @@ use AzGuard\Schema\PermissionSchema;
 use AzGuard\Schema\RoleSchema;
 use AzGuard\Schema\SubjectTypeSchema;
 use AzGuard\Schema\TenantTypeSchema;
-use AzGuard\Sources\Folder\FolderSource;
 use AzGuard\Sources\Internal\PanelSources;
 use Closure;
 use Illuminate\Contracts\Container\Container;
@@ -223,7 +223,7 @@ final readonly class SchemaBuilder
         $sources = [];
 
         foreach ($descriptions as $description) {
-            $gives = is_a($description->class, FolderSource::class, true)
+            $gives = is_a($description->class, EvaluatesAutomaticRoles::class, true)
                 ? $grantedToAll || $byAutomaticRole
                 : in_array(ProvidesGrants::class, $description->capabilities, true)
                     || ($byRole && in_array(ProvidesRoleGrants::class, $description->capabilities, true));

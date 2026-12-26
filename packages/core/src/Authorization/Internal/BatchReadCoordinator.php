@@ -4,13 +4,20 @@ declare(strict_types=1);
 
 namespace AzGuard\Authorization\Internal;
 
+use AzGuard\Contracts\Sources\BatchesGrants;
+use AzGuard\Contracts\Sources\BatchesRoleGrants;
+use AzGuard\Contracts\Sources\ProvidesGrants;
+use AzGuard\Contracts\Sources\ProvidesRoleGrants;
+use AzGuard\Contracts\Sources\Source;
 use AzGuard\Exceptions\Authorization\InvalidSourceContributionException;
 use AzGuard\Kernel\Decision\AccessRequest;
 use AzGuard\Kernel\Decision\Grant;
 use AzGuard\Kernel\Decision\RoleContribution;
+use AzGuard\Kernel\Decision\StateToken;
 use AzGuard\Kernel\Identity\AccessScope;
 use AzGuard\Kernel\Identity\IdentityCodec;
 use AzGuard\Kernel\Identity\SubjectRef;
+use AzGuard\Kernel\Internal\Narrow;
 use AzGuard\Sources\Database\DatabaseSource;
 use AzGuard\Storage\Internal\StorageReadSession;
 use Packman\Attributes\Internal;
@@ -40,6 +47,9 @@ final class BatchReadCoordinator
 
     /** @var array<string, Throwable> */
     private array $failures = [];
+
+    /** @var array<string, ?string> */
+    private array $revisions = [];
 
     /** @param list<AccessScope> $scopes */
     public function configure(array $scopes): void
@@ -155,6 +165,16 @@ final class BatchReadCoordinator
         return ($this->salts[$sourceId][spl_object_id($frame)] ?? null) === $salt;
     }
 
+    public function recordRevision(string $sourceId, ?string $revision): void
+    {
+        $this->revisions[$sourceId] = $revision;
+    }
+
+    public function revision(string $sourceId): ?string
+    {
+        return $this->revisions[$sourceId] ?? null;
+    }
+
     /**
      * One snapshot for a DecisionSet: the database reads of every batch attempt that shares a physical PDO run in
      * one read-only transaction, retaining each logical store's own table prefix: the observed state of each subject,
@@ -203,6 +223,162 @@ final class BatchReadCoordinator
 
         foreach ($groups as $members) {
             self::readSnapshotGroup($members);
+        }
+
+        $externalGroups = [];
+        foreach ($plans as ['attempt' => $attempt, 'requests' => $requests]) {
+            $coordinator = $attempt->batchCoordinator();
+
+            foreach ($attempt->batchedExternalSources() as $source) {
+                if ($coordinator->hasAssignments($source->id())) {
+                    continue;
+                }
+                $initial = $attempt->initialFrame();
+                $groupKey = spl_object_id($source)."\0".$initial->panel()->id()."\0".$initial->scope()->tenant->key()."\0".$initial->reads()->value;
+                $externalGroups[$groupKey][] = [$attempt, $source, $requests[0][0]->subject(), $requests];
+            }
+        }
+
+        foreach ($externalGroups as $members) {
+            self::readExternalBatchGroup($members);
+        }
+    }
+
+    /**
+     * Executes one batched read across all attempts sharing a custom BatchesGrants / BatchesRoleGrants source,
+     * panel, tenant, and read mode, fencing state and dynamic catalog revisions when supported.
+     *
+     * @param  non-empty-list<array{ReadAttempt, Source, SubjectRef, non-empty-list<array{AccessRequest, EvaluationFrame}>}>  $members
+     */
+    private static function readExternalBatchGroup(array $members): void
+    {
+        [$firstAttempt, $source] = $members[0];
+        $initial = $firstAttempt->initialFrame();
+        $panel = $initial->panel();
+        $tenant = $initial->scope()->tenant;
+
+        /** @var array<string, SubjectRef> $subjectsByKey */
+        $subjectsByKey = [];
+        /** @var array<string, AccessScope> $scopesByKey */
+        $scopesByKey = [];
+
+        foreach ($members as [$attempt, , $subject]) {
+            $subjectsByKey[$subject->key()] = $subject;
+            foreach ($attempt->batchCoordinator()->scopes() ?? [] as $scope) {
+                $scopesByKey[IdentityCodec::compose([$scope])] = $scope;
+            }
+        }
+
+        $subjects = array_values($subjectsByKey);
+        $allScopes = array_values($scopesByKey);
+
+        try {
+            [[$grantsBySubject, $rolesBySubject, $saltsByMember], $before, $revision] = ReadAttempt::fencedExternalBatch(
+                $source,
+                $panel,
+                $tenant,
+                $initial,
+                static function (EvaluationFrame $context) use ($source, $subjects, $allScopes, $members): array {
+                    $saltsByMember = [];
+                    $contextState = $context->state();
+                    foreach ($members as $n => [$attempt, , , $requests]) {
+                        $cacheBuffer = $attempt->cacheBuffer();
+
+                        if ($cacheBuffer->cache() !== null) {
+                            $salts = [];
+                            foreach ($requests as [, $frame]) {
+                                $salts[spl_object_id($frame)] = $cacheBuffer->saltDimensions(
+                                    $contextState instanceof StateToken ? $frame->withState($contextState) : $frame,
+                                );
+                            }
+                            $saltsByMember[$n] = $salts;
+                        }
+                    }
+
+                    $grantsBySubject = [];
+
+                    if ($source instanceof BatchesGrants) {
+                        foreach ($source->grantsMany($subjects, $allScopes, $context) as $subjectKey => $items) {
+                            $list = [];
+                            foreach (Narrow::iterable($items) as $item) {
+                                if (! $item instanceof Grant) {
+                                    throw new InvalidSourceContributionException('Unexpected direct grant contribution type.');
+                                }
+                                $list[] = $item;
+                            }
+                            $grantsBySubject[$subjectKey] = $list;
+                        }
+                    } elseif ($source instanceof ProvidesGrants) {
+                        foreach ($subjects as $subject) {
+                            $list = [];
+                            foreach (Narrow::iterable($source->grants($subject, $allScopes, $context)) as $item) {
+                                if (! $item instanceof Grant) {
+                                    throw new InvalidSourceContributionException('Unexpected direct grant contribution type.');
+                                }
+                                $list[] = $item;
+                            }
+                            $grantsBySubject[$subject->key()] = $list;
+                        }
+                    }
+
+                    $rolesBySubject = [];
+
+                    if ($source instanceof BatchesRoleGrants) {
+                        foreach ($source->roleGrantsMany($subjects, $allScopes, $context) as $subjectKey => $items) {
+                            $list = [];
+                            foreach (Narrow::iterable($items) as $item) {
+                                if (! $item instanceof RoleContribution) {
+                                    throw new InvalidSourceContributionException('Unexpected role contribution type.');
+                                }
+                                $list[] = $item;
+                            }
+                            $rolesBySubject[$subjectKey] = $list;
+                        }
+                    } elseif ($source instanceof ProvidesRoleGrants) {
+                        foreach ($subjects as $subject) {
+                            $list = [];
+                            foreach (Narrow::iterable($source->roleGrants($subject, $allScopes, $context)) as $item) {
+                                if (! $item instanceof RoleContribution) {
+                                    throw new InvalidSourceContributionException('Unexpected role contribution type.');
+                                }
+                                $list[] = $item;
+                            }
+                            $rolesBySubject[$subject->key()] = $list;
+                        }
+                    }
+
+                    return [$grantsBySubject, $rolesBySubject, $saltsByMember];
+                },
+            );
+        } catch (Throwable $error) {
+            foreach ($members as [$attempt]) {
+                $attempt->batchCoordinator()->fail($source->id(), $error);
+            }
+
+            return;
+        }
+
+        foreach ($members as $n => [$attempt, , $subject]) {
+            $coordinator = $attempt->batchCoordinator();
+
+            try {
+                if ($before !== null) {
+                    $attempt->observeBatch($source, $before);
+                }
+                $coordinator->accept(
+                    $source->id(),
+                    $panel->id(),
+                    $allScopes,
+                    [
+                        'grants' => $grantsBySubject[$subject->key()] ?? [],
+                        'roles' => $rolesBySubject[$subject->key()] ?? [],
+                    ],
+                );
+                $coordinator->recordRevision($source->id(), $revision);
+                $coordinator->recordSalts($source->id(), $saltsByMember[$n] ?? []);
+            } catch (Throwable $error) {
+                $coordinator->fail($source->id(), $error);
+            }
         }
     }
 

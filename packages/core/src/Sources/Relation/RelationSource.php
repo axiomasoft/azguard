@@ -6,14 +6,17 @@ namespace AzGuard\Sources\Relation;
 
 use AzGuard\Catalog\Internal\PanelCatalog;
 use AzGuard\Contracts\Authorization\EvaluationContext;
+use AzGuard\Contracts\Catalog\PermissionCatalog;
 use AzGuard\Contracts\Scopes\AssignmentScopeDefinition;
 use AzGuard\Contracts\Scopes\QueryableAssignmentScopeDefinition;
 use AzGuard\Contracts\Scopes\ResolvedAssignmentScope;
 use AzGuard\Contracts\Sources\AssignmentScopeSelection;
 use AzGuard\Contracts\Sources\DescribesSchema;
 use AzGuard\Contracts\Sources\FiltersQueries;
+use AzGuard\Contracts\Sources\PanelAwareSource;
 use AzGuard\Contracts\Sources\ProvidesRoleGrants;
 use AzGuard\Contracts\Sources\SourceDescription;
+use AzGuard\Contracts\Sources\ValidatesCatalog;
 use AzGuard\Contracts\Sources\Volatility;
 use AzGuard\Exceptions\Authorization\InvalidSourceContributionException;
 use AzGuard\Exceptions\Changes\UnknownRoleException;
@@ -45,7 +48,7 @@ use Throwable;
  * Raw roles from membership on a host entity. The engine expands and qualifies the roles.
  */
 #[Api(since: '1.0')]
-final class RelationSource implements DescribesSchema, FiltersQueries, ProvidesRoleGrants
+final class RelationSource implements DescribesSchema, FiltersQueries, PanelAwareSource, ProvidesRoleGrants, ValidatesCatalog
 {
     private ?RelationBinding $binding = null;
 
@@ -75,15 +78,22 @@ final class RelationSource implements DescribesSchema, FiltersQueries, ProvidesR
         return new self($model, $via, $role, $scope, $name);
     }
 
+    public function bindPanel(string $panel): void
+    {
+        if ($this->panelId !== null && $this->panelId !== $panel) {
+            throw new DefinitionException('A RelationSource instance belongs to one panel; create a separate source for each panel.');
+        }
+
+        $this->panelId = $panel;
+    }
+
     /**
      * @param  list<AssignmentScopeDefinition>  $definitions  the declared queryable definitions of the panel
      */
     #[Internal('Binds the source to a queryable scope type the panel declares; the model-class shortcut picks it.')]
     public function bind(string $panel, array $definitions = []): void
     {
-        if ($this->panelId !== null && $this->panelId !== $panel) {
-            throw new DefinitionException('A RelationSource instance belongs to one panel; create a separate source for each panel.');
-        }
+        $this->bindPanel($panel);
 
         $definition = $this->model instanceof AssignmentScopeDefinition ? $this->model : null;
 
@@ -114,16 +124,20 @@ final class RelationSource implements DescribesSchema, FiltersQueries, ProvidesR
         }
 
         $this->binding = RelationBinding::make($definition, $this->via, $this->role === 'pivot.role', $this->name);
-        $this->panelId = $panel;
     }
 
-    #[Internal('Validates against the final catalog, including a restored catalog cache.')]
-    public function validateCatalog(object $catalog): void
+    public function validateCatalog(Panel $panel, PermissionCatalog $catalog): void
     {
         if (! $catalog instanceof PanelCatalog) {
             throw new InvalidArgumentException('RelationSource catalog validation requires an internal PanelCatalog instance.');
         }
 
+        $this->validatePanelCatalog($catalog);
+    }
+
+    #[Internal('Validates against the final catalog, including a restored catalog cache.')]
+    public function validatePanelCatalog(PanelCatalog $catalog): void
+    {
         if (! is_string($this->role) || $this->role === 'pivot.role') {
             return;
         }
