@@ -23,11 +23,15 @@ final class StorageRegistry
     /** @var array<string, Storage> */
     private array $storages = [];
 
+    /** @var array<string, class-string> */
+    private readonly array $defaultModels;
+
     public function __construct(
         AzGuardConfig $config,
         private readonly DatabaseManager $database,
         private readonly ?Container $container = null,
     ) {
+        $this->defaultModels = $config->defaultModels();
         $resolvers = $config->storageConnectionResolvers();
         $initializers = $config->storageTransactionInitializers();
 
@@ -73,6 +77,7 @@ final class StorageRegistry
                 $connectionResolver,
                 $initializerResolver,
                 $resolverClass,
+                $this->defaultModels,
             ));
         }
     }
@@ -87,7 +92,7 @@ final class StorageRegistry
         $resolved = $this->database->connection($connection);
         $name = $resolved->getName() ?? throw InvalidConfigurationException::failing('storage', 'Storage requires a named connection.');
         $id = 'own-'.substr(hash('sha256', IdentityCodec::compose([$name, $prefix])), 0, 60);
-        $storage = new Storage($id, $resolved, $prefix, $hostKeys);
+        $storage = new Storage($id, $resolved, $prefix, $hostKeys, defaultModels: $this->defaultModels);
 
         foreach ($this->storages as $existing) {
             if (! $existing->isDynamic() && $existing->connectionName() === $name && $existing->prefix() === $prefix) {

@@ -37,7 +37,6 @@ use Illuminate\Auth\Access\Response;
 use Illuminate\Console\Events\ArtisanStarting;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
-use Illuminate\Container\Container as LaravelContainer;
 use Illuminate\Contracts\Auth\Access\Gate;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Contracts\Foundation\Application;
@@ -71,17 +70,7 @@ final class AzGuardLaravelRegistrar implements PackageRegistrar
 
         if ($config->gateEnabled()) {
             $app->make(Gate::class)->before(
-                static function (?object $user, string $ability, array $arguments) use ($app): ?Response {
-                    $active = LaravelContainer::getInstance();
-                    $container = $active !== $app
-                        && $active->bound(PanelRegistry::class)
-                        && $app->bound(PanelRegistry::class)
-                        && $active->make(PanelRegistry::class) === $app->make(PanelRegistry::class)
-                        ? $active
-                        : $app;
-
-                    return $container->make(GateBridge::class)($user, $ability, $arguments);
-                },
+                static fn (?object $user, string $ability, array $arguments): ?Response => PanelRegistry::activeContainer($app)->make(GateBridge::class)($user, $ability, $arguments),
             );
         }
 

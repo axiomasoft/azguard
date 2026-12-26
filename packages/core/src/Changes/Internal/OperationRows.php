@@ -6,6 +6,7 @@ namespace AzGuard\Changes\Internal;
 
 use AzGuard\Contracts\Changes\OwnedRowsWriter;
 use AzGuard\Exceptions\Storage\UnsupportedDirectWriteException;
+use AzGuard\Kernel\Internal\Narrow;
 use AzGuard\Storage\Internal\StorageMutation;
 use AzGuard\Storage\StorageDescriptor;
 use Packman\Attributes\Internal;
@@ -38,13 +39,13 @@ final class OperationRows implements OwnedRowsWriter
             throw new UnsupportedDirectWriteException('A participant writes only to the tables it declares ('.implode(', ', $this->tables).'), not to '.$table.'.');
         }
 
-        $given = self::given($rows);
+        $count = 0;
 
-        if ($given === [] || ! array_is_list($given)) {
-            throw new UnsupportedDirectWriteException('A participant inserts a non-empty list of rows into '.$table.'.');
-        }
+        foreach (Narrow::iterable($rows) as $index => $row) {
+            if ($index !== $count++) {
+                throw new UnsupportedDirectWriteException('A participant inserts a non-empty list of rows into '.$table.'.');
+            }
 
-        foreach ($given as $row) {
             if (! is_array($row) || $row === []) {
                 throw new UnsupportedDirectWriteException('A row of '.$table.' is a non-empty map of columns.');
             }
@@ -56,18 +57,11 @@ final class OperationRows implements OwnedRowsWriter
             }
         }
 
-        $this->mutation->table($table)->insert($rows);
-    }
+        if ($count === 0) {
+            throw new UnsupportedDirectWriteException('A participant inserts a non-empty list of rows into '.$table.'.');
+        }
 
-    /**
-     * The rows as they arrive: the documented type is a promise of the participant, not a fact.
-     *
-     * @param  array<mixed>  $rows
-     * @return array<mixed>
-     */
-    private static function given(array $rows): array
-    {
-        return $rows;
+        $this->mutation->table($table)->insert($rows);
     }
 
     /** Ends the call window: every later insert is refused. */

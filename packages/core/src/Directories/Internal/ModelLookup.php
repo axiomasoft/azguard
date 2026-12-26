@@ -108,6 +108,6 @@ final class ModelLookup
     /** An integer key never equals free text; comparing them would fail on a strict engine. */
     private static function keyCanEqual(Model $model, string $term): bool
     {
-        return ! ModelKey::isInteger($model) || (ctype_digit($term) && strlen($term) <= 18);
+        return ModelKey::canHold($model, $term);
     }
 }
