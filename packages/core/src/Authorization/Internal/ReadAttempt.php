@@ -28,6 +28,7 @@ use AzGuard\Kernel\Identity\AccessScope;
 use AzGuard\Kernel\Identity\IdentityCodec;
 use AzGuard\Kernel\Identity\SubjectRef;
 use AzGuard\Kernel\Identity\TenantRef;
+use AzGuard\Kernel\Internal\Narrow;
 use AzGuard\Panels\Panel;
 use AzGuard\Roles\GrantedAutomatically;
 use AzGuard\Sources\Database\DatabaseSource;
@@ -183,7 +184,7 @@ final class ReadAttempt
                 [$state, $items] = $source->materializePermissions($this->sessions[$source->id()], $this->initial, $this->initial->scope()->tenant, $this->unread($source));
                 $this->observe($source, $state);
             } else {
-                [$items] = $this->fenced($source, fn (): array => [...PanelCatalog::untrusted($source->permissions($this->initial->panel(), $this->initial->scope()->tenant))]);
+                [$items] = $this->fenced($source, fn (): array => [...Narrow::iterable($source->permissions($this->initial->panel(), $this->initial->scope()->tenant))]);
             }
             foreach ($items as $item) {
                 $definitions[] = $item;
@@ -694,7 +695,7 @@ final class ReadAttempt
         $items = [];
 
         if ($source instanceof ProvidesGrants) {
-            foreach (PanelCatalog::untrusted($source->grants($request->subject(), $frame->sourceScopes(), $frame)) as $item) {
+            foreach (Narrow::iterable($source->grants($request->subject(), $frame->sourceScopes(), $frame)) as $item) {
                 if (! $item instanceof Grant) {
                     throw new InvalidSourceContributionException('Unexpected direct grant contribution type.');
                 }
@@ -705,7 +706,7 @@ final class ReadAttempt
         }
 
         if ($source instanceof ProvidesRoleGrants) {
-            foreach (PanelCatalog::untrusted($source->roleGrants($request->subject(), $frame->sourceScopes(), $frame)) as $item) {
+            foreach (Narrow::iterable($source->roleGrants($request->subject(), $frame->sourceScopes(), $frame)) as $item) {
                 if (! $item instanceof RoleContribution) {
                     throw new InvalidSourceContributionException('Unexpected role contribution type.');
                 }

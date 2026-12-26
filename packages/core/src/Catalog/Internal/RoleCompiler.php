@@ -18,6 +18,7 @@ use AzGuard\Exceptions\Identity\InvalidRoleKeyException;
 use AzGuard\Kernel\Decision\PermissionAuthority;
 use AzGuard\Kernel\Grammar\PermissionGrammar;
 use AzGuard\Kernel\Identity\PermissionPattern;
+use AzGuard\Kernel\Internal\Narrow;
 use AzGuard\Panels\Internal\CanonicalMetadata;
 use AzGuard\Panels\Panel;
 use AzGuard\Roles\BaseRole;
@@ -57,7 +58,7 @@ final readonly class RoleCompiler
 
         foreach ($sources->with(ProvidesRoles::class) as $attached) {
             $source = $attached['source'];
-            foreach (PanelCatalog::untrusted($source->roles($panel)) as $role) {
+            foreach (Narrow::iterable($source->roles($panel)) as $role) {
                 if (! $role instanceof BaseRole) {
                     throw new InvalidSourceContributionException(
                         'Source "'.$source->id().'" of panel "'.$panel->id().'" returned '.get_debug_type($role)
@@ -134,7 +135,7 @@ final readonly class RoleCompiler
     {
         $formerKeys = [];
 
-        foreach (PanelCatalog::untrusted($role->formerKeys()) as $former) {
+        foreach (Narrow::iterable($role->formerKeys()) as $former) {
             if (! is_string($former)) {
                 throw new InvalidRoleKeyException('Role '.$role::class.' lists '.get_debug_type($former).' among former keys.');
             }
@@ -164,7 +165,7 @@ final readonly class RoleCompiler
     {
         $permissions = [];
 
-        foreach (PanelCatalog::untrusted($role->permissions()) as $permission) {
+        foreach (Narrow::iterable($role->permissions()) as $permission) {
             if ($permission instanceof UnitEnum) {
                 $local = $catalog->keyOf($permission)->local();
             } elseif (! is_string($permission)) {
@@ -210,7 +211,7 @@ final readonly class RoleCompiler
 
         $evaluator = ContextIdentity::evaluator($panel, $this->container);
 
-        foreach (PanelCatalog::untrusted($role->scopes()) as $scope) {
+        foreach (Narrow::iterable($role->scopes()) as $scope) {
             if (is_string($scope) && is_subclass_of($scope, AssignmentScopeDefinition::class)) {
                 $scope = $this->container->make($scope);
             }

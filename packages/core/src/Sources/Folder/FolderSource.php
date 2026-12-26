@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace AzGuard\Sources\Folder;
 
-use AzGuard\Catalog\Internal\PanelCatalog;
 use AzGuard\Catalog\PermissionDefinition;
 use AzGuard\Contracts\Authorization\EvaluationContext;
 use AzGuard\Contracts\Sources\AssignmentScopeSelection;
@@ -35,11 +34,11 @@ use AzGuard\Kernel\Identity\PermissionPattern;
 use AzGuard\Kernel\Identity\RoleKey;
 use AzGuard\Kernel\Identity\SubjectRef;
 use AzGuard\Kernel\Identity\TenantRef;
+use AzGuard\Kernel\Internal\Narrow;
 use AzGuard\Panels\Internal\PanelRecipe;
 use AzGuard\Panels\Panel;
-use AzGuard\Policies\Decides;
+use AzGuard\Policies\Internal\PolicyAttributeReader;
 use AzGuard\Policies\PolicyBinding;
-use AzGuard\Policies\PolicyFor;
 use AzGuard\Roles\BaseRole;
 use AzGuard\Roles\GrantedAutomatically;
 use AzGuard\Roles\SelectsAutomaticRoleScopes;
@@ -51,9 +50,6 @@ use Illuminate\Contracts\Container\Container;
 use InvalidArgumentException;
 use Packman\Attributes\Api;
 use Packman\Attributes\Internal;
-use ReflectionClass;
-use ReflectionEnum;
-use ReflectionMethod;
 use UnitEnum;
 
 /**
@@ -134,7 +130,11 @@ final class FolderSource implements ChecksHealth, DescribesSchema, EvaluatesAuto
     /** Whether the catalog cache still records what discovery finds in the folders. */
     public function doctorChecks(): array
     {
-        return [app(DiscoveryCached::class)];
+        $check = $this->container !== null
+            ? $this->container->make(DiscoveryCached::class)
+            : app(DiscoveryCached::class);
+
+        return [Narrow::instance($check, DiscoveryCached::class, 'DiscoveryCached check')];
     }
 
     /**
@@ -255,9 +255,7 @@ final class FolderSource implements ChecksHealth, DescribesSchema, EvaluatesAuto
             return;
         }
 
-        $classes = $this->roleClasses ?? [...$this->discovery()->roles, ...$this->recipe()->roles()];
-
-        foreach (array_unique($classes) as $class) {
+        foreach (array_unique($this->resolvedRoleClasses()) as $class) {
             if (! is_subclass_of($class, GrantedAutomatically::class)) {
                 continue;
             }
@@ -305,7 +303,7 @@ final class FolderSource implements ChecksHealth, DescribesSchema, EvaluatesAuto
 
     public function contextsCovering(SubjectRef $subject, PermissionKey $key, string $contextType, EvaluationContext $context): ?AssignmentScopeSelection
     {
-        foreach ($this->roleClasses ?? [...$this->discovery()->roles, ...$this->recipe()->roles()] as $class) {
+        foreach ($this->resolvedRoleClasses() as $class) {
             if (is_subclass_of($class, GrantedAutomatically::class)) {
                 return null;
             }
@@ -328,7 +326,7 @@ final class FolderSource implements ChecksHealth, DescribesSchema, EvaluatesAuto
         $selections = [$items === [] ? AssignmentScopeSelection::nowhere() : AssignmentScopeSelection::inEveryContext($items)];
         $model = $context->subjectModel();
         $total = 0;
-        foreach (array_unique($this->roleClasses ?? [...$this->discovery()->roles, ...$this->recipe()->roles()]) as $class) {
+        foreach (array_unique($this->resolvedRoleClasses()) as $class) {
             if (! is_subclass_of($class, GrantedAutomatically::class)) {
                 continue;
             }
@@ -358,7 +356,7 @@ final class FolderSource implements ChecksHealth, DescribesSchema, EvaluatesAuto
             $items = $refs = [];
             $global = false;
             $index = 0;
-            foreach (PanelCatalog::untrusted($scopes) as $key => $scope) {
+            foreach (Narrow::iterable($scopes) as $key => $scope) {
                 if ($key !== $index++ || ! $scope instanceof AccessScope
                     || (! $scope->tenant->equals($context->scope()->tenant) && ! $scope->tenant->isGlobal())
                     || (! $scope->context->isGlobal() && ($contextType === null || $scope->context->type() !== $contextType))) {
@@ -515,50 +513,20 @@ final class FolderSource implements ChecksHealth, DescribesSchema, EvaluatesAuto
             );
         }
 
-        $enum = $this->pairedEnum($declared, $panel);
+        $enum = PolicyAttributeReader::policyFor($declared, $panel->id());
         $bindings = [];
 
-        foreach (new ReflectionClass($declared)->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
-            if ($method->isStatic() || $method->getDeclaringClass()->getName() !== $declared || str_starts_with($method->getName(), '__')) {
-                continue;
-            }
-
-            foreach ($method->getAttributes(Decides::class) as $attribute) {
-                $permission = $attribute->newInstance()->permission;
-                $this->accepts($permission, $enum, $declared, $method->getName(), $panel);
-                $bindings[] = PolicyBinding::for($permission, $declared, $method->getName());
-            }
+        foreach (PolicyAttributeReader::decides($declared, ownOnly: true) as ['method' => $methodName, 'permission' => $permission]) {
+            $this->accepts($permission, $enum, $declared, $methodName, $panel);
+            $bindings[] = PolicyBinding::for($permission, $declared, $methodName);
         }
 
         return $bindings;
     }
 
     /**
-     * @param  class-string  $class
+     * @param  class-string<BackedEnum>|null  $enum
      *
-     * @throws DefinitionException
-     * @throws InvalidPolicyStructureException
-     */
-    private function pairedEnum(string $class, Panel $panel): ?string
-    {
-        $attributes = new ReflectionClass($class)->getAttributes(PolicyFor::class);
-
-        if ($attributes === []) {
-            return null;
-        }
-
-        $enum = $attributes[0]->newInstance()->permissions;
-
-        if (! enum_exists($enum) || ! is_subclass_of($enum, BackedEnum::class)) {
-            throw new DefinitionException(
-                'Panel "'.$panel->id().'": '.$class.' declares #[PolicyFor] for '.json_encode($enum).', which is not a string-backed enum.',
-            );
-        }
-
-        return $enum;
-    }
-
-    /**
      * @throws InvalidPolicyStructureException
      */
     private function accepts(UnitEnum|string $permission, ?string $enum, string $class, string $method, Panel $panel): void
@@ -578,14 +546,8 @@ final class FolderSource implements ChecksHealth, DescribesSchema, EvaluatesAuto
             return;
         }
 
-        if (! is_subclass_of($enum, BackedEnum::class)) {
+        if (PolicyAttributeReader::enumCaseName($enum, $permission) !== null) {
             return;
-        }
-
-        foreach (new ReflectionEnum($enum)->getCases() as $case) {
-            if ($case->getBackingValue() === $permission) {
-                return;
-            }
         }
 
         throw new InvalidPolicyStructureException(
@@ -623,6 +585,12 @@ final class FolderSource implements ChecksHealth, DescribesSchema, EvaluatesAuto
     private function recipe(): PanelRecipe
     {
         return $this->recipe ?? throw new DefinitionException('The folder source has no panel recipe.');
+    }
+
+    /** @return list<class-string> */
+    private function resolvedRoleClasses(): array
+    {
+        return $this->roleClasses ?? [...$this->discovery()->roles, ...$this->recipe()->roles()];
     }
 
     private function container(): Container

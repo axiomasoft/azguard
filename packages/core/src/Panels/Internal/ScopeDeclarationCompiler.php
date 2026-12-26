@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace AzGuard\Panels\Internal;
 
-use AzGuard\Catalog\Internal\PanelCatalog;
 use AzGuard\Context\AssignmentScopeDeclaration;
 use AzGuard\Context\AssignmentScopeMode;
 use AzGuard\Context\Internal\ContextIdentity;
@@ -15,6 +14,7 @@ use AzGuard\Exceptions\Configuration\InvalidConfigurationException;
 use AzGuard\Exceptions\Definitions\DefinitionException;
 use AzGuard\Exceptions\Plugins\PluginConflictException;
 use AzGuard\Kernel\Identity\IdentityCodec;
+use AzGuard\Kernel\Internal\Narrow;
 use AzGuard\Tenancy\TenantMode;
 use AzGuard\Tenancy\TenantPolicy;
 use Illuminate\Contracts\Container\Container;
@@ -115,7 +115,7 @@ final class ScopeDeclarationCompiler
         $compiled = [];
 
         foreach ($declarations as $declaration) {
-            foreach (PanelCatalog::untrusted($declaration->definitions) as $definition) {
+            foreach (Narrow::iterable($declaration->definitions) as $definition) {
                 if (! $definition instanceof AssignmentScopeDefinition) {
                     throw new DefinitionException('Panel '.$panel.' requires assignment scope definition objects in its scope declaration, got '.LayerPrecedence::describe($definition).'.');
                 }
@@ -192,7 +192,7 @@ final class ScopeDeclarationCompiler
         $directories = [];
 
         foreach ($declarations as $declaration) {
-            foreach (PanelCatalog::untrusted($declaration->directories) as $alias => $directory) {
+            foreach (Narrow::iterable($declaration->directories) as $alias => $directory) {
                 if (! is_string($alias) || ! is_string($directory) || ! is_subclass_of($directory, AssignmentScopeDirectory::class)) {
                     throw new DefinitionException('Panel '.$panel.' declares assignment scope directories as classes implementing '
                         .AssignmentScopeDirectory::class.' keyed by scope type, got '.LayerPrecedence::describe($directory).' for '.LayerPrecedence::describe($alias).'.');
