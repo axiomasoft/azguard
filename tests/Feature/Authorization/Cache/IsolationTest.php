@@ -69,12 +69,13 @@ it('stores a serializable raw shape containing only kernel contributions and dec
     $grant = AuthorizationWorld::grant(fields: ['city' => 'Volgograd', 'ids' => ['007', 7], 'flag' => true, 'missing' => null]);
     app(PermissionSetCache::class)->put('raw-shape', $panel, Volatility::Stable, true, [$grant], $now);
     $envelope = json_decode(app('cache')->store('array')->get('raw-shape'), true);
-    $payload = unserialize(base64_decode($envelope['payloadBase64'], true));
-    expect(array_keys($payload))->toBe(['items', 'validUntil'])->and($payload['items'])->toEqual([$grant]);
-    $serialized = serialize($payload);
-    expect($serialized)->not->toContain('Eloquent', 'Builder', 'Closure', 'AzGuard\\Kernel\\Decision\\Decision', 'EvaluationFrame', 'Policy');
-    $restored = unserialize($serialized);
-    expect($restored['items'][0]->fields())->toBe($grant->fields());
+    $rawPayload = base64_decode($envelope['payloadBase64'], true);
+    $payload = json_decode($rawPayload, true);
+    expect(array_keys($payload))->toBe(['v', 'validUntil', 'items'])
+        ->and($rawPayload)->not->toContain('Eloquent', 'Builder', 'Closure', 'AzGuard\\Kernel\\Decision\\Decision', 'EvaluationFrame', 'Policy');
+    $restored = (new PermissionSetCache(app('cache')))->get('raw-shape', $panel, Volatility::Stable, true, $now);
+    expect($restored)->toEqual([$grant])
+        ->and($restored[0]->fields())->toBe($grant->fields());
 });
 
 it('does not publish a partial set after a late malformed contribution', function (): void {

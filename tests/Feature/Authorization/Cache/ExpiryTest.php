@@ -54,8 +54,8 @@ it('bounds cache validity by the nearest active expiry and rejects equality at n
     $long = AuthorizationWorld::grant(expires: $now->modify('+30 seconds'));
     $cache->put('nearest-expiry', $panel, Volatility::Stable, true, [$expired, $short, $long], $now);
     $envelope = json_decode(app('cache')->store('array')->get('nearest-expiry'), true);
-    $stored = unserialize(base64_decode($envelope['payloadBase64'], true));
-    expect($stored['validUntil'])->toEqual($nearest)
+    $stored = json_decode(base64_decode($envelope['payloadBase64'], true), true);
+    expect($stored['validUntil'])->toBe($nearest->format('U.u'))
         ->and($cache->get('nearest-expiry', $panel, Volatility::Stable, true, $now))->toBe([$short, $long])
         ->and($cache->get('nearest-expiry', $panel, Volatility::Stable, true, $nearest))->toBeNull();
 });
@@ -74,8 +74,8 @@ it('caps the shared lifetime even when a longer ttl is requested', function (): 
     $now = Carbon::now()->toDateTimeImmutable();
     (new PermissionSetCache(app('cache')))->put('hard-cap', $panel, Volatility::Stable, true, [AuthorizationWorld::grant()], $now);
     $envelope = json_decode(app('cache')->store('array')->get('hard-cap'), true);
-    $stored = unserialize(base64_decode($envelope['payloadBase64'], true));
-    expect($stored['validUntil'])->toEqual($now->modify('+3600 seconds'));
+    $stored = json_decode(base64_decode($envelope['payloadBase64'], true), true);
+    expect($stored['validUntil'])->toBe($now->modify('+3600 seconds')->format('U.u'));
     $raw = app('cache')->store('array')->getStore()->all(false)['hard-cap'];
     expect($raw['expiresAt'])->toEqual((float) $now->modify('+3600 seconds')->format('U.u'))
         ->and((new PermissionSetCache(app('cache')))->get('hard-cap', $panel, Volatility::Stable, true, $now->modify('+3599 seconds')))->toHaveCount(1);
