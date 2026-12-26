@@ -236,3 +236,34 @@ it('keeps a fresh row when the options are built with the smallest retention', f
     expect(Artisan::call('azguard:audit:prune', ['--panel' => 'crm']))->toBe(0)
         ->and(auditPruneMoments())->toBe(['2026-10-06']);
 });
+
+it('narrows pruning to one tenant with --panel and --tenant while preserving other tenants', function (): void {
+    $panel = W::panel(configure: static fn (PanelBuilder $builder) => $builder->plugins([AuditPlugin::make(3)]));
+    Carbon::setTestNow('2026-10-01T09:00:00Z');
+    W::grant($panel, 'auditor', 1, null);
+
+    // Insert a second old journal row belonging to another tenant on the same panel
+    CrmWorld::storage()->table('audit_log')->insert([
+        'event_id' => '01k60000000000000000000099',
+        'type' => 'role.granted',
+        'panel' => 'crm',
+        'tenant_key' => 'crm.organization:2',
+        'tenant_type' => 'crm.organization',
+        'tenant_id' => 2,
+        'correlation_id' => '01k50000000000000000000099',
+        'payload' => '{}',
+        'occurred_at' => '2026-10-01 09:00:00',
+    ]);
+    Carbon::setTestNow('2026-10-06T12:00:00Z');
+
+    // --tenant without --panel is rejected with INVALID (2)
+    expect(Artisan::call('azguard:audit:prune', ['--tenant' => 'crm.organization:1']))->toBe(2)
+        // Wrong tenant type is rejected with INVALID (2)
+        ->and(Artisan::call('azguard:audit:prune', ['--panel' => 'crm', '--tenant' => 'wrong.type:1']))->toBe(2)
+        // Malformed tenant is rejected with INVALID (2)
+        ->and(Artisan::call('azguard:audit:prune', ['--panel' => 'crm', '--tenant' => 'not-a-pair']))->toBe(2)
+        // Pruning tenant 1 removes only tenant 1's expired row and leaves tenant 2 untouched
+        ->and(Artisan::call('azguard:audit:prune', ['--panel' => 'crm', '--tenant' => 'crm.organization:1']))->toBe(0)
+        ->and(Artisan::output())->toContain('Panel crm: 1 journal row(s)')
+        ->and(CrmWorld::storage()->table('audit_log')->pluck('tenant_key')->all())->toBe(['crm.organization:2']);
+});

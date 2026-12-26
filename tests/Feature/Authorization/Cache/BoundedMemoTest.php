@@ -96,13 +96,32 @@ it('rejects invalid memo limits during configuration validation', function (stri
 })->with((static function (): array {
     $cases = [];
     foreach (['max_memo_entries', 'max_state_entries'] as $key) {
-        foreach ([0, -1, 1025, null, 1.5, '0', '1025', 'invalid', true] as $value) {
+        foreach ([-1, 1025, null, 1.5, '-1', '1025', 'invalid', true] as $value) {
             $cases[] = [$key, $value];
         }
     }
 
     return $cases;
 })());
+
+it('allows 0 for max_memo_entries and max_state_entries to disable request memoization', function (): void {
+    $options = AzGuardConfig::fromRepository(new Repository(['azguard' => ['cache' => ['max_memo_entries' => 0, 'max_state_entries' => 0]]]));
+    expect($options->options()->maxMemoEntries())->toBe(0)
+        ->and($options->options()->maxStateEntries())->toBe(0);
+
+    config(['azguard.cache.max_memo_entries' => 0, 'azguard.cache.max_state_entries' => 0]);
+    [, $panel] = AuthorizationWorld::compile(new CacheSource);
+    $cache = new PermissionSetCache(app('cache'));
+    $now = Carbon::now()->toDateTimeImmutable();
+
+    $cache->put('a', $panel, Volatility::Request, false, [AuthorizationWorld::grant()], $now);
+    $cache->rememberState('a', StateToken::of('store', 'admin', 'inc', 1, 1, 'fp'));
+
+    expect($cache->get('a', $panel, Volatility::Request, false, $now))->toBeNull()
+        ->and($cache->state('a'))->toBeNull()
+        ->and((new ReflectionProperty($cache, 'sets'))->getValue($cache))->toBe([])
+        ->and((new ReflectionProperty($cache, 'states'))->getValue($cache))->toBe([]);
+});
 
 it('keeps independent valid memo limits', function (): void {
     config(['azguard.cache.max_memo_entries' => 1, 'azguard.cache.max_state_entries' => 2]);

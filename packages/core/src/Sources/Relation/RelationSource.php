@@ -123,7 +123,8 @@ final class RelationSource implements DescribesSchema, FiltersQueries, PanelAwar
             throw new DefinitionException('RelationSource scope type '.$definition->type().' is not a declared queryable assignment scope of panel '.$panel.'.');
         }
 
-        $this->binding = RelationBinding::make($definition, $this->via, $this->role === 'pivot.role', $this->name);
+        $pivotColumn = $this->pivotColumn();
+        $this->binding = RelationBinding::make($definition, $this->via, $pivotColumn ?? false, $this->name);
     }
 
     public function validateCatalog(Panel $panel, PermissionCatalog $catalog): void
@@ -138,7 +139,7 @@ final class RelationSource implements DescribesSchema, FiltersQueries, PanelAwar
     #[Internal('Validates against the final catalog, including a restored catalog cache.')]
     public function validatePanelCatalog(PanelCatalog $catalog): void
     {
-        if (! is_string($this->role) || $this->role === 'pivot.role') {
+        if (! is_string($this->role) || $this->pivotColumn() !== null) {
             return;
         }
 
@@ -314,8 +315,10 @@ final class RelationSource implements DescribesSchema, FiltersQueries, PanelAwar
             $membership->getQuery()->setEagerLoads([]);
             $membership->getQuery()->getQuery()->limit(10001);
 
-            if ($membership instanceof BelongsToMany && $this->role === 'pivot.role') {
-                $membership->withPivot('role');
+            $pivotColumn = $this->pivotColumn();
+
+            if ($membership instanceof BelongsToMany && $pivotColumn !== null) {
+                $membership->withPivot($pivotColumn);
             }
         }]);
 
@@ -387,13 +390,31 @@ final class RelationSource implements DescribesSchema, FiltersQueries, PanelAwar
                 throw new InvalidSourceContributionException('RelationSource membership is missing its eager-loaded pivot.');
             }
         }
+        $pivotColumn = $this->pivotColumn();
         $role = $this->role instanceof Closure ? ($this->role)($value)
-            : ($this->role === 'pivot.role' ? $value->getAttribute('role') : $this->role);
+            : ($pivotColumn !== null ? $value->getAttribute($pivotColumn) : $this->role);
 
         if ($role !== null && ! is_string($role)) {
-            throw new InvalidSourceContributionException('RelationSource role callback or pivot.role must return a string role key or null.');
+            $label = $pivotColumn !== null ? 'pivot.'.$pivotColumn : 'role callback';
+
+            throw new InvalidSourceContributionException('RelationSource role callback or '.$label.' must return a string role key or null.');
         }
 
         return $role;
+    }
+
+    private function pivotColumn(): ?string
+    {
+        if (! is_string($this->role) || ! str_starts_with($this->role, 'pivot.')) {
+            return null;
+        }
+
+        $column = substr($this->role, 6);
+
+        if ($column === '' || preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*\z/', $column) !== 1) {
+            throw new DefinitionException('RelationSource pivot role column "'.$this->role.'" must name a valid pivot column such as "pivot.role".');
+        }
+
+        return $column;
     }
 }

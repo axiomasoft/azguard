@@ -406,6 +406,9 @@ final class PermissionSetCache
 
     public function rememberState(string $key, StateToken $state): void
     {
+        if ($this->maxStateEntries === 0) {
+            return;
+        }
         unset($this->states[$key]);
         $this->states[$key] = $state;
 
@@ -422,6 +425,9 @@ final class PermissionSetCache
     /** @param array{items: list<Grant|RoleContribution>, validUntil: DateTimeImmutable} $entry */
     private function rememberSet(string $key, array $entry, string $panel): void
     {
+        if ($this->maxMemoEntries === 0) {
+            return;
+        }
         unset($this->sets[$key], $this->panels[$key]);
         $this->sets[$key] = $entry;
         $this->panels[$key] = $panel;

@@ -34,7 +34,7 @@ final readonly class RelationBinding
         public ?string $pivotAccessor,
     ) {}
 
-    public static function make(AssignmentScopeDefinition $definition, string $via, bool $pivotRole, ?string $name = null): self
+    public static function make(AssignmentScopeDefinition $definition, string $via, bool|string $pivotRole, ?string $name = null): self
     {
         $model = $definition->model();
 
@@ -76,8 +76,10 @@ final readonly class RelationBinding
             throw new DefinitionException('RelationSource '.$model.'::'.$via.'() must return BelongsToMany, MorphToMany, HasMany, BelongsTo or HasOne; got '.get_debug_type($relation).'.');
         }
 
-        if ($pivotRole && ! $relation instanceof BelongsToMany) {
-            throw new DefinitionException('RelationSource role "pivot.role" requires BelongsToMany or MorphToMany on '.$model.'::'.$via.'(); use a static role or a related-model closure.');
+        $pivotColumn = is_string($pivotRole) ? $pivotRole : ($pivotRole ? 'role' : null);
+
+        if ($pivotColumn !== null && ! $relation instanceof BelongsToMany) {
+            throw new DefinitionException('RelationSource role "pivot.'.$pivotColumn.'" requires BelongsToMany or MorphToMany on '.$model.'::'.$via.'(); use a static role or a related-model closure.');
         }
 
         return new self($definition, $model, $via, $id, $relation instanceof BelongsToMany ? $relation->getPivotAccessor() : null);

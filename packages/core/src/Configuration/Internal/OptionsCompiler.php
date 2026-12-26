@@ -227,9 +227,9 @@ final readonly class OptionsCompiler
     {
         $limit = self::integer('cache.'.$key, $value, false);
 
-        return $limit !== null && $limit >= 1 && $limit <= 1024
+        return $limit !== null && $limit >= 0 && $limit <= 1024
             ? $limit
-            : throw self::invalidValue('cache.'.$key, $value, 'an integer between 1 and 1024');
+            : throw self::invalidValue('cache.'.$key, $value, 'an integer between 0 and 1024');
     }
 
     /**

@@ -19,11 +19,17 @@
         }
     },
     "azguard:audit:prune": {
-        "synopsis": "[--panel [PANEL]] [--before [BEFORE]] [--force]",
+        "synopsis": "[--panel [PANEL]] [--tenant [TENANT]] [--before [BEFORE]] [--force]",
         "definition": {
             "arguments": [],
             "options": {
                 "panel": {
+                    "shortcut": null,
+                    "value": "optional",
+                    "negatable": false,
+                    "array": false
+                },
+                "tenant": {
                     "shortcut": null,
                     "value": "optional",
                     "negatable": false,

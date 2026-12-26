@@ -7,6 +7,7 @@ namespace AzGuard\Audit\Internal;
 use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Contracts\Storage\TransactionContextInitializer;
 use AzGuard\Exceptions\Configuration\InvalidConfigurationException;
+use AzGuard\Kernel\Identity\TenantRef;
 use AzGuard\Storage\StorageDescriptor;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -43,16 +44,17 @@ final class JournalPruner
      *
      * @throws QueryException when a batch still fails after `RETRIES` retries, or fails otherwise
      */
-    public static function prune(string $panel, StorageDescriptor $storage, DateTimeImmutable $before): int
+    public static function prune(string $panel, StorageDescriptor $storage, DateTimeImmutable $before, ?TenantRef $tenant = null): int
     {
         $connection = app(DatabaseManager::class)->connection($storage->connection);
         $initializer = app(AzGuardOptions::class)->storageTransactionInitializers()[$storage->id] ?? null;
         $table = $storage->prefix.AuditSchema::TABLE;
         $cutoff = $before->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+        $tenantKey = $tenant?->key();
         $removed = 0;
 
         do {
-            [$selected, $deleted] = self::batch($connection, $table, $panel, $cutoff, $initializer);
+            [$selected, $deleted] = self::batch($connection, $table, $panel, $cutoff, $initializer, $tenantKey);
             $removed += $deleted;
         } while ($selected > 0);
 
@@ -63,11 +65,11 @@ final class JournalPruner
      * @param  class-string|null  $initializer
      * @return array{int, int} rows selected and rows deleted by one batch
      */
-    private static function batch(Connection $connection, string $table, string $panel, string $cutoff, ?string $initializer): array
+    private static function batch(Connection $connection, string $table, string $panel, string $cutoff, ?string $initializer, ?string $tenantKey = null): array
     {
         for ($attempt = 0; ; $attempt++) {
             try {
-                return $connection->transaction(static function () use ($connection, $table, $panel, $cutoff, $initializer): array {
+                return $connection->transaction(static function () use ($connection, $table, $panel, $cutoff, $initializer, $tenantKey): array {
                     if ($initializer !== null) {
                         $context = app($initializer);
 
@@ -80,8 +82,13 @@ final class JournalPruner
                         $context->initialize($connection, $panel);
                     }
 
-                    $ids = $connection->table($table)->where('panel', $panel)->where('occurred_at', '<', $cutoff)
-                        ->orderBy('id')->limit(self::BATCH)->pluck('id')->all();
+                    $query = $connection->table($table)->where('panel', $panel)->where('occurred_at', '<', $cutoff);
+
+                    if ($tenantKey !== null) {
+                        $query->where('tenant_key', $tenantKey);
+                    }
+
+                    $ids = $query->orderBy('id')->limit(self::BATCH)->pluck('id')->all();
 
                     return [count($ids), $ids === [] ? 0 : $connection->table($table)->whereIn('id', $ids)->delete()];
                 });
