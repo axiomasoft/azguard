@@ -35,9 +35,8 @@ final class AzGuardConfigurationRegistrar implements PackageRegistrar
 
         $app->singleton(
             AzGuardConfig::class,
-            static fn (Application $app): AzGuardConfig => AzGuardConfig::fromRepository(
-                $app->make('config'),
-                $app->make(ConfigSections::class),
+            static fn (Application $app): AzGuardConfig => AzGuardConfig::fromOptions(
+                $app->make(AzGuardOptions::class),
             ),
         );
 

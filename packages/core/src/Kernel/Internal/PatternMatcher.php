@@ -37,22 +37,28 @@ final class PatternMatcher
      */
     public static function coversValidated(string $pattern, string $local): bool
     {
-        if ($pattern === $local || ! str_ends_with($pattern, '*')) {
-            return $pattern === $local;
+        if ($pattern === $local) {
+            return true;
         }
 
-        $patternSegments = explode('.', $pattern);
-        $wildcard = array_pop($patternSegments);
-
-        $localSegments = explode('.', $local);
-        $prefixLength = count($patternSegments);
-
-        if (array_slice($localSegments, 0, $prefixLength) !== $patternSegments) {
+        if (! str_ends_with($pattern, '*')) {
             return false;
         }
 
-        $rest = count($localSegments) - $prefixLength;
+        if (str_ends_with($pattern, '.**')) {
+            $prefixLength = strlen($pattern) - 2;
 
-        return $wildcard === PermissionGrammar::WILDCARD_ONE ? $rest === 1 : $rest >= 1;
+            return strlen($local) > $prefixLength && strncmp($local, $pattern, $prefixLength) === 0;
+        }
+
+        if (str_ends_with($pattern, '.*')) {
+            $prefixLength = strlen($pattern) - 1;
+
+            return strlen($local) > $prefixLength
+                && strncmp($local, $pattern, $prefixLength) === 0
+                && strpos($local, '.', $prefixLength) === false;
+        }
+
+        return false;
     }
 }

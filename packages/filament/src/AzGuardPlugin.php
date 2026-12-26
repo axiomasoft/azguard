@@ -7,13 +7,13 @@ namespace AzGuard\Filament;
 use AzGuard\Contracts\Panels\PanelRegistry;
 use AzGuard\Contracts\Sources\SourceDescription;
 use AzGuard\Exceptions\Configuration\InvalidConfigurationException;
-use AzGuard\Filament\Authorization\FilamentGate;
 use AzGuard\Filament\Concerns\AuthorizesPage;
 use AzGuard\Filament\Concerns\AuthorizesRelationManager;
 use AzGuard\Filament\Concerns\AuthorizesResource;
 use AzGuard\Filament\Concerns\AuthorizesWidget;
 use AzGuard\Filament\Configuration\AzGuardFilamentOptions;
 use AzGuard\Filament\Contracts\FilamentFormExtension;
+use AzGuard\Filament\Internal\Authorization\AuthorizesActions;
 use AzGuard\Filament\Internal\Authorization\FilamentContext;
 use AzGuard\Filament\Internal\Authorization\FilamentKeys;
 use AzGuard\Filament\Internal\Authorization\FilamentSurface;
@@ -27,30 +27,18 @@ use AzGuard\Filament\Resources\RoleResource;
 use AzGuard\Filament\Sources\FilamentSource;
 use AzGuard\Kernel\Decision\PermissionAuthority;
 use AzGuard\Panels\Panel;
-use Filament\Actions\AssociateAction;
-use Filament\Actions\AttachAction;
-use Filament\Actions\BulkAction;
-use Filament\Actions\Contracts\HasActions;
-use Filament\Actions\DeleteBulkAction;
-use Filament\Actions\ForceDeleteBulkAction;
-use Filament\Actions\RestoreBulkAction;
 use Filament\Facades\Filament;
 use Filament\Panel as FilamentPanel;
 use Filament\Resources\RelationManagers\RelationGroup;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Resources\RelationManagers\RelationManagerConfiguration;
 use Filament\Resources\Resource;
-use Filament\Support\Components\ComponentManager;
-use Filament\Support\Components\Contracts\ScopedComponentManager;
-use Filament\Widgets\Widget;
-use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\Config\Repository;
-use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Model;
 use Packman\Attributes\Api;
 use Packman\Attributes\Internal;
 use Packman\Filament\Contracts\FilamentPanelPlugin;
-use WeakMap;
+use Throwable;
+use UnitEnum;
 
 /**
  * Connects a Filament panel to a panel of AzGuard.
@@ -101,6 +89,10 @@ final class AzGuardPlugin implements FilamentPanelPlugin
 
     /** @var list<class-string<FilamentFormExtension>|FilamentFormExtension> */
     private array $formExtensions = [];
+
+    private string|UnitEnum|null $navigationGroup = 'AzGuard';
+
+    private ?int $navigationSort = null;
 
     private ?bool $middlewareWithTenancy = null;
 
@@ -277,6 +269,26 @@ final class AzGuardPlugin implements FilamentPanelPlugin
     }
 
     /**
+     * Navigation group for built-in AzGuard Filament resources and pages (`'AzGuard'` by default; `null` ungrouped).
+     */
+    public function navigationGroup(string|UnitEnum|null $group): static
+    {
+        $this->navigationGroup = $group;
+
+        return $this;
+    }
+
+    /**
+     * Base navigation sort order for built-in AzGuard Filament resources and pages.
+     */
+    public function navigationSort(?int $sort): static
+    {
+        $this->navigationSort = $sort;
+
+        return $this;
+    }
+
+    /**
      * @throws InvalidConfigurationException when no guard panel is set
      */
     public function getGuardPanel(): string
@@ -339,6 +351,38 @@ final class AzGuardPlugin implements FilamentPanelPlugin
         return $this->formExtensions;
     }
 
+    public function getNavigationGroup(): string|UnitEnum|null
+    {
+        return $this->navigationGroup;
+    }
+
+    public function getNavigationSort(): ?int
+    {
+        return $this->navigationSort;
+    }
+
+    #[Internal('read by built-in Filament resources and pages')]
+    public static function resolvedNavigationGroup(): string|UnitEnum|null
+    {
+        try {
+            return self::get()->getNavigationGroup();
+        } catch (Throwable) {
+            return 'AzGuard';
+        }
+    }
+
+    #[Internal('read by built-in Filament resources and pages')]
+    public static function resolvedNavigationSort(int $offset = 0): ?int
+    {
+        try {
+            $base = self::get()->getNavigationSort();
+
+            return $base === null ? null : $base + $offset;
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
     /**
      * The form extensions for one form: each class is resolved from the container again.
      *
@@ -349,6 +393,7 @@ final class AzGuardPlugin implements FilamentPanelPlugin
     public function resolveFormExtensions(): array
     {
         $resolved = [];
+        $explicitClasses = [];
 
         foreach ($this->formExtensions as $extension) {
             if (! is_string($extension)) {
@@ -363,6 +408,19 @@ final class AzGuardPlugin implements FilamentPanelPlugin
             $instance = app($extension);
             $resolved[] = $instance instanceof FilamentFormExtension ? $instance
                 : throw self::invalid('The container did not resolve the form extension '.$extension.' to '.FilamentFormExtension::class.'.');
+            $explicitClasses[] = $instance::class;
+        }
+
+        foreach (app()->tagged(FilamentFormExtension::class) as $tagged) {
+            if (! $tagged instanceof FilamentFormExtension) {
+                continue;
+            }
+
+            if (in_array($tagged, $resolved, true) || in_array($tagged::class, $explicitClasses, true)) {
+                continue;
+            }
+
+            $resolved[] = $tagged;
         }
 
         return $resolved;
@@ -477,7 +535,7 @@ final class AzGuardPlugin implements FilamentPanelPlugin
             }
         }
 
-        self::authorizeRecordsOfActions();
+        AuthorizesActions::authorizeRecordsOfActions();
     }
 
     /**
@@ -501,73 +559,6 @@ final class AzGuardPlugin implements FilamentPanelPlugin
                 .$trait.' and keep its '.implode('() and ', $methods).'()'.($surface === FilamentSurface::Resource ? ' (change the query in modifyEloquentQuery())' : '')
                 .', or exclude the class.');
         }
-    }
-
-    /**
-     * Inside a Filament panel with the plugin, a bulk action that deletes, force-deletes or restores decides every
-     * selected record, and the records offered to attach or associate are the ones the user may view.
-     */
-    private static function authorizeRecordsOfActions(): void
-    {
-        /** @var WeakMap<ScopedComponentManager, true>|null $configured */
-        static $configured = null;
-        $configured ??= new WeakMap;
-        $manager = ComponentManager::resolve();
-
-        if (isset($configured[$manager])) {
-            return;
-        }
-        $configured[$manager] = true;
-
-        BulkAction::configureUsing(static function (BulkAction $action): void {
-            $ability = match (true) {
-                $action instanceof DeleteBulkAction => 'delete',
-                $action instanceof ForceDeleteBulkAction => 'force_delete',
-                $action instanceof RestoreBulkAction => 'restore',
-                default => null,
-            };
-
-            if ($ability === null) {
-                return;
-            }
-            $action->fetchSelectedRecords()->authorizeIndividualRecords(static function (Model $record) use ($action, $ability): Response {
-                $context = FilamentContext::serving();
-                $livewire = $action->getLivewire();
-                $resource = $context === null ? null : FilamentContext::resourceOf($livewire);
-
-                if ($context !== null && $resource !== null && ! $context->excludes('resources', $resource)) {
-                    return FilamentGate::resource($resource, $ability, $record);
-                }
-                $filament = $livewire instanceof HasActions ? $livewire->getDefaultActionIndividualRecordAuthorizationResponseResolver($action) : null;
-
-                $response = $filament === null ? null : $filament($record);
-
-                if ($response instanceof Response) {
-                    return $response;
-                }
-
-                if ($context?->enforced() !== true
-                    || ($resource !== null && $context->excludes('resources', $resource))
-                    || ($resource === null && $livewire instanceof Widget && $context->excludes('widgets', $livewire::class))) {
-                    return Response::allow();
-                }
-
-                return Response::deny();
-            });
-        });
-
-        $visible = static function (AttachAction|AssociateAction $action): void {
-            $action->recordSelectOptionsQuery(static function (Builder $query) use ($action): Builder {
-                $context = FilamentContext::serving();
-                $resource = FilamentContext::resourceOf($action->getLivewire());
-
-                return $context?->enforced() !== true || $resource === null || $context->excludes('resources', $resource)
-                    ? $query
-                    : FilamentGate::visible($resource, $query);
-            });
-        };
-        AttachAction::configureUsing($visible);
-        AssociateAction::configureUsing($visible);
     }
 
     /** @param array<class-string<RelationManager>|RelationGroup|RelationManagerConfiguration> $relations */

@@ -193,8 +193,8 @@ it('gives the builder no method that turns a guarantee off', function (): void {
         static fn (ReflectionMethod $method): string => strtolower($method->getName()),
         (new ReflectionClass(PanelBuilder::class))->getMethods(ReflectionMethod::IS_PUBLIC),
     );
-    // withoutPlugins() keeps a plugin off the panel; a plugin is an addition, not a guarantee.
-    $forbidden = array_filter($methods, static fn (string $method): bool => $method !== 'withoutplugins' && preg_match(
+    // withoutPlugins() keeps a plugin off the panel and withoutCache() opts out of cross-request cache persistence; neither turns off a guarantee.
+    $forbidden = array_filter($methods, static fn (string $method): bool => ! in_array($method, ['withoutplugins', 'withoutcache'], true) && preg_match(
         '/^(without|disable|skip|allow|permit|unsafe|bypass|ignore)/',
         $method,
     ) === 1);
@@ -239,12 +239,12 @@ it('merges presentation by key with the precedence of settings', function (): vo
 });
 
 it('reports two plugins that disagree on a presentation key', function (): void {
-    [, $recipe, $compiler] = settingsPanel(static function (PanelBuilder $panel, PanelRecipe $recipe): void {
+    $describe = static function (PanelBuilder $panel, PanelRecipe $recipe): void {
         $recipe->during(PanelRecipe::plugin('acme/audit', 1), fn () => $panel->presentation(['icon' => 'eye', 'group' => 'tools']));
         $recipe->during(PanelRecipe::plugin('acme/reports', 2), fn () => $panel->presentation(['icon' => 'chart', 'group' => 'tools']));
-    });
+    };
 
-    expect(fn () => $compiler->presentation($recipe))->toThrow(PluginConflictException::class, '"presentation.icon"');
+    expect(fn () => settingsPanel($describe))->toThrow(PluginConflictException::class, '"presentation.icon"');
 });
 
 it('holds plain values only', function (): void {

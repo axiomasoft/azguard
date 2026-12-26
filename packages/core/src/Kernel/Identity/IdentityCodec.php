@@ -58,6 +58,11 @@ final readonly class IdentityCodec
      */
     public static function assertSourceLabel(string $label): void
     {
+        if ($label === self::DEFAULT_ORIGIN || $label === 'database' || $label === 'folder'
+            || $label === 'automatic' || $label === 'granted_to_all' || $label === 'generated') {
+            return;
+        }
+
         if (preg_match(self::SOURCE_LABEL_PATTERN, $label) !== 1) {
             throw new InvalidIdentityException(self::message('source label', $label, 'must match '.self::SOURCE_LABEL_PATTERN));
         }
@@ -72,17 +77,19 @@ final readonly class IdentityCodec
      */
     public static function canonicalId(int|string $id, string $exception = InvalidIdentityException::class): string
     {
-        $canonical = (string) $id;
+        if (is_int($id)) {
+            return (string) $id;
+        }
 
-        if (preg_match(self::ID_PATTERN, $canonical) !== 1) {
+        if (preg_match(self::ID_PATTERN, $id) !== 1) {
             throw new $exception(self::message(
                 'id',
-                $canonical,
+                $id,
                 'must be 1-'.self::MAX_ID_LENGTH.' bytes of printable ASCII without whitespace',
             ));
         }
 
-        return $canonical;
+        return $id;
     }
 
     /**
@@ -210,23 +217,36 @@ final readonly class IdentityCodec
         $normalized = [];
 
         foreach ($parts as $index => $part) {
-            $nestedReferences = $references;
-            $reference = is_array($part) ? ReflectionReference::fromArrayElement($parts, $index)?->getId() : null;
+            if (is_string($part) || is_int($part) || is_bool($part) || $part === null) {
+                $normalized[] = $part;
 
-            if ($reference !== null) {
-                if (isset($references[$reference])) {
-                    throw new InvalidIdentityException('Cannot compose a recursive array into an identity key.');
-                }
-
-                $nestedReferences[$reference] = true;
+                continue;
             }
 
-            $normalized[] = match (true) {
-                is_object($part) => self::encode($part),
-                is_array($part) => self::normalize($part, $nestedReferences),
-                is_string($part), is_int($part), is_bool($part), $part === null => $part,
-                default => throw new InvalidIdentityException('Cannot compose a '.get_debug_type($part).' into an identity key.'),
-            };
+            if (is_object($part)) {
+                $normalized[] = self::encode($part);
+
+                continue;
+            }
+
+            if (is_array($part)) {
+                $nestedReferences = $references;
+                $reference = ReflectionReference::fromArrayElement($parts, $index)?->getId();
+
+                if ($reference !== null) {
+                    if (isset($references[$reference])) {
+                        throw new InvalidIdentityException('Cannot compose a recursive array into an identity key.');
+                    }
+
+                    $nestedReferences[$reference] = true;
+                }
+
+                $normalized[] = self::normalize($part, $nestedReferences);
+
+                continue;
+            }
+
+            throw new InvalidIdentityException('Cannot compose a '.get_debug_type($part).' into an identity key.');
         }
 
         return $normalized;

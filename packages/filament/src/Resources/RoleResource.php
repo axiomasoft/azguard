@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AzGuard\Filament\Resources;
 
+use AzGuard\Filament\AzGuardPlugin;
 use AzGuard\Filament\Concerns\AuthorizesResource;
 use AzGuard\Filament\Resources\RoleResource\Pages\ListRoles;
 use AzGuard\Filament\Resources\RoleResource\Pages\ViewRole;
@@ -43,6 +44,16 @@ final class RoleResource extends Resource
     protected static bool $isGloballySearchable = false;
 
     protected static bool $isScopedToTenant = false;
+
+    public static function getNavigationGroup(): string|UnitEnum|null
+    {
+        return AzGuardPlugin::resolvedNavigationGroup();
+    }
+
+    public static function getNavigationSort(): ?int
+    {
+        return AzGuardPlugin::resolvedNavigationSort(0);
+    }
 
     public static function getPages(): array
     {

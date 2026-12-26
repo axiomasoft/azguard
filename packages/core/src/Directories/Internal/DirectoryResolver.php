@@ -77,7 +77,7 @@ final readonly class DirectoryResolver
             }
             $byType[$alias] = $directory;
         }
-        $models = new ModelSubjectDirectory(array_values($default));
+        $models = new ModelSubjectDirectory(array_values($default), $this->container);
 
         foreach ($byType as $alias => $directory) {
             $byType[$alias] = $directory ?? $models;
@@ -121,7 +121,19 @@ final readonly class DirectoryResolver
 
     public function tenants(): TenantDirectory
     {
-        return new ModelTenantDirectory($this->panel->tenants()->definition());
+        $class = $this->panel->tenants()->directoryClass();
+
+        if ($class === null) {
+            return new ModelTenantDirectory($this->panel->tenants()->definition());
+        }
+
+        $directory = $this->container->make($class);
+
+        if (! $directory instanceof TenantDirectory) {
+            throw new DefinitionException('Tenant directory '.$class.' must implement '.TenantDirectory::class.'.');
+        }
+
+        return $directory;
     }
 
     /**
@@ -212,12 +224,12 @@ final readonly class DirectoryResolver
         }
     }
 
-    private static function tenantMember(Panel $panel, Container $container, SubjectRef $subject, TenantRef $tenant): bool
+    public static function resolveTenantMembership(Panel $panel, Container $container): ?TenantMembership
     {
         $declared = $panel->tenants()->membership();
 
         if ($declared === null) {
-            return true;
+            return null;
         }
         $adapter = is_string($declared) ? $container->make($declared) : $declared;
 
@@ -225,6 +237,13 @@ final readonly class DirectoryResolver
             throw new DefinitionException('Tenant membership resolver did not return '.TenantMembership::class.'.');
         }
 
-        return $adapter->isMember($subject, $tenant);
+        return $adapter;
+    }
+
+    private static function tenantMember(Panel $panel, Container $container, SubjectRef $subject, TenantRef $tenant): bool
+    {
+        $adapter = self::resolveTenantMembership($panel, $container);
+
+        return $adapter === null || $adapter->isMember($subject, $tenant);
     }
 }

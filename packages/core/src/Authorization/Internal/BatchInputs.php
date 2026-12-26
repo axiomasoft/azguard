@@ -66,9 +66,10 @@ final class BatchInputs
     }
 
     /** @param list<array{Panel, AccessRequest}> $requests */
-    public function loadSubjects(array $requests, ?ActorRef $actor): void
+    public function loadSubjects(array $requests, ?ActorRef $actor, ?ModelSubjectResolver $resolver = null): void
     {
         $groups = [];
+        $customResolvers = [];
         foreach ($requests as [$panel, $request]) {
             $refs = ModelSubjectResolver::given($panel, $request->subjectModel(), $request->subject()) === null
                 ? [$request->subject()] : [];
@@ -76,19 +77,46 @@ final class BatchInputs
             if ($actor?->id !== null && ($actor->type !== $request->subject()->type() || $actor->id !== $request->subject()->id())) {
                 $refs[] = SubjectRef::of($actor->type, $actor->id);
             }
+
+            if ($panel->subjectResolver() !== null) {
+                $subjectResolver = $resolver ?? $panel->sourceContainer()->make(ModelSubjectResolver::class);
+
+                foreach ($refs as $ref) {
+                    $key = self::subjectKey($panel, $ref);
+
+                    if (array_key_exists($key, $this->subjects)) {
+                        continue;
+                    }
+
+                    try {
+                        $custom = $customResolvers[$panel->id()] ??= $subjectResolver->custom($panel);
+                        $this->subjects[$key] = $custom !== null ? $custom->model($ref) : null;
+                    } catch (Throwable $error) {
+                        $this->subjects[$key] = $error;
+                    }
+                }
+
+                continue;
+            }
+
+            if ($refs === []) {
+                continue;
+            }
+
+            $morphMap = ModelSubjectResolver::subjectModelMap($panel);
+            $prototypes ??= [];
+
             foreach ($refs as $ref) {
                 $key = self::subjectKey($panel, $ref);
                 $this->subjects[$key] = null;
-                foreach ($panel->subjectModels() as $class) {
-                    $model = new $class;
+                $class = $morphMap[$ref->type()] ?? null;
 
-                    if ($model->getMorphClass() === $ref->type()) {
-                        // An id the key cannot hold names no model; querying it would fail the whole chunk on PostgreSQL.
-                        if (ModelKey::canHold($model, $ref->id())) {
-                            $groups[$class][$key] = $ref;
-                        }
+                if ($class !== null) {
+                    $model = $prototypes[$class] ??= new $class;
 
-                        break;
+                    // An id the key cannot hold names no model; querying it would fail the whole chunk on PostgreSQL.
+                    if (ModelKey::canHold($model, $ref->id())) {
+                        $groups[$class][$key] = $ref;
                     }
                 }
             }
@@ -193,12 +221,27 @@ final class BatchInputs
         return $resolved;
     }
 
+    public function existingAttempt(EvaluationFrame $frame, SubjectRef $subject): ?ReadAttempt
+    {
+        return $this->attempts[self::attemptKey($frame, $subject)] ?? null;
+    }
+
     /** @param list<Attached> $sources */
     public function attempt(PanelCatalog $catalog, array $sources, EvaluationFrame $frame, PermissionSetCache $cache, SubjectRef $subject): ReadAttempt
     {
-        $key = IdentityCodec::compose([$frame->panel()->id(), $subject, $frame->scope()->tenant, $frame->reads()->value]);
+        $key = self::attemptKey($frame, $subject);
 
         return $this->attempts[$key] ??= new ReadAttempt($catalog, $sources, $frame, $cache, shared: $this->sessions);
+    }
+
+    private static function attemptKey(EvaluationFrame $frame, SubjectRef $subject): string
+    {
+        $panel = $frame->panel()->id();
+        $type = $subject->type();
+        $id = $subject->id();
+        $tenant = $frame->scope()->tenant->key();
+
+        return strlen($panel).':'.$panel.'|'.strlen($type).':'.$type.'|'.strlen($id).':'.$id.'|'.strlen($tenant).':'.$tenant.'|'.$frame->reads()->value;
     }
 
     /** Actual role/contribution witnesses, populated after the grouped raw read. */

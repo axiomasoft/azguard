@@ -9,7 +9,6 @@ use AzGuard\Contracts\Authorization\EvaluationContext;
 use AzGuard\Contracts\Authorization\FiltersAccessQueries;
 use AzGuard\Contracts\Authorization\Restriction;
 use AzGuard\Exceptions\Authorization\VisibilityNotSupportedException;
-use AzGuard\Exceptions\Definitions\DefinitionException;
 use AzGuard\Kernel\Decision\AccessPredicate;
 use AzGuard\Kernel\Decision\AccessRequest;
 use AzGuard\Kernel\Decision\Grant;
@@ -73,17 +72,6 @@ final readonly class ScopeMembershipRestriction implements FiltersAccessQueries,
 
     private function membership(EvaluationContext $context): ?AssignmentScopeMembership
     {
-        $declared = ScopeConfiguration::membership($context->panel());
-
-        if ($declared === null) {
-            return null;
-        }
-        $membership = is_string($declared) ? $this->container->make($declared) : $declared;
-
-        if (! $membership instanceof AssignmentScopeMembership) {
-            throw new DefinitionException('Scope membership resolver did not return '.AssignmentScopeMembership::class.'.');
-        }
-
-        return $membership;
+        return ScopeConfiguration::resolveMembership($context->panel(), $this->container);
     }
 }

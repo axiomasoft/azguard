@@ -5,6 +5,7 @@ declare(strict_types=1);
 use AzGuard\Audit\AuditPlugin;
 use AzGuard\Audit\Internal\AuditSchema;
 use AzGuard\AzGuard;
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Panels\Internal\PanelRegistry;
 use AzGuard\Panels\PanelBuilder;
@@ -68,6 +69,7 @@ it('writes azg_audit_log rows strictly to the dynamically resolved storage conne
         'table_prefix' => 'azg_',
         'host_keys' => 'string',
     ]);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(StorageRegistry::class);
 

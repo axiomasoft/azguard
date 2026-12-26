@@ -99,12 +99,15 @@ it('refuses overflowing grant ids and cursors without changing the last signed i
         ->and(fn () => $this->grants->revokeMany([$overflow]))->toThrow(StaleSelectionException::class)
         ->and(W::rows())->toBe($before);
 
-    $page = $this->grants->page(new GrantFilter(limit: 1));
-    [, $digest] = json_decode((string) base64_decode(strtr($page->nextCursor ?? '', '-_', '+/')), true, flags: JSON_THROW_ON_ERROR);
-    $cursor = static fn (string $id): string => rtrim(strtr(base64_encode(json_encode([$id, $digest], JSON_THROW_ON_ERROR)), '+/', '-_'), '=');
+    $rolesCount = count(managerIds($this->grants->page(new GrantFilter(kind: 'role', limit: 500))));
+    $pageToMaximum = $this->grants->page(new GrantFilter(limit: $rolesCount));
+    $maximumCursor = $pageToMaximum->nextCursor ?? '';
+    [, $mac] = json_decode((string) base64_decode(strtr($maximumCursor, '-_', '+/')), true, flags: JSON_THROW_ON_ERROR);
+    $overflowCursor = rtrim(strtr(base64_encode(json_encode([$overflow, $mac], JSON_THROW_ON_ERROR)), '+/', '-_'), '=');
 
-    expect(managerIds($this->grants->page(new GrantFilter(limit: 1, cursor: $cursor($maximum)))))->toBe([$this->permission])
-        ->and(fn () => $this->grants->page(new GrantFilter(limit: 1, cursor: $cursor($overflow))))->toThrow(InvalidArgumentException::class);
+    expect(managerIds($pageToMaximum)[$rolesCount - 1])->toBe($maximum)
+        ->and(managerIds($this->grants->page(new GrantFilter(limit: 1, cursor: $maximumCursor))))->toBe([$this->permission])
+        ->and(fn () => $this->grants->page(new GrantFilter(limit: 1, cursor: $overflowCursor)))->toThrow(InvalidArgumentException::class);
 });
 
 it('updates expiry and fields only while the form fingerprint still matches; identity never changes', function (): void {
@@ -244,23 +247,45 @@ it('binds a cursor to the expiry and actor conditions of the filter and keeps th
         ->toThrow(InvalidArgumentException::class);
 });
 
-it('binds a cursor to the partition, the filter and the code build', function (): void {
+it('binds a cursor to the grant id, partition, filter, signing key and code build', function (): void {
     $page = $this->grants->page(new GrantFilter(limit: 1));
     $cursor = $page->nextCursor ?? '';
-    [$id, $digest] = json_decode((string) base64_decode(strtr($cursor, '-_', '+/')), true);
-    $forged = rtrim(strtr(base64_encode((string) json_encode(['role:1', $digest])), '+/', '-_'), '=');
+    [$id, $mac] = json_decode((string) base64_decode(strtr($cursor, '-_', '+/')), true);
+    $encodeCursor = static fn (string $rawJson): string => rtrim(strtr(base64_encode($rawJson), '+/', '-_'), '=');
+    $tamperedId = $encodeCursor(json_encode(['role:999', $mac], JSON_THROW_ON_ERROR));
+    $switchedKind = $encodeCursor(json_encode(['permission:1', $mac], JSON_THROW_ON_ERROR));
+    $objectJson = $encodeCursor(json_encode(['0' => $id, '1' => $mac], JSON_THROW_ON_ERROR | JSON_FORCE_OBJECT));
+    $deepJson = $encodeCursor('[[[["deep"]]]]');
+    $oversized = str_repeat('A', 513);
 
     expect($cursor)->not->toBe('')
         ->and($id)->toBe(managerIds($page)[0])
         ->and(managerIds($this->grants->page(new GrantFilter(limit: 1, cursor: $cursor))))->not->toBe(managerIds($page))
-        ->and(managerIds($this->grants->page(new GrantFilter(limit: 1, cursor: $forged))))->toHaveCount(1)
+        ->and(fn () => $this->grants->page(new GrantFilter(limit: 1, cursor: $tamperedId)))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $this->grants->page(new GrantFilter(limit: 1, cursor: $switchedKind)))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $this->grants->page(new GrantFilter(limit: 1, cursor: $objectJson)))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $this->grants->page(new GrantFilter(limit: 1, cursor: $deepJson)))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $this->grants->page(new GrantFilter(limit: 1, cursor: $oversized)))->toThrow(InvalidArgumentException::class)
         ->and(fn () => $this->grants->page(new GrantFilter(kind: 'role', limit: 1, cursor: $cursor)))->toThrow(InvalidArgumentException::class)
         ->and(fn () => $this->grants->page(new GrantFilter(state: GrantFilter::ACTIVE, limit: 1, cursor: $cursor)))->toThrow(InvalidArgumentException::class)
         ->and(fn () => M::managers($this->panel, 2)->grants()->page(new GrantFilter(limit: 1, cursor: $cursor)))->toThrow(InvalidArgumentException::class)
         ->and(fn () => M::managers($this->panel, origin: 'import')->grants()->page(new GrantFilter(limit: 1, cursor: $cursor)))->toThrow(InvalidArgumentException::class)
         ->and(fn () => $this->grants->page(new GrantFilter(limit: 1, cursor: 'not-a-cursor')))->toThrow(InvalidArgumentException::class)
-        ->and(fn () => $this->grants->page(new GrantFilter(limit: 1, cursor: rtrim(strtr(base64_encode((string) json_encode(['role:1', str_repeat('0', 64)])), '+/', '-_'), '='))))
+        ->and(fn () => $this->grants->page(new GrantFilter(limit: 1, cursor: $encodeCursor(json_encode(['role:1', str_repeat('0', 64)], JSON_THROW_ON_ERROR)))))
         ->toThrow(InvalidArgumentException::class);
+
+    $originalSigningKey = config('azguard.cache.signing_key');
+
+    try {
+        config()->set('azguard.cache.signing_key', str_repeat('a', 32));
+        $signed = $this->grants->page(new GrantFilter(limit: 1))->nextCursor ?? '';
+        expect(managerIds($this->grants->page(new GrantFilter(limit: 1, cursor: $signed))))->toHaveCount(1);
+
+        config()->set('azguard.cache.signing_key', str_repeat('b', 32));
+        expect(fn () => $this->grants->page(new GrantFilter(limit: 1, cursor: $signed)))->toThrow(InvalidArgumentException::class);
+    } finally {
+        config()->set('azguard.cache.signing_key', $originalSigningKey);
+    }
 
     $rebuilt = W::panel([static fn (Change $change, Closure $next): ChangeResult => $next($change)]);
 

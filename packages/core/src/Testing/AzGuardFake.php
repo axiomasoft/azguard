@@ -90,6 +90,12 @@ final class AzGuardFake
         $this->entry()->registerPanel($provider);
     }
 
+    /** @param class-string<PanelProvider> $provider */
+    public function replacePanel(string $provider): void
+    {
+        $this->entry()->replacePanel($provider);
+    }
+
     /** @param Closure(PanelBuilder): mixed $callback */
     public function configurePanel(string $id, Closure $callback): void
     {

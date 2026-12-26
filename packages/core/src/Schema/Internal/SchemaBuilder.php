@@ -10,6 +10,7 @@ use AzGuard\Context\Internal\ContextIdentity;
 use AzGuard\Contracts\Scopes\AssignmentScopeDefinition;
 use AzGuard\Contracts\Scopes\AssignmentScopeDirectory;
 use AzGuard\Contracts\Scopes\QueryableAssignmentScopeDefinition;
+use AzGuard\Contracts\Sources\EvaluatesAutomaticRoles;
 use AzGuard\Contracts\Sources\ProvidesGrants;
 use AzGuard\Contracts\Sources\ProvidesPermissions;
 use AzGuard\Contracts\Sources\ProvidesRoleGrants;
@@ -22,6 +23,7 @@ use AzGuard\Kernel\Identity\PermissionKey;
 use AzGuard\Kernel\Identity\PermissionPattern;
 use AzGuard\Kernel\Identity\RoleKey;
 use AzGuard\Kernel\Identity\TenantRef;
+use AzGuard\Kernel\Internal\Narrow;
 use AzGuard\Panels\Internal\PanelRegistry;
 use AzGuard\Panels\Panel;
 use AzGuard\Permissions\GrantedToAll;
@@ -37,8 +39,6 @@ use AzGuard\Schema\PermissionSchema;
 use AzGuard\Schema\RoleSchema;
 use AzGuard\Schema\SubjectTypeSchema;
 use AzGuard\Schema\TenantTypeSchema;
-use AzGuard\Sources\Folder\FolderSource;
-use AzGuard\Sources\Internal\PanelSources;
 use Closure;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Database\Eloquent\Model;
@@ -136,12 +136,12 @@ final readonly class SchemaBuilder
         }
         $definitions = [];
 
-        foreach (PanelSources::of($this->registry->recipe($panel->id()), $this->container)->with(ProvidesPermissions::class) as ['source' => $source]) {
+        foreach ($this->registry->runtimeSources($panel->id(), $this->container)->with(ProvidesPermissions::class) as ['source' => $source]) {
             if (! isset($dynamic[$source->id()])) {
                 continue;
             }
 
-            foreach (PanelCatalog::untrusted($source->permissions($panel, $tenant)) as $definition) {
+            foreach (Narrow::iterable($source->permissions($panel, $tenant)) as $definition) {
                 if ($definition instanceof PermissionDefinition) {
                     $owners[$definition->local] ??= $source->id();
                 }
@@ -222,7 +222,7 @@ final readonly class SchemaBuilder
         $sources = [];
 
         foreach ($descriptions as $description) {
-            $gives = is_a($description->class, FolderSource::class, true)
+            $gives = is_a($description->class, EvaluatesAutomaticRoles::class, true)
                 ? $grantedToAll || $byAutomaticRole
                 : in_array(ProvidesGrants::class, $description->capabilities, true)
                     || ($byRole && in_array(ProvidesRoleGrants::class, $description->capabilities, true));
@@ -348,7 +348,7 @@ final readonly class SchemaBuilder
             }
             $byName = [];
 
-            foreach (PanelCatalog::untrusted([...$declared, ...$panel->fields($target)]) as $field) {
+            foreach (Narrow::iterable([...$declared, ...$panel->fields($target)]) as $field) {
                 if (! $field instanceof Field) {
                     throw new DefinitionException('Panel "'.$panel->id().'" describes a '.$target->value.' field that is '.get_debug_type($field).'.');
                 }
@@ -376,7 +376,7 @@ final readonly class SchemaBuilder
             return [];
         }
 
-        return [new TenantTypeSchema($definition->type(), self::modelLabel($definition->model()), $definition->model(), $resolver->tenants()::class)];
+        return [new TenantTypeSchema($definition->type(), self::modelLabel($definition->model()), $definition->model(), $panel->tenants()->directoryClass() ?? $resolver->tenants()::class)];
     }
 
     /** @return list<AssignmentScopeTypeSchema> */

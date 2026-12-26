@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace AzGuard\Sources\Database\Internal;
 
+use AzGuard\Catalog\PermissionDefinition;
 use AzGuard\Changes\GrantRecord;
 use AzGuard\Exceptions\Authorization\InvalidSourceContributionException;
+use AzGuard\Exceptions\Storage\UnsupportedDirectWriteException;
+use AzGuard\Kernel\Decision\PermissionAuthority;
 use AzGuard\Kernel\Identity\AccessScope;
 use AzGuard\Kernel\Identity\IdentityCodec;
 use AzGuard\Kernel\Identity\PermissionPattern;
 use AzGuard\Kernel\Identity\RoleKey;
+use AzGuard\Kernel\Identity\TenantRef;
 use AzGuard\Kernel\Internal\Narrow;
 use AzGuard\Panels\Internal\PanelRegistry;
 use AzGuard\Panels\Panel;
@@ -93,6 +97,70 @@ final class GrantRows
         }
 
         return $model;
+    }
+
+    /**
+     * Parses a prefixed grant identifier (`role:<id>` or `permission:<id>`) into its kind and integer row id.
+     *
+     * @return array{'role'|'permission', int}|null
+     */
+    public static function parseGrantId(string $id): ?array
+    {
+        if (preg_match('/\A(role|permission):([1-9][0-9]{0,18})\z/', $id, $parts) !== 1 || (string) (int) $parts[2] !== $parts[2]) {
+            return null;
+        }
+
+        /** @var 'role'|'permission' $kind */
+        $kind = $parts[1];
+
+        return [$kind, (int) $parts[2]];
+    }
+
+    /**
+     * Extracts the positive integer primary key after the `:` prefix, rejecting malformed or out-of-range ids.
+     */
+    public static function parseRowId(string $id, string $subject = 'grant'): int
+    {
+        $colon = strpos($id, ':');
+        $numeric = $colon === false ? '' : substr($id, $colon + 1);
+
+        if (preg_match('/\A[1-9][0-9]*\z/', $numeric) !== 1 || (string) (int) $numeric !== $numeric) {
+            throw new UnsupportedDirectWriteException("The {$subject} id is outside the integer key range.");
+        }
+
+        return (int) $numeric;
+    }
+
+    /**
+     * Hydrates dynamic permission rows into `PermissionDefinition` values, asserting panel and tenant identity.
+     *
+     * @param  iterable<array<string, mixed>|object>  $rows
+     * @param  class-string<Permission|PermissionGrant|RoleGrant>|null  $modelClass
+     * @return list<PermissionDefinition>
+     */
+    public static function permissionDefinitions(Storage|StorageReadSession $storage, Panel $panel, TenantRef $tenant, iterable $rows, ?string $modelClass = null): array
+    {
+        $model = null;
+        $definitions = [];
+
+        foreach ($rows as $row) {
+            $model ??= $storage->model('permission', $modelClass);
+            $permission = $model->newFromBuilder(is_array($row) ? $row : Narrow::row($row));
+
+            if (! $permission instanceof Permission || $permission->panel() !== $panel->id() || ! $permission->tenantRef()->equals($tenant)) {
+                throw new InvalidSourceContributionException('Dynamic permission identity differs from its query.');
+            }
+
+            $definitions[] = new PermissionDefinition(
+                local: $permission->permissionKey()->local(),
+                authority: PermissionAuthority::Grants,
+                label: $permission->displayText('label'),
+                group: $permission->displayText('group'),
+                description: $permission->displayText('description'),
+            );
+        }
+
+        return $definitions;
     }
 
     public static function utc(mixed $value): ?DateTimeImmutable

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use AzGuard\Audit\AuditPlugin;
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Exceptions\Definitions\DefinitionException;
 use AzGuard\Exceptions\Plugins\PluginConflictException;
@@ -259,6 +260,7 @@ it('makes the plugins and their order part of the panel fingerprint', function (
 
 it('tells plugins the configured build id while they register', function (): void {
     config(['azguard.catalog.build_id' => 'release-42']);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     $seen = [];
     $plugin = ProbePlugin::make(

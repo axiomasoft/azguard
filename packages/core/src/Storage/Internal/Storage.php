@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace AzGuard\Storage\Internal;
 
-use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Contracts\Storage\TransactionContextInitializer;
 use AzGuard\Exceptions\Configuration\InvalidConfigurationException;
 use AzGuard\Exceptions\Storage\StorageMismatchException;
@@ -33,6 +32,7 @@ use PDO;
 use ReflectionClass;
 use stdClass;
 use Throwable;
+use WeakMap;
 
 use function Illuminate\Support\enum_value;
 
@@ -56,13 +56,25 @@ final class Storage
 
     private ?Connection $pinnedConnection = null;
 
+    private const int MAX_CHECKED_CONNECTIONS = 128;
+
     /** @var array<string, true> */
     private array $checkedConnections = [];
+
+    /** @var WeakMap<PDO, array<string, true>> */
+    private WeakMap $verifiedReadPdos;
+
+    /** @var WeakMap<Connection, array<string, array{name: ?string, prefix: string, config: mixed, identity: string}>> */
+    private WeakMap $authorityIdentities;
+
+    /** @var array<string, array{table: string, connections: list<mixed>}> */
+    private array $validatedModels = [];
 
     /**
      * @param  (?Closure(): Connection)|null  $connectionResolver
      * @param  TransactionContextInitializer|(Closure(): TransactionContextInitializer)|null  $transactionInitializer
      * @param  ?class-string  $connectionResolverClass
+     * @param  array<string, class-string>  $defaultModels
      */
     public function __construct(
         private readonly string $id,
@@ -72,6 +84,7 @@ final class Storage
         private readonly ?Closure $connectionResolver = null,
         private readonly TransactionContextInitializer|Closure|null $transactionInitializer = null,
         private readonly ?string $connectionResolverClass = null,
+        private readonly array $defaultModels = [],
     ) {
         if (preg_match('/\A[a-z][a-z0-9_-]{0,63}\z/', $id) !== 1
             || preg_match('/\A([a-z][a-z0-9_]{0,19})?\z/', $prefix) !== 1) {
@@ -85,6 +98,70 @@ final class Storage
         if ($staticConnection === null && $connectionResolver === null) {
             throw InvalidConfigurationException::failing('storage', 'Storage requires a connection or connection resolver.');
         }
+
+        /** @var WeakMap<PDO, array<string, true>> $verifiedReadPdos */
+        $verifiedReadPdos = new WeakMap;
+        $this->verifiedReadPdos = $verifiedReadPdos;
+
+        /** @var WeakMap<Connection, array<string, array{name: ?string, prefix: string, config: mixed, identity: string}>> $authorityIdentities */
+        $authorityIdentities = new WeakMap;
+        $this->authorityIdentities = $authorityIdentities;
+    }
+
+    /** @internal */
+    public function authorityIdentityFor(Connection $connection, Reads $reads, ?string $baselineIdentity): string
+    {
+        $key = $reads->value."\0".($baselineIdentity ?? '');
+        $name = $connection->getName();
+        $prefix = $connection->getTablePrefix();
+        $config = $connection->getConfig();
+        $cached = $this->authorityIdentities[$connection][$key] ?? null;
+
+        if ($cached !== null && $cached['name'] === $name && $cached['prefix'] === $prefix && $cached['config'] === $config) {
+            return $cached['identity'];
+        }
+
+        $connectionName = $name ?? $this->connectionName();
+        $routeConfig = array_intersect_key(
+            is_array($config) ? $config : [],
+            array_flip(['driver', 'database', 'host', 'port', 'unix_socket', 'read', 'write', 'search_path', 'schema', 'prefix']),
+        );
+        ksort($routeConfig, SORT_STRING);
+
+        $identity = [
+            $this->id,
+            $connectionName,
+            $this->prefix,
+            $this->hostKeys,
+            $reads->value,
+            $prefix,
+            json_encode($routeConfig, JSON_THROW_ON_ERROR),
+        ];
+
+        if ($baselineIdentity !== null) {
+            $identity[] = $baselineIdentity;
+        }
+
+        $digest = IdentityCodec::digest($identity);
+        $entries = $this->authorityIdentities[$connection] ?? [];
+        $entries[$key] = ['name' => $name, 'prefix' => $prefix, 'config' => $config, 'identity' => $digest];
+        $this->authorityIdentities[$connection] = $entries;
+
+        return $digest;
+    }
+
+    /** @internal */
+    public function isReadPdoVerified(PDO $pdo, string $contextFingerprint): bool
+    {
+        return isset($this->verifiedReadPdos[$pdo][$contextFingerprint]);
+    }
+
+    /** @internal */
+    public function markReadPdoVerified(PDO $pdo, string $contextFingerprint): void
+    {
+        $entries = $this->verifiedReadPdos[$pdo] ?? [];
+        $entries[$contextFingerprint] = true;
+        $this->verifiedReadPdos[$pdo] = $entries;
     }
 
     public function isDynamic(): bool
@@ -249,7 +326,18 @@ final class Storage
             'permission' => [Permission::class, 'permissions'],
             default => throw new StorageMismatchException('Unknown storage model kind '.$kind.'.'),
         };
-        $class ??= app(AzGuardConfig::class)->defaultModels()[$kind];
+        $class ??= $this->defaultModels[$kind] ?? $base;
+        $cacheKey = $kind.'|'.$class;
+        $cached = $this->validatedModels[$cacheKey] ?? null;
+
+        if ($cached !== null) {
+            foreach ($cached['connections'] as $declaredConnection) {
+                $this->assertConnectionSetting($class, $declaredConnection);
+            }
+
+            /** @var class-string<Model> $class */
+            return $bind ? ModelBinding::bind(new $class, $this, $cached['table']) : new $class;
+        }
 
         if (! is_a($class, $base, true)) {
             throw new StorageMismatchException('Storage model '.$class.' must extend '.$base.'.');
@@ -262,20 +350,30 @@ final class Storage
         $expectedTable = $this->prefix.$table;
         $defaults = $reflection->getDefaultProperties();
         $this->assertModelSetting($class, 'table', $defaults['table'] ?? null, $expectedTable);
-        $this->assertConnectionSetting($class, $defaults['connection'] ?? null);
+        $declaredConnections = [];
+
+        if (($defaults['connection'] ?? null) !== null) {
+            $this->assertConnectionSetting($class, $defaults['connection']);
+            $declaredConnections[] = $defaults['connection'];
+        }
 
         do {
-            $this->assertModelAttributes($class, $reflection, $expectedTable);
+            $this->assertModelAttributes($class, $reflection, $expectedTable, $declaredConnections);
             foreach ($reflection->getTraits() as $trait) {
-                $this->assertModelAttributes($class, $trait, $expectedTable);
+                $this->assertModelAttributes($class, $trait, $expectedTable, $declaredConnections);
             }
         } while (($reflection = $reflection->getParentClass()) !== false);
+
+        $this->validatedModels[$cacheKey] = ['table' => $expectedTable, 'connections' => $declaredConnections];
 
         return $bind ? ModelBinding::bind(new $class, $this, $expectedTable) : new $class;
     }
 
-    /** @param ReflectionClass<object> $reflection */
-    private function assertModelAttributes(string $class, ReflectionClass $reflection, string $table): void
+    /**
+     * @param  ReflectionClass<object>  $reflection
+     * @param  list<mixed>  $declaredConnections
+     */
+    private function assertModelAttributes(string $class, ReflectionClass $reflection, string $table, array &$declaredConnections): void
     {
         if (class_exists(Table::class)) {
             foreach ($reflection->getAttributes(Table::class) as $declaration) {
@@ -285,7 +383,9 @@ final class Storage
 
         if (class_exists(ModelConnection::class)) {
             foreach ($reflection->getAttributes(ModelConnection::class) as $declaration) {
-                $this->assertConnectionSetting($class, $declaration->newInstance()->name);
+                $declared = $declaration->newInstance()->name;
+                $this->assertConnectionSetting($class, $declared);
+                $declaredConnections[] = $declared;
             }
         }
     }
@@ -521,27 +621,77 @@ final class Storage
     private function assertSchema(?Connection $connection = null): void
     {
         $connection ??= $this->connection();
-        $name = $connection->getName() ?? '';
+        $fingerprint = $this->connectionFingerprint($connection);
 
-        if ($name !== '' && isset($this->checkedConnections[$name])) {
+        if ($fingerprint !== null && isset($this->checkedConnections[$fingerprint])) {
             return;
         }
 
         if ($this->transactionInitializer !== null && $connection->transactionLevel() === 0) {
             $this->readSession(Reads::Primary)->ensureSchema();
+            $fingerprint ??= $this->connectionFingerprint($connection);
 
-            if ($name !== '') {
-                $this->checkedConnections[$name] = true;
+            if ($fingerprint !== null) {
+                $this->markConnectionChecked($fingerprint);
             }
 
             return;
         }
 
         $this->verifySchema($connection);
+        $fingerprint ??= $this->connectionFingerprint($connection);
 
-        if ($name !== '') {
-            $this->checkedConnections[$name] = true;
+        if ($fingerprint !== null) {
+            $this->markConnectionChecked($fingerprint);
         }
+    }
+
+    private function connectionFingerprint(Connection $connection): ?string
+    {
+        $name = $connection->getName() ?? '';
+
+        if ($name === '') {
+            return null;
+        }
+
+        $config = $connection->getConfig();
+        $filtered = is_array($config)
+            ? array_intersect_key($config, array_flip(['driver', 'host', 'port', 'unix_socket', 'database', 'search_path', 'schema', 'prefix']))
+            : [];
+        ksort($filtered, SORT_STRING);
+
+        $parts = [
+            $name,
+            $connection->getDriverName(),
+            $connection->getDatabaseName(),
+            $connection->getTablePrefix(),
+            json_encode($filtered, JSON_THROW_ON_ERROR),
+        ];
+
+        if ($connection->getDriverName() === 'sqlite' && $connection->getDatabaseName() === ':memory:') {
+            $pdo = $connection->getRawPdo();
+
+            if (! $pdo instanceof PDO) {
+                return null;
+            }
+
+            $parts[] = (string) spl_object_id($pdo);
+        }
+
+        return IdentityCodec::digest($parts);
+    }
+
+    private function markConnectionChecked(string $fingerprint): void
+    {
+        if (isset($this->checkedConnections[$fingerprint])) {
+            return;
+        }
+
+        if (count($this->checkedConnections) >= self::MAX_CHECKED_CONNECTIONS) {
+            array_shift($this->checkedConnections);
+        }
+
+        $this->checkedConnections[$fingerprint] = true;
     }
 
     /**

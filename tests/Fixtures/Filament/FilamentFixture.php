@@ -75,6 +75,8 @@ final class FilamentFixture
 
     public static ?TenantPolicy $adminTenantPolicy;
 
+    public static ?TenantPolicy $teamsTenantPolicy;
+
     /** Ids of the users that the member roles of the fixture guard panels admit. */
     public static array $members;
 
@@ -146,6 +148,7 @@ final class FilamentFixture
         self::$adminRoles = [AdminMemberRole::class];
         self::$adminPlugins = [];
         self::$adminTenantPolicy = null;
+        self::$teamsTenantPolicy = null;
         self::$members = [1];
         self::$memberPermissions = ['pages.*'];
         self::$editors = [];

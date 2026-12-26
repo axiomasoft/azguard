@@ -14,6 +14,7 @@ use AzGuard\Contracts\Plugins\Plugin;
 use AzGuard\Contracts\Scopes\AssignmentScopeResolver;
 use AzGuard\Contracts\Scopes\ResourceScopeResolver;
 use AzGuard\Contracts\Sources\Source;
+use AzGuard\Contracts\Subjects\SubjectResolver;
 use AzGuard\Contracts\Tenancy\TenantResolver;
 use AzGuard\Exceptions\Definitions\DefinitionException;
 use AzGuard\Exceptions\Definitions\RegistryFrozenException;
@@ -204,9 +205,9 @@ final class PanelBuilder
      *
      * @throws RegistryFrozenException
      */
-    public function requireRouteChecks(): static
+    public function requireRouteChecks(bool $require = true): static
     {
-        return $this->record(PanelRecipe::REQUIRE_ROUTE_CHECKS, true);
+        return $this->record(PanelRecipe::REQUIRE_ROUTE_CHECKS, $require);
     }
 
     /**
@@ -406,6 +407,28 @@ final class PanelBuilder
     }
 
     /**
+     * Adds participants only when the compiled panel has a database writer; read-only panels ignore them.
+     *
+     * @param  list<ChangeParticipant|class-string<ChangeParticipant>>  $participants
+     *
+     * @throws DefinitionException
+     * @throws RegistryFrozenException
+     */
+    #[Internal('used by container-tag auto-discovery so read-only panels are not rejected')]
+    public function participantsWhenWritable(array $participants): static
+    {
+        $participants = self::input($participants);
+
+        foreach ($participants as $participant) {
+            if (! $participant instanceof ChangeParticipant && (! is_string($participant) || ! is_subclass_of($participant, ChangeParticipant::class))) {
+                throw $this->invalid('participants() expects '.ChangeParticipant::class.' objects or class names, got '.self::describe($participant));
+            }
+        }
+
+        return $this->record(PanelRecipe::WRITABLE_PARTICIPANTS, array_values($participants));
+    }
+
+    /**
      * Adds conditions a grant must meet to apply; conditions of one grant are joined with AND.
      *
      * @param  array<mixed>  $conditions
@@ -491,6 +514,26 @@ final class PanelBuilder
     }
 
     /**
+     * Disables cross-request permission-set caching for this panel, overriding any configured default store.
+     *
+     * @throws RegistryFrozenException
+     */
+    public function withoutCache(): static
+    {
+        return $this->record(PanelSettings::CACHE_STORE, null);
+    }
+
+    /**
+     * Whether every authorization check dispatches a decision trace event for diagnostics.
+     *
+     * @throws RegistryFrozenException
+     */
+    public function traceDecisions(bool $trace = true): static
+    {
+        return $this->record(PanelSettings::TRACE_DECISIONS, $trace);
+    }
+
+    /**
      * Which connection decisions read from and how often the state version is re-read.
      *
      * @throws RegistryFrozenException
@@ -500,9 +543,42 @@ final class PanelBuilder
         return $this->record(PanelSettings::READS, $reads)->record(PanelSettings::STATE_REFRESH, $refresh);
     }
 
+    /**
+     * Sets which database connection authorization decisions read from without setting `stateRefresh()`.
+     *
+     * @throws RegistryFrozenException
+     */
+    public function reads(Reads $reads): static
+    {
+        return $this->record(PanelSettings::READS, $reads);
+    }
+
+    /**
+     * Sets how often the panel state version is re-read without setting `reads()`.
+     *
+     * @throws RegistryFrozenException
+     */
+    public function stateRefresh(StateRefresh $refresh): static
+    {
+        return $this->record(PanelSettings::STATE_REFRESH, $refresh);
+    }
+
     public function tenants(TenantPolicy $policy): static
     {
         return $this->record(PanelRecipe::TENANTS, $policy);
+    }
+
+    /**
+     * Custom subject resolver that converts subject values to references and loads subject models for this panel.
+     *
+     * @param  SubjectResolver|class-string<SubjectResolver>  $resolver
+     *
+     * @throws DefinitionException
+     * @throws RegistryFrozenException
+     */
+    public function subjectResolver(SubjectResolver|string $resolver): static
+    {
+        return $this->record(PanelRecipe::SUBJECT_RESOLVER, $this->subjectResolverValue($resolver));
     }
 
     /**
@@ -699,6 +775,28 @@ final class PanelBuilder
         }
 
         throw $this->invalid($method.'() expects objects or classes that implement '.$contract.', got '.self::describe($resolver));
+    }
+
+    /**
+     * @return SubjectResolver|class-string<SubjectResolver>
+     *
+     * @throws DefinitionException
+     */
+    private function subjectResolverValue(mixed $resolver): SubjectResolver|string
+    {
+        if ($resolver instanceof SubjectResolver) {
+            return $resolver;
+        }
+
+        if (is_string($resolver)) {
+            $normalized = ltrim($resolver, '\\');
+
+            if (is_a($normalized, SubjectResolver::class, true)) {
+                return $normalized;
+            }
+        }
+
+        throw $this->invalid('subjectResolver() expects objects or classes that implement '.SubjectResolver::class.', got '.self::describe($resolver));
     }
 
     /**

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use AzGuard\Authorization\Internal\Authorizer;
 use AzGuard\AzGuard;
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Contracts\Storage\TransactionContextInitializer;
 use AzGuard\Exceptions\Configuration\InvalidConfigurationException;
@@ -27,7 +28,9 @@ use AzGuard\Tests\Fixtures\Panels\PanelWorld;
 use AzGuard\Tests\Fixtures\Panels\User;
 use AzGuard\Tests\Fixtures\Sources\Database\DatabasePermission;
 use AzGuard\Tests\Fixtures\Sources\Database\DatabasePolicy;
+use Illuminate\Container\Container;
 use Illuminate\Database\ConnectionInterface;
+use Illuminate\Database\DatabaseManager;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
@@ -62,6 +65,34 @@ final class TestDynamicTransactionInitializer implements TransactionContextIniti
         self::$calls++;
         $driver = method_exists($connection, 'getDriverName') ? $connection->getDriverName() : 'unknown';
         self::$events[] = sprintf('initialize:%s:%s', $driver, $panel ?? 'null');
+    }
+}
+
+final readonly class TestOctaneStorageContext
+{
+    public function __construct(public string $connection, public string $tenantTag) {}
+}
+
+final readonly class TestOctaneConnectionResolver implements ConnectionResolverInterface
+{
+    public function __construct(private TestOctaneStorageContext $context) {}
+
+    public function connectionName(): string
+    {
+        return $this->context->connection;
+    }
+}
+
+final class TestOctaneTransactionInitializer implements TransactionContextInitializer
+{
+    /** @var list<string> */
+    public static array $recorded = [];
+
+    public function __construct(private readonly TestOctaneStorageContext $context) {}
+
+    public function initialize(ConnectionInterface $connection, ?string $panel = null): void
+    {
+        self::$recorded[] = $this->context->tenantTag.':'.($panel ?? 'null');
     }
 }
 
@@ -157,6 +188,7 @@ it('runs transaction initializer before lockPanel on every retry attempt and pre
         'table_prefix' => 'azg_',
         'host_keys' => 'string',
     ]);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(StorageRegistry::class);
 
@@ -241,6 +273,7 @@ it('passes non-null panel on single-panel reads and runs distinct initializer co
             'host_keys' => 'string',
         ],
     ]);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(StorageRegistry::class);
 
@@ -303,6 +336,7 @@ it('reuses a checked schema without opening a snapshot and still rejects an unkn
         'connection' => 'tenant_a',
         'transaction_initializer' => TestDynamicTransactionInitializer::class,
     ]);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(StorageRegistry::class);
     app(StorageSchema::class)->create('default');
@@ -322,4 +356,64 @@ it('reuses a checked schema without opening a snapshot and still rejects an unkn
     } finally {
         $connection->rollBack();
     }
+});
+
+it('resolves dynamic connections, transaction initializers, and DatabaseManager from the active Octane request sandbox', function (): void {
+    seedDynamicSqliteConnections();
+    TestOctaneTransactionInitializer::$recorded = [];
+
+    $root = app();
+    $root->instance(TestOctaneStorageContext::class, new TestOctaneStorageContext('testbench', 'boot'));
+    config()->set('azguard.storages.default', [
+        'connection' => null,
+        'connection_resolver' => TestOctaneConnectionResolver::class,
+        'transaction_initializer' => TestOctaneTransactionInitializer::class,
+        'table_prefix' => 'azg_',
+        'host_keys' => 'string',
+    ]);
+    $root->forgetInstance(AzGuardOptions::class);
+    $root->forgetInstance(AzGuardConfig::class);
+    $root->forgetInstance(StorageRegistry::class);
+
+    // Ensure PanelRegistry and StorageRegistry are shared singletons captured against the boot container.
+    $panelRegistry = $root->make(PanelRegistry::class);
+    $storageRegistry = $root->make(StorageRegistry::class);
+    $storage = $storageRegistry->get('default');
+
+    $sandboxA = clone $root;
+    $sandboxA->instance(PanelRegistry::class, $panelRegistry);
+    $sandboxA->instance(TestOctaneStorageContext::class, new TestOctaneStorageContext('tenant_a', 'req-a'));
+    $dbA = new DatabaseManager($sandboxA, $root->make('db.factory'));
+    $sandboxA->instance('db', $dbA);
+    $sandboxA->instance(DatabaseManager::class, $dbA);
+
+    $sandboxB = clone $root;
+    $sandboxB->instance(PanelRegistry::class, $panelRegistry);
+    $sandboxB->instance(TestOctaneStorageContext::class, new TestOctaneStorageContext('tenant_b', 'req-b'));
+    $dbB = new DatabaseManager($sandboxB, $root->make('db.factory'));
+    $sandboxB->instance('db', $dbB);
+    $sandboxB->instance(DatabaseManager::class, $dbB);
+
+    try {
+        Container::setInstance($sandboxA);
+        $connA = $storage->connection();
+        $storage->initializeTransactionContext($connA, 'admin');
+
+        expect($connA->getName())->toBe('tenant_a')
+            ->and($connA)->toBe($dbA->connection('tenant_a'))
+            ->and($connA)->not->toBe($root->make('db')->connection('tenant_a'));
+
+        Container::setInstance($sandboxB);
+        $connB = $storage->connection();
+        $storage->initializeTransactionContext($connB, 'cabinet');
+
+        expect($connB->getName())->toBe('tenant_b')
+            ->and($connB)->toBe($dbB->connection('tenant_b'))
+            ->and($connB)->not->toBe($root->make('db')->connection('tenant_b'));
+    } finally {
+        Container::setInstance($root);
+    }
+
+    expect(TestOctaneTransactionInitializer::$recorded)->toBe(['req-a:admin', 'req-b:cabinet'])
+        ->and($storage->connection()->getName())->toBe('testbench');
 });

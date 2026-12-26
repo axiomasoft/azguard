@@ -35,6 +35,7 @@ use UnitEnum;
  * @method static PanelAccess panel(string $id)
  * @method static array<string, Panel> panels()
  * @method static void registerPanel(class-string<PanelProvider> $provider)
+ * @method static void replacePanel(class-string<PanelProvider> $provider)
  * @method static SourceManager sources()
  * @method static StorageDescriptor storage(string $id = 'default')
  * @method static list<StorageDescriptor> storages()

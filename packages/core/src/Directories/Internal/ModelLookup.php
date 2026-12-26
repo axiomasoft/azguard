@@ -91,7 +91,7 @@ final class ModelLookup
         }
 
         foreach ($columns as $column) {
-            if (! is_string($column) || preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $column) !== 1) {
+            if (! is_string($column) || preg_match('/\A[A-Za-z_][A-Za-z0-9_]*\z/', $column) !== 1) {
                 throw new DefinitionException($model::class.'::azguardSearchColumns() must list plain column names, got '.json_encode($column).'.');
             }
         }
@@ -108,6 +108,6 @@ final class ModelLookup
     /** An integer key never equals free text; comparing them would fail on a strict engine. */
     private static function keyCanEqual(Model $model, string $term): bool
     {
-        return ! ModelKey::isInteger($model) || (ctype_digit($term) && strlen($term) <= 18);
+        return ModelKey::canHold($model, $term);
     }
 }

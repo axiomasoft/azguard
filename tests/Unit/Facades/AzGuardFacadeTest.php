@@ -38,8 +38,9 @@ it('declares the panel, check, scope and actor methods and the source factory', 
     $doc = (new ReflectionClass(AzGuard::class))->getDocComment();
 
     expect($doc)->toBeString()
-        ->and(preg_match_all('/@method static /', (string) $doc))->toBe(15)
+        ->and(preg_match_all('/@method static /', (string) $doc))->toBe(16)
         ->and($doc)->toContain('registerPanel(')
+        ->and($doc)->toContain('replacePanel(')
         ->and($doc)->toContain('configurePanel(')
         ->and($doc)->toContain('configurePanels(')
         ->and($doc)->toContain('panels()')
@@ -88,6 +89,7 @@ it('refuses facade calls once the registry is frozen', function (Closure $call):
     expect($call)->toThrow(RegistryFrozenException::class, 'frozen');
 })->with([
     'registerPanel' => [fn () => AzGuard::registerPanel(CabinetPanel::class)],
+    'replacePanel' => [fn () => AzGuard::replacePanel(CabinetPanel::class)],
     'configurePanel' => [fn () => AzGuard::configurePanel('admin', static fn () => null)],
     'configurePanels' => [fn () => AzGuard::configurePanels(static fn () => null)],
 ]);

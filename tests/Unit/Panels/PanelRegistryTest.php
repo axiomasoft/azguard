@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Contracts\Panels\PanelRegistry as PanelRegistryContract;
 use AzGuard\Exceptions\Definitions\DefaultPanelConflictException;
@@ -328,6 +329,7 @@ it('allows default panels of different models', function (): void {
 
 it('keeps a fingerprint for every compiled panel in the same deployment build', function (): void {
     config(['azguard.catalog.build_id' => 'same-deployment']);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     AdminPanel::describe(static fn (PanelBuilder $panel): PanelBuilder => $panel->for(User::class)->permissions([OrderPermission::class]));
 

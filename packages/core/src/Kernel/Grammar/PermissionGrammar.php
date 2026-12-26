@@ -29,6 +29,19 @@ final class PermissionGrammar
 
     private const string ID_PATTERN = '/\A[a-z0-9][a-z0-9-]{0,63}\z/';
 
+    private const int MAX_CACHED_IDS = 128;
+
+    private const int MAX_CACHED_KEYS = 512;
+
+    /** @var array<string, true> */
+    private static array $validIds = [];
+
+    /** @var array<string, true> */
+    private static array $validLocalKeys = [];
+
+    /** @var array<string, true> */
+    private static array $validPatterns = [];
+
     private function __construct() {}
 
     public static function isSegment(string $value): bool
@@ -38,12 +51,32 @@ final class PermissionGrammar
 
     public static function isLocalKey(string $value): bool
     {
-        return self::localKeyViolation($value, false) === null;
+        if (isset(self::$validLocalKeys[$value])) {
+            return true;
+        }
+
+        if (self::localKeyViolation($value, false) !== null) {
+            return false;
+        }
+
+        self::rememberValid(self::$validLocalKeys, $value, self::MAX_CACHED_KEYS);
+
+        return true;
     }
 
     public static function isPattern(string $value): bool
     {
-        return self::localKeyViolation($value, true) === null;
+        if (isset(self::$validLocalKeys[$value]) || isset(self::$validPatterns[$value])) {
+            return true;
+        }
+
+        if (self::localKeyViolation($value, true) !== null) {
+            return false;
+        }
+
+        self::rememberValid(self::$validPatterns, $value, self::MAX_CACHED_KEYS);
+
+        return true;
     }
 
     public static function isFullKey(string $value): bool
@@ -55,12 +88,22 @@ final class PermissionGrammar
 
     public static function isPanelId(string $value): bool
     {
-        return preg_match(self::ID_PATTERN, $value) === 1;
+        if (isset(self::$validIds[$value])) {
+            return true;
+        }
+
+        if (preg_match(self::ID_PATTERN, $value) !== 1) {
+            return false;
+        }
+
+        self::rememberValid(self::$validIds, $value, self::MAX_CACHED_IDS);
+
+        return true;
     }
 
     public static function isRoleKey(string $value): bool
     {
-        return preg_match(self::ID_PATTERN, $value) === 1;
+        return self::isPanelId($value);
     }
 
     /**
@@ -68,11 +111,17 @@ final class PermissionGrammar
      */
     public static function assertLocalKey(string $value): void
     {
+        if (isset(self::$validLocalKeys[$value])) {
+            return;
+        }
+
         $violation = self::localKeyViolation($value, false);
 
         if ($violation !== null) {
             throw new InvalidPermissionKeyException(self::message('permission key', $value, $violation));
         }
+
+        self::rememberValid(self::$validLocalKeys, $value, self::MAX_CACHED_KEYS);
     }
 
     /**
@@ -80,11 +129,17 @@ final class PermissionGrammar
      */
     public static function assertPattern(string $value): void
     {
+        if (isset(self::$validLocalKeys[$value]) || isset(self::$validPatterns[$value])) {
+            return;
+        }
+
         $violation = self::localKeyViolation($value, true);
 
         if ($violation !== null) {
             throw new InvalidPermissionKeyException(self::message('permission pattern', $value, $violation));
         }
+
+        self::rememberValid(self::$validPatterns, $value, self::MAX_CACHED_KEYS);
     }
 
     /**
@@ -105,6 +160,19 @@ final class PermissionGrammar
         if (! self::isRoleKey($value)) {
             throw new InvalidRoleKeyException(self::message('role key', $value, 'must match '.self::ID_PATTERN));
         }
+    }
+
+    /** @param array<string, true> $cache */
+    private static function rememberValid(array &$cache, string $value, int $limit): void
+    {
+        if (count($cache) >= $limit) {
+            $oldest = array_key_first($cache);
+
+            if ($oldest !== null) {
+                unset($cache[$oldest]);
+            }
+        }
+        $cache[$value] = true;
     }
 
     /**

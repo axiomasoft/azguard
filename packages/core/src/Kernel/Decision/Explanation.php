@@ -75,7 +75,8 @@ final readonly class Explanation
 
     private static function sensitive(string|int $name): bool
     {
-        return is_string($name) && preg_match('/password|secret|token|credential|key/i', $name) === 1;
+        return is_string($name)
+            && preg_match('/(?:password|passwd|secret|token|credential|key|dsn|authorization)|(?:^|[^a-z])(?:pwd|pass|auth)(?:[^a-z]|$)/i', $name) === 1;
     }
 
     /** @param array<mixed> $data
@@ -108,12 +109,26 @@ final readonly class Explanation
             $plain[$name] = match (true) {
                 self::sensitive($name) => '[redacted]',
                 is_array($value) => self::redact($value, $secrets),
-                is_string($value) => preg_replace('/\b((?:password|secret|token|credential|api_key)\s*[:=]\s*)[^\s,;]+/i', '$1[redacted]', $secrets === [] ? $value : str_replace($secrets, '[redacted]', $value)),
+                is_string($value) => self::redactString($value, $secrets),
                 $value === null || is_scalar($value) => $value,
                 default => '[redacted]',
             };
         }
 
         return $plain;
+    }
+
+    /** @param list<string> $secrets */
+    private static function redactString(string $value, array $secrets): string
+    {
+        $sanitized = $secrets === [] ? $value : str_replace($secrets, '[redacted]', $value);
+        $sanitized = preg_replace('#(://[^:/@\s]*:)[^@\s]*@#', '$1[redacted]@', $sanitized) ?? $sanitized;
+        $sanitized = preg_replace('/\b((?:authorization\s*[:=]\s*)?(?:Bearer|Basic)\s+)[^\s,;]+/i', '$1[redacted]', $sanitized) ?? $sanitized;
+
+        return preg_replace(
+            '/\b((?:pass(?:word)?|pwd|secret|token|credential|api[_-]?key|private[_-]?key|client[_-]?secret|access[_-]?token|dsn|auth(?:orization)?)\s*[:=]\s*)(?!(?:Bearer|Basic)\s+\[redacted\])[^\s,;]+/i',
+            '$1[redacted]',
+            $sanitized,
+        ) ?? $sanitized;
     }
 }

@@ -129,7 +129,19 @@ final readonly class EvaluationFrame implements EvaluationContext, PrimaryReadCo
 
     public function acceptsContributionScope(AccessScope $scope): bool
     {
-        return array_any($this->sourceScopes(), fn (AccessScope $accepted): bool => $accepted->equals($scope));
+        return self::scopeIn($scope, $this->sourceScopes());
+    }
+
+    /** @param list<AccessScope> $accepted */
+    public static function scopeIn(AccessScope $scope, array $accepted): bool
+    {
+        foreach ($accepted as $candidate) {
+            if ($candidate->equals($scope)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function withScope(AccessScope $scope): self

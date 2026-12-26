@@ -2,8 +2,11 @@
 
 declare(strict_types=1);
 
+use AzGuard\Contracts\Catalog\PermissionCatalog;
 use AzGuard\Exceptions\Definitions\PanelNotResolvedException;
 use AzGuard\Exceptions\Definitions\UnknownPanelException;
+use AzGuard\Facades\AzGuard;
+use AzGuard\Kernel\Identity\AssignmentScopeRef;
 use AzGuard\Panels\Internal\CurrentPanel;
 use AzGuard\Panels\Internal\PanelResolver;
 use AzGuard\Tests\Fixtures\Crm\CrmWorld;
@@ -135,3 +138,20 @@ it('restores an absent worker hint before a late job listener dispatches another
     expect($hintSeen)->toBeNull()->and(Context::hasHidden('azguard.panel'))->toBeFalse()
         ->and(PanelProbeJob::$runs[0]['panel'])->toBeNull()->and(app(CurrentPanel::class)->get())->toBeNull();
 })->with([JobProcessed::class, JobExceptionOccurred::class, JobFailed::class]);
+
+it('fails closed in AzGuard::withinScope, currentScope, PanelResolver::currentOrDefault, and PermissionCatalog when CurrentPanel holds a rejected hint', function (): void {
+    $current = app(CurrentPanel::class);
+    $current->reject('removed');
+
+    try {
+        expect(fn () => AzGuard::currentScope())->toThrow(UnknownPanelException::class)
+            ->and(fn () => AzGuard::withinScope(AssignmentScopeRef::of('crm.project', 1), static fn (): bool => true))
+            ->toThrow(UnknownPanelException::class)
+            ->and(fn () => app(PanelResolver::class)->currentOrDefault())
+            ->toThrow(UnknownPanelException::class)
+            ->and(fn () => app(PermissionCatalog::class))
+            ->toThrow(UnknownPanelException::class);
+    } finally {
+        $current->set(null);
+    }
+});

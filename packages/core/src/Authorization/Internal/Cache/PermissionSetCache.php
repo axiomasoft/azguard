@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AzGuard\Authorization\Internal\Cache;
 
 use AzGuard\Configuration\Internal\AzGuardConfig;
+use AzGuard\Configuration\Internal\CacheSigningConfig;
 use AzGuard\Contracts\Sources\Volatility;
 use AzGuard\Kernel\Decision\CodeStateToken;
 use AzGuard\Kernel\Decision\Grant;
@@ -20,6 +21,7 @@ use AzGuard\Kernel\Identity\TenantRef;
 use AzGuard\Kernel\Internal\Narrow;
 use AzGuard\Panels\Panel;
 use DateTimeImmutable;
+use DateTimeZone;
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\RedisStore;
 use Illuminate\Contracts\Cache\Factory;
@@ -31,7 +33,22 @@ use Packman\Attributes\Internal;
 use Throwable;
 use UnexpectedValueException;
 
-/** @internal Request/job memo and revision-keyed store of raw authority; never a decision cache. */
+/**
+ * @internal Request/job memo and revision-keyed store of raw authority; never a decision cache.
+ *
+ * @phpstan-type CompiledContributionIndex array{
+ *     super_admin: bool,
+ *     exact_grants: array<string, list<Grant>>,
+ *     exact_orders: array<string, list<int>>,
+ *     wildcard_grants: list<Grant>,
+ *     wildcard_orders: list<int>,
+ *     role_exact: array<string, true>,
+ *     role_wildcards: list<string>,
+ *     built_at: DateTimeImmutable,
+ *     valid_until: ?DateTimeImmutable,
+ *     count: int,
+ * }
+ */
 #[Internal]
 final class PermissionSetCache
 {
@@ -46,6 +63,18 @@ final class PermissionSetCache
     /** @var array<string, string> */
     private array $panels = [];
 
+    /** @var array<string, int> */
+    private array $panelCounts = [];
+
+    /** @var array<string, array{index: CompiledContributionIndex, builtAt: DateTimeImmutable, validUntil: ?DateTimeImmutable}> */
+    private array $compiledIndexes = [];
+
+    /** @var array<string, string> */
+    private array $compiledPanels = [];
+
+    /** @var array<string, int> */
+    private array $compiledPanelCounts = [];
+
     private readonly int $maxMemoEntries;
 
     private readonly int $maxStateEntries;
@@ -59,6 +88,11 @@ final class PermissionSetCache
         $this->maxStateEntries = AzGuardConfig::cacheMemoLimit($this->config, 'max_state_entries');
     }
 
+    public function config(): Repository
+    {
+        return $this->config;
+    }
+
     public function forgetPanel(string $panel): void
     {
         foreach ($this->panels as $key => $id) {
@@ -66,10 +100,116 @@ final class PermissionSetCache
                 unset($this->sets[$key], $this->panels[$key]);
             }
         }
+        unset($this->panelCounts[$panel]);
         foreach ($this->states as $key => $state) {
             if ($state->panel() === $panel) {
                 unset($this->states[$key]);
             }
+        }
+        foreach ($this->compiledPanels as $key => $id) {
+            if ($id === $panel) {
+                unset($this->compiledIndexes[$key], $this->compiledPanels[$key]);
+            }
+        }
+        unset($this->compiledPanelCounts[$panel]);
+    }
+
+    public function hasPanelEntries(string $panel): bool
+    {
+        return ($this->panelCounts[$panel] ?? 0) > 0;
+    }
+
+    public function canHit(Panel $panel, Volatility $volatility, bool $fenced): bool
+    {
+        if ($volatility === Volatility::Volatile) {
+            return false;
+        }
+
+        if ($this->hasPanelEntries($panel->id())) {
+            return true;
+        }
+
+        return $volatility === Volatility::Stable && $fenced && $panel->settings()->cacheStore() !== null;
+    }
+
+    public function hasValidSet(string $key, DateTimeImmutable $now): bool
+    {
+        return isset($this->sets[$key]) && $this->sets[$key]['validUntil'] > $now;
+    }
+
+    public function setValidUntil(string $key): ?DateTimeImmutable
+    {
+        return $this->sets[$key]['validUntil'] ?? null;
+    }
+
+    public function hasCompiledIndexes(string $panel): bool
+    {
+        return ($this->compiledPanelCounts[$panel] ?? 0) > 0;
+    }
+
+    /** @return CompiledContributionIndex|null */
+    public function compiledIndex(string $key, DateTimeImmutable $now): ?array
+    {
+        $entry = $this->compiledIndexes[$key] ?? null;
+
+        if ($entry === null) {
+            return null;
+        }
+
+        if ($now < $entry['builtAt'] || ($entry['validUntil'] !== null && $entry['validUntil'] <= $now)) {
+            $panel = $this->compiledPanels[$key] ?? null;
+            unset($this->compiledIndexes[$key], $this->compiledPanels[$key]);
+
+            if ($panel !== null) {
+                $this->decrementCompiledPanelCount($panel);
+            }
+
+            return null;
+        }
+
+        return $entry['index'];
+    }
+
+    /** @param CompiledContributionIndex $index */
+    public function rememberCompiledIndex(
+        string $key,
+        array $index,
+        string $panel,
+        DateTimeImmutable $builtAt,
+        ?DateTimeImmutable $validUntil,
+    ): void {
+        if ($this->maxMemoEntries === 0) {
+            return;
+        }
+
+        if (isset($this->compiledPanels[$key])) {
+            $this->decrementCompiledPanelCount($this->compiledPanels[$key]);
+            unset($this->compiledIndexes[$key], $this->compiledPanels[$key]);
+        }
+
+        $this->compiledIndexes[$key] = ['index' => $index, 'builtAt' => $builtAt, 'validUntil' => $validUntil];
+        $this->compiledPanels[$key] = $panel;
+        $this->compiledPanelCounts[$panel] = ($this->compiledPanelCounts[$panel] ?? 0) + 1;
+
+        if (count($this->compiledIndexes) > $this->maxMemoEntries) {
+            $oldest = array_key_first($this->compiledIndexes);
+            $oldestPanel = $this->compiledPanels[$oldest] ?? null;
+            unset($this->compiledIndexes[$oldest], $this->compiledPanels[$oldest]);
+
+            if ($oldestPanel !== null) {
+                $this->decrementCompiledPanelCount($oldestPanel);
+            }
+        }
+    }
+
+    private function decrementCompiledPanelCount(string $panel): void
+    {
+        $remaining = ($this->compiledPanelCounts[$panel] ?? 1) - 1;
+
+        if ($remaining <= 0) {
+            unset($this->compiledPanelCounts[$panel]);
+        } else {
+            $this->compiledPanelCounts[$panel] = $remaining;
         }
     }
 
@@ -89,8 +229,19 @@ final class PermissionSetCache
         ?Repository $config = null,
         array $saltDimensions = [],
     ): string {
-        $contexts = array_map(static fn (AccessScope $scope): string => IdentityCodec::compose([$scope]), $scopes);
-        sort($contexts, SORT_STRING);
+        if (count($scopes) === 1) {
+            $only = $scopes[0];
+            $uniqueContexts = [$only->tenant->isGlobal() && $only->context->isGlobal()
+                ? '[1,["scope",null,null,null,null]]'
+                : IdentityCodec::compose([$only])];
+        } else {
+            $contexts = [];
+            foreach ($scopes as $scope) {
+                $contexts[] = IdentityCodec::compose([$scope]);
+            }
+            sort($contexts, SORT_STRING);
+            $uniqueContexts = array_values(array_unique($contexts));
+        }
         // ContributionKey (audits/2026-10-09-consistency-design.md, step 4): with the subject's revision the key names
         // what the contributions depend on (incarnation, epoch, revision) and never the panel version, so a write of
         // another subject keeps it. A state without a revision (an opaque source state) keys by its version.
@@ -102,7 +253,7 @@ final class PermissionSetCache
             default => ['code', $state->panel(), $state->buildId(), $state->fingerprint()],
         };
 
-        $saltDigest = self::digestSaltDimensions($saltDimensions);
+        $saltDigest = $saltDimensions === [] ? '' : self::digestSaltDimensions($saltDimensions);
 
         return 'azguard:sets:v2:'.IdentityCodec::digest([
             AzGuardConfig::cacheNamespace($config ?? app('config')),
@@ -110,7 +261,7 @@ final class PermissionSetCache
             $generation,
             $subject,
             $tenant,
-            array_values(array_unique($contexts)),
+            $uniqueContexts,
             $source,
             $readMode,
             $authority,
@@ -146,74 +297,59 @@ final class PermissionSetCache
             return null;
         }
         $entry = $this->sets[$key] ?? null;
+
+        if ($entry !== null) {
+            if ($entry['validUntil'] <= $now) {
+                if (isset($this->panels[$key])) {
+                    $this->decrementPanelCount($this->panels[$key]);
+                }
+                unset($this->sets[$key], $this->panels[$key]);
+
+                return null;
+            }
+            $this->rememberSet($key, $entry, $panel->id());
+
+            return $entry['items'];
+        }
+
         $store = $panel->settings()->cacheStore();
 
-        $signer = SignedEnvelope::fromConfig($this->config);
+        if ($volatility === Volatility::Stable && $fenced && $store !== null) {
+            $signer = SignedEnvelope::fromConfig($this->config);
 
-        if ($entry === null && $volatility === Volatility::Stable && $fenced && $store !== null && $signer !== null) {
-            $raw = null;
+            if ($signer !== null) {
+                $raw = null;
 
-            try {
-                $repository = $this->stores->store($store);
-                $raw = $this->readEnvelope($repository->getStore(), $key);
-                $envelope = $signer->decode($this->unwrapEnvelope($raw), $key, $now);
-                $stored = $envelope === null ? null : $this->decode($envelope['payload']);
+                try {
+                    $repository = $this->stores->store($store);
+                    $raw = $this->readEnvelope($repository->getStore(), $key);
+                    $envelope = $signer->decode($this->unwrapEnvelope($raw), $key, $now);
+                    $entry = $envelope === null ? null : $this->decodeWirePayload($envelope['payload'], $envelope['validUntil'], $now);
 
-                if ($stored !== null && count($stored) === 2 && isset($stored['items'], $stored['validUntil']) && is_array($stored['items'])
-                && array_is_list($stored['items']) && $stored['validUntil'] instanceof DateTimeImmutable
-                && $stored['validUntil']->format('U.u') === $envelope['validUntil']->format('U.u')) {
-                    // Every item must be a contribution; one of another type discards the whole entry.
-                    $items = [];
-                    foreach ($stored['items'] as $item) {
-                        if (! $item instanceof Grant && ! $item instanceof RoleContribution) {
-                            $items = null;
-
-                            break;
-                        }
-                        // Keep the factory values: validation alone leaves serialized field references attached.
-                        $scope = Narrow::instance(IdentityCodec::decode(IdentityCodec::encode($item->scope)), AccessScope::class, 'cached scope');
-                        $role = $item->role === null ? null : Narrow::instance(IdentityCodec::decode(IdentityCodec::encode($item->role)), RoleKey::class, 'cached role');
-
-                        if ($item instanceof Grant) {
-                            $pattern = Narrow::instance(IdentityCodec::decode(IdentityCodec::encode($item->pattern)), PermissionPattern::class, 'cached pattern');
-                            $item = Grant::of($pattern, $item->source, $scope, $role, $item->origin, $item->expiresAt, $item->fields());
-                        } elseif ($role !== null) {
-                            $item = RoleContribution::of($role, $scope, $item->source, $item->origin, $item->expiresAt, $item->fields());
-                        } else {
-                            $items = null;
-
-                            break;
-                        }
-                        $items[] = $item;
+                    if ($raw !== null && $entry === null) {
+                        $this->forgetEnvelope($repository->getStore(), $key, $raw);
                     }
-                    $entry = $items === null ? null : ['items' => $items, 'validUntil' => $envelope['validUntil']];
-                }
+                } catch (Throwable) {
+                    // A cache failure is a miss; the authoritative source still decides the outcome.
+                    $entry = null;
 
-                if ($raw !== null && $entry === null) {
-                    $this->forgetEnvelope($repository->getStore(), $key, $raw);
-                }
-            } catch (Throwable) {
-                // A cache failure is a miss; the authoritative source still decides the outcome.
-                $entry = null;
-
-                if ($raw !== null) {
-                    try {
-                        $this->forgetEnvelope($this->stores->store($store)->getStore(), $key, $raw);
-                    } catch (Throwable) {
-                        // Best effort only.
+                    if ($raw !== null) {
+                        try {
+                            $this->forgetEnvelope($this->stores->store($store)->getStore(), $key, $raw);
+                        } catch (Throwable) {
+                            // Best effort only.
+                        }
                     }
                 }
             }
         }
 
         if ($entry === null || $entry['validUntil'] <= $now) {
-            unset($this->sets[$key], $this->panels[$key]);
-
             return null;
         }
         $this->rememberSet($key, $entry, $panel->id());
 
-        return array_values(array_filter($entry['items'], static fn (Grant|RoleContribution $item): bool => $item->activeAt($now)));
+        return $entry['items'];
     }
 
     /** @param list<Grant|RoleContribution> $items */
@@ -224,34 +360,272 @@ final class PermissionSetCache
         }
         $effectiveTtl = min(max(1, $panel->settings()->cacheTtl() ?? self::DEFAULT_SHARED_TTL), SignedEnvelope::MAX_TTL);
         $validUntil = $now->modify('+'.$effectiveTtl.' seconds');
-        $items = array_values(array_filter($items, static fn (Grant|RoleContribution $item): bool => $item->activeAt($now)));
+        $active = [];
         foreach ($items as $item) {
+            if (! $item->activeAt($now)) {
+                continue;
+            }
+            $active[] = $item;
+
             if ($item->expiresAt !== null && $item->expiresAt < $validUntil) {
                 $validUntil = $item->expiresAt;
             }
         }
-        $entry = ['items' => $items, 'validUntil' => $validUntil];
+        $entry = ['items' => $active, 'validUntil' => $validUntil];
         $this->rememberSet($key, $entry, $panel->id());
         $store = $panel->settings()->cacheStore();
 
-        $signer = SignedEnvelope::fromConfig($this->config);
+        if ($volatility === Volatility::Stable && $fenced && $store !== null) {
+            $signer = SignedEnvelope::fromConfig($this->config);
 
-        if ($volatility === Volatility::Stable && $fenced && $store !== null && $signer !== null) {
-            $sharedEntry = ['items' => $items, 'validUntil' => $validUntil];
-            $envelope = $signer->encode($key, serialize($sharedEntry), $now, $validUntil);
+            if ($signer !== null) {
+                $payload = $this->encodeWirePayload($active, $validUntil);
+                $envelope = $signer->encode($key, $payload, $now, $validUntil);
 
-            if ($envelope !== null) {
-                try {
-                    $repository = $this->stores->store($store);
+                if ($envelope !== null) {
+                    try {
+                        $repository = $this->stores->store($store);
 
-                    if ($this->supportsStore($repository->getStore())) {
-                        $repository->put($key, $envelope, $validUntil);
+                        if ($this->supportsStore($repository->getStore())) {
+                            $repository->put($key, $envelope, $validUntil);
+                        }
+                    } catch (Throwable) {
+                        // Shared storage is optional; the local entry remains valid.
                     }
-                } catch (Throwable) {
-                    // Shared storage is optional; the local entry remains valid.
                 }
             }
         }
+    }
+
+    /**
+     * Compact versioned JSON wire payload for signed shared cache entries, falling back to PHP serialization
+     * only when a custom decision field contains bytes or values JSON cannot represent.
+     *
+     * @param  list<Grant|RoleContribution>  $items
+     */
+    private function encodeWirePayload(array $items, DateTimeImmutable $validUntil): string
+    {
+        $utc = new DateTimeZone('UTC');
+        $encoded = [];
+
+        foreach ($items as $item) {
+            if ($item instanceof Grant) {
+                $row = [
+                    'k' => 'g',
+                    'p' => $item->pattern->panel(),
+                    'l' => $item->pattern->local(),
+                    's' => $item->source,
+                ];
+
+                if ($item->role !== null) {
+                    $row['r'] = $item->role->key();
+                }
+            } else {
+                $row = [
+                    'k' => 'r',
+                    'p' => $item->role->panel(),
+                    'r' => $item->role->key(),
+                    's' => $item->source,
+                ];
+            }
+
+            if ($item->origin !== IdentityCodec::DEFAULT_ORIGIN) {
+                $row['o'] = $item->origin;
+            }
+
+            if (! $item->scope->tenant->isGlobal()) {
+                $row['tt'] = $item->scope->tenant->type();
+                $row['ti'] = $item->scope->tenant->id();
+            }
+
+            if (! $item->scope->context->isGlobal()) {
+                $row['ct'] = $item->scope->context->type();
+                $row['ci'] = $item->scope->context->id();
+            }
+
+            if ($item->expiresAt !== null) {
+                $row['e'] = $item->expiresAt->setTimezone($utc)->format('Y-m-d\TH:i:s.u\Z');
+            }
+
+            $fields = $item->fields();
+
+            if ($fields !== []) {
+                $row['f'] = $fields;
+            }
+
+            $encoded[] = $row;
+        }
+
+        $json = json_encode(
+            ['v' => 2, 'validUntil' => $validUntil->format('U.u'), 'items' => $encoded],
+            JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION,
+        );
+
+        return is_string($json) ? $json : serialize(['items' => $items, 'validUntil' => $validUntil]);
+    }
+
+    /** @return array{items: list<Grant|RoleContribution>, validUntil: DateTimeImmutable}|null */
+    private function decodeWirePayload(string $payload, DateTimeImmutable $expectedValidUntil, DateTimeImmutable $now): ?array
+    {
+        if ($payload !== '' && $payload[0] === '{') {
+            return $this->decodeJsonWirePayload($payload, $expectedValidUntil, $now);
+        }
+
+        return $this->decodeLegacyPayload($payload, $expectedValidUntil, $now);
+    }
+
+    /** @return array{items: list<Grant|RoleContribution>, validUntil: DateTimeImmutable}|null */
+    private function decodeJsonWirePayload(string $payload, DateTimeImmutable $expectedValidUntil, DateTimeImmutable $now): ?array
+    {
+        $decoded = json_decode($payload, true, 64);
+
+        if (! is_array($decoded) || count($decoded) !== 3 || ($decoded['v'] ?? null) !== 2
+            || ($decoded['validUntil'] ?? null) !== $expectedValidUntil->format('U.u')
+            || ! isset($decoded['items']) || ! is_array($decoded['items']) || ! array_is_list($decoded['items'])) {
+            return null;
+        }
+
+        $globalTenant = TenantRef::global();
+        $globalContext = AssignmentScopeRef::global();
+        $globalScope = AccessScope::in($globalTenant, $globalContext);
+        $validUntil = $expectedValidUntil;
+        $items = [];
+
+        foreach ($decoded['items'] as $row) {
+            if (! is_array($row) || ! is_string($row['k'] ?? null) || ! is_string($row['p'] ?? null) || ! is_string($row['s'] ?? null)) {
+                return null;
+            }
+
+            $origin = $row['o'] ?? IdentityCodec::DEFAULT_ORIGIN;
+
+            if (! is_string($origin)) {
+                return null;
+            }
+
+            if (array_key_exists('tt', $row) || array_key_exists('ti', $row)) {
+                if (! is_string($row['tt'] ?? null) || ! is_string($row['ti'] ?? null)) {
+                    return null;
+                }
+                $tenant = TenantRef::of($row['tt'], $row['ti']);
+            } else {
+                $tenant = $globalTenant;
+            }
+
+            if (array_key_exists('ct', $row) || array_key_exists('ci', $row)) {
+                if (! is_string($row['ct'] ?? null) || ! is_string($row['ci'] ?? null)) {
+                    return null;
+                }
+                $context = AssignmentScopeRef::of($row['ct'], $row['ci']);
+            } else {
+                $context = $globalContext;
+            }
+
+            $scope = ($tenant === $globalTenant && $context === $globalContext) ? $globalScope : AccessScope::in($tenant, $context);
+
+            if (array_key_exists('e', $row)) {
+                if (! is_string($row['e'])) {
+                    return null;
+                }
+                $expiresAt = CacheSigningConfig::parseTime($row['e']);
+
+                if ($expiresAt === null) {
+                    return null;
+                }
+            } else {
+                $expiresAt = null;
+            }
+
+            if (array_key_exists('f', $row)) {
+                if (! is_array($row['f'])) {
+                    return null;
+                }
+                $fields = $row['f'];
+            } else {
+                $fields = [];
+            }
+
+            if ($row['k'] === 'g') {
+                if (! is_string($row['l'] ?? null)) {
+                    return null;
+                }
+
+                if (array_key_exists('r', $row)) {
+                    if (! is_string($row['r'])) {
+                        return null;
+                    }
+                    $role = RoleKey::of($row['p'], $row['r']);
+                } else {
+                    $role = null;
+                }
+
+                $item = Grant::of(PermissionPattern::of($row['p'], $row['l']), $row['s'], $scope, $role, $origin, $expiresAt, $fields);
+            } elseif ($row['k'] === 'r') {
+                if (! is_string($row['r'] ?? null)) {
+                    return null;
+                }
+
+                $item = RoleContribution::of(RoleKey::of($row['p'], $row['r']), $scope, $row['s'], $origin, $expiresAt, $fields);
+            } else {
+                return null;
+            }
+
+            if (! $item->activeAt($now)) {
+                continue;
+            }
+
+            $items[] = $item;
+
+            if ($item->expiresAt !== null && $item->expiresAt < $validUntil) {
+                $validUntil = $item->expiresAt;
+            }
+        }
+
+        return ['items' => $items, 'validUntil' => $validUntil];
+    }
+
+    /** @return array{items: list<Grant|RoleContribution>, validUntil: DateTimeImmutable}|null */
+    private function decodeLegacyPayload(string $payload, DateTimeImmutable $expectedValidUntil, DateTimeImmutable $now): ?array
+    {
+        $stored = $this->decode($payload);
+
+        if ($stored === null || count($stored) !== 2 || ! isset($stored['items'], $stored['validUntil']) || ! is_array($stored['items'])
+            || ! array_is_list($stored['items']) || ! $stored['validUntil'] instanceof DateTimeImmutable
+            || $stored['validUntil']->format('U.u') !== $expectedValidUntil->format('U.u')) {
+            return null;
+        }
+
+        $validUntil = $expectedValidUntil;
+        $items = [];
+
+        foreach ($stored['items'] as $item) {
+            if (! $item instanceof Grant && ! $item instanceof RoleContribution) {
+                return null;
+            }
+            // Keep the factory values: validation alone leaves serialized field references attached.
+            $scope = Narrow::instance(IdentityCodec::decode(IdentityCodec::encode($item->scope)), AccessScope::class, 'cached scope');
+            $role = $item->role === null ? null : Narrow::instance(IdentityCodec::decode(IdentityCodec::encode($item->role)), RoleKey::class, 'cached role');
+
+            if ($item instanceof Grant) {
+                $pattern = Narrow::instance(IdentityCodec::decode(IdentityCodec::encode($item->pattern)), PermissionPattern::class, 'cached pattern');
+                $item = Grant::of($pattern, $item->source, $scope, $role, $item->origin, $item->expiresAt, $item->fields());
+            } elseif ($role !== null) {
+                $item = RoleContribution::of($role, $scope, $item->source, $item->origin, $item->expiresAt, $item->fields());
+            } else {
+                return null;
+            }
+
+            if (! $item->activeAt($now)) {
+                continue;
+            }
+
+            $items[] = $item;
+
+            if ($item->expiresAt !== null && $item->expiresAt < $validUntil) {
+                $validUntil = $item->expiresAt;
+            }
+        }
+
+        return ['items' => $items, 'validUntil' => $validUntil];
     }
 
     /** Laravel's generic cache get may deserialize an attacker-controlled object before we can verify the MAC. */
@@ -406,6 +780,9 @@ final class PermissionSetCache
 
     public function rememberState(string $key, StateToken $state): void
     {
+        if ($this->maxStateEntries === 0) {
+            return;
+        }
         unset($this->states[$key]);
         $this->states[$key] = $state;
 
@@ -422,13 +799,37 @@ final class PermissionSetCache
     /** @param array{items: list<Grant|RoleContribution>, validUntil: DateTimeImmutable} $entry */
     private function rememberSet(string $key, array $entry, string $panel): void
     {
-        unset($this->sets[$key], $this->panels[$key]);
+        if ($this->maxMemoEntries === 0) {
+            return;
+        }
+
+        if (isset($this->panels[$key])) {
+            $this->decrementPanelCount($this->panels[$key]);
+            unset($this->sets[$key], $this->panels[$key]);
+        }
         $this->sets[$key] = $entry;
         $this->panels[$key] = $panel;
+        $this->panelCounts[$panel] = ($this->panelCounts[$panel] ?? 0) + 1;
 
         if (count($this->sets) > $this->maxMemoEntries) {
             $oldest = array_key_first($this->sets);
+            $oldestPanel = $this->panels[$oldest] ?? null;
             unset($this->sets[$oldest], $this->panels[$oldest]);
+
+            if ($oldestPanel !== null) {
+                $this->decrementPanelCount($oldestPanel);
+            }
+        }
+    }
+
+    private function decrementPanelCount(string $panel): void
+    {
+        $remaining = ($this->panelCounts[$panel] ?? 1) - 1;
+
+        if ($remaining <= 0) {
+            unset($this->panelCounts[$panel]);
+        } else {
+            $this->panelCounts[$panel] = $remaining;
         }
     }
 }

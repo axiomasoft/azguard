@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use AzGuard\Audit\AuditPlugin;
 use AzGuard\Catalog\Internal\CatalogCache;
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Panels\PanelBuilder;
 use AzGuard\Storage\Internal\StorageRegistry;
@@ -132,6 +133,7 @@ describe('exit codes', function (): void {
         $this->scratch = sys_get_temp_dir().'/azguard-exit-codes-'.bin2hex(random_bytes(6));
         config()->set('azguard.catalog.cache_path', $this->scratch.'/catalog.php');
         // The cache was resolved at boot with the shared bootstrap path; resolve it again on the scratch path.
+        app()->forgetInstance(AzGuardOptions::class);
         app()->forgetInstance(AzGuardConfig::class);
         app()->forgetInstance(CatalogCache::class);
     });
@@ -183,6 +185,7 @@ describe('exit codes', function (): void {
         $archive = static function (): void {
             app()->useDatabasePath(test()->scratch);
             config()->set('azguard.storages.archive', ['connection' => null, 'table_prefix' => 'archive_', 'host_keys' => null]);
+            app()->forgetInstance(AzGuardOptions::class);
             app()->forgetInstance(AzGuardConfig::class);
             app()->forgetInstance(StorageRegistry::class);
         };

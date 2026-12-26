@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Exceptions\AzGuardException;
 use AzGuard\Exceptions\Changes\UnknownRoleException;
@@ -258,6 +259,7 @@ function allBootChecks(): array
             function (): void {
                 app(StorageSchema::class)->create('default');
                 config()->set('azguard.storages.default.host_keys', 'uuid');
+                app()->forgetInstance(AzGuardOptions::class);
                 app()->forgetInstance(AzGuardConfig::class);
                 app()->forgetInstance(StorageRegistry::class);
                 app(StorageRegistry::class)->get('default')->state('admin');

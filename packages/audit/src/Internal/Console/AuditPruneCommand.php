@@ -8,7 +8,10 @@ use AzGuard\Audit\AuditOptions;
 use AzGuard\Audit\Internal\JournalPruner;
 use AzGuard\AzGuard;
 use AzGuard\Contracts\Panels\PanelRegistry;
+use AzGuard\Exceptions\Changes\TenantMismatchException;
+use AzGuard\Kernel\Identity\TenantRef;
 use AzGuard\Laravel\Console\CommandSupport;
+use AzGuard\Laravel\Console\InvalidCommandInput;
 use AzGuard\Panels\Panel;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
@@ -28,6 +31,7 @@ final class AuditPruneCommand extends Command
     /** @var string */
     protected $signature = 'azguard:audit:prune
         {--panel= : Only this panel}
+        {--tenant= : type:id, only this tenant of the panel}
         {--before= : ISO-8601; delete only rows older than this as well}
         {--force : Delete in production}';
 
@@ -37,7 +41,20 @@ final class AuditPruneCommand extends Command
     public function handle(PanelRegistry $registry, AzGuard $azguard): int
     {
         return $this->attempt(function () use ($registry, $azguard): int {
-            $panels = $this->stringOption('panel') === null ? $registry->all() : [$this->selectPanel()];
+            $tenantInput = $this->stringOption('tenant');
+
+            if ($this->stringOption('panel') === null) {
+                if ($tenantInput !== null) {
+                    throw new InvalidCommandInput('--tenant narrows one panel: pass --panel as well.');
+                }
+                $panels = $registry->all();
+                $tenant = null;
+            } else {
+                $panel = $this->selectPanel();
+                $panels = [$panel];
+                $tenant = $tenantInput === null ? null : $this->parseTenant($panel, $tenantInput);
+            }
+
             $before = $this->dateOption('before');
             /** @var list<array{Panel, int, string}> $retained */
             $retained = [];
@@ -61,7 +78,7 @@ final class AuditPruneCommand extends Command
             foreach ($retained as [$panel, $days, $storage]) {
                 $cutoff = $now->modify('-'.$days.' days');
                 $cutoff = $before !== null && $before < $cutoff ? $before : $cutoff;
-                $count = JournalPruner::prune($panel->id(), $azguard->storage($storage), $cutoff);
+                $count = JournalPruner::prune($panel->id(), $azguard->storage($storage), $cutoff, $tenant);
                 $total += $count;
                 $this->line('Panel '.$panel->id().': '.$count.' journal row(s) before '.$cutoff->format(DATE_ATOM).' deleted.');
             }
@@ -69,5 +86,22 @@ final class AuditPruneCommand extends Command
 
             return self::SUCCESS;
         });
+    }
+
+    private function parseTenant(Panel $panel, string $input): TenantRef
+    {
+        $parts = explode(':', $input, 2);
+
+        if (count($parts) !== 2 || $parts[0] === '' || $parts[1] === '') {
+            throw new InvalidCommandInput('--tenant must be type:id, got "'.$input.'".');
+        }
+
+        [$type, $id] = $parts;
+
+        if ($type !== $panel->tenants()->definition()?->type()) {
+            throw new TenantMismatchException('Panel '.$panel->id().' does not take tenants of the type "'.$type.'".');
+        }
+
+        return TenantRef::of($type, $id);
     }
 }

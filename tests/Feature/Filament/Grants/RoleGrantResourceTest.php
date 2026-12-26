@@ -3,6 +3,10 @@
 declare(strict_types=1);
 
 use AzGuard\Changes\GrantDetails;
+use AzGuard\Contracts\Tenancy\TenantDirectory;
+use AzGuard\Contracts\Tenancy\TenantMembership;
+use AzGuard\Directories\LookupContext;
+use AzGuard\Directories\TenantOption;
 use AzGuard\Exceptions\Changes\StaleSelectionException;
 use AzGuard\Facades\AzGuard;
 use AzGuard\Filament\Internal\Editors\GrantEditor;
@@ -11,7 +15,11 @@ use AzGuard\Filament\Resources\RoleGrantResource\Pages\ListRoleGrants;
 use AzGuard\Kernel\Identity\ActorRef;
 use AzGuard\Kernel\Identity\SubjectRef;
 use AzGuard\Kernel\Identity\TenantRef;
+use AzGuard\Tenancy\TenantPolicy;
+use AzGuard\Tests\Fixtures\Filament\FilamentFixture;
 use AzGuard\Tests\Fixtures\Filament\GrantWorld;
+use AzGuard\Tests\Fixtures\Filament\Guards\TeamMembership;
+use AzGuard\Tests\Fixtures\Filament\Models\Team;
 use AzGuard\Tests\Fixtures\Filament\Models\User;
 use Filament\Actions\Testing\TestAction;
 use Filament\Forms\Components\Select;
@@ -404,4 +412,54 @@ it('finds the subject model of a lookup only by its exact key, never by a coerce
         ->and($editor->lookup(SubjectRef::of('user', '2abc'))->user)->toBeNull()
         ->and($queries)->toBe(0)
         ->and($editor->lookup(SubjectRef::of('user', '2'))->user?->getKey())->toBe(2);
+});
+
+it('excludes subjects outside the active tenant from GrantEditor searchSubjects and subjectLabel', function (): void {
+    GrantWorld::editor();
+    app()->instance(TeamMembership::class, new class implements TenantMembership
+    {
+        public function isMember(SubjectRef $subject, TenantRef $tenant): bool
+        {
+            return match ($tenant->id()) {
+                '7' => $subject->id() === '1',
+                '8' => $subject->id() === '2',
+                default => false,
+            };
+        }
+    });
+
+    $team7Editor = GrantEditor::of(AzGuard::panel('teams')->inTenant(TenantRef::of('team', 7)), 'role');
+
+    expect(array_keys($team7Editor->searchSubjects('')))->toBe(['user:1'])
+        ->and($team7Editor->subjectLabel('user:1'))->not->toBeNull()
+        ->and($team7Editor->subjectLabel('user:2'))->toBeNull();
+});
+
+it('uses a custom TenantDirectory in Filament tenant search and description', function (): void {
+    GrantWorld::prepare();
+    FilamentFixture::$teamsTenantPolicy = TenantPolicy::required(Team::class)
+        ->requireMembership(TeamMembership::class)
+        ->directory(TenantDirectory::class);
+    $this->bootFilament();
+    GrantWorld::seed();
+    GrantWorld::editor();
+
+    app()->instance(TenantDirectory::class, new class implements TenantDirectory
+    {
+        public function search(string $query, LookupContext $ctx, int $max): array
+        {
+            return [new TenantOption(TenantRef::of('team', 7), 'Custom Team Alpha ('.$query.')')];
+        }
+
+        public function describe(TenantRef $ref, LookupContext $ctx): ?TenantOption
+        {
+            return $ref->id() === '7' ? new TenantOption($ref, 'Custom Team Alpha') : null;
+        }
+    });
+
+    $selector = TargetSelector::current();
+
+    expect($selector->searchTenants('teams', 'alpha'))->toBe(['7' => 'Custom Team Alpha (alpha)'])
+        ->and($selector->tenantLabel('teams', '7'))->toBe('Custom Team Alpha')
+        ->and($selector->tenantLabel('teams', '8'))->toBeNull();
 });

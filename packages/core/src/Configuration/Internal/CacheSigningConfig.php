@@ -14,8 +14,19 @@ use Throwable;
 #[Internal]
 final class CacheSigningConfig
 {
-    /** @return array{namespace: string, active: string, keys: array<string, array{key: string, until: ?DateTimeImmutable}>}|null */
-    public static function fromConfig(Repository $config): ?array
+    public static function secretFromConfig(Repository $config): ?string
+    {
+        $secret = $config->get('azguard.cache.signing_key');
+
+        if (! is_string($secret) || $secret === '') {
+            $secret = $config->get('app.key');
+        }
+
+        return is_string($secret) ? self::key($secret) : null;
+    }
+
+    /** @return array{mixed, mixed, mixed, mixed} */
+    public static function rawTuple(Repository $config): array
     {
         $secret = $config->get('azguard.cache.signing_key');
 
@@ -23,12 +34,20 @@ final class CacheSigningConfig
             $secret = $config->get('app.key');
         }
 
-        return self::fromParts(
+        return [
             $config->get('azguard.cache.namespace'),
             $config->get('azguard.cache.key_id', 'active'),
             $secret,
             $config->get('azguard.cache.previous_keys', []),
-        );
+        ];
+    }
+
+    /** @return array{namespace: string, active: string, keys: array<string, array{key: string, until: ?DateTimeImmutable}>}|null */
+    public static function fromConfig(Repository $config): ?array
+    {
+        [$namespace, $active, $secret, $previous] = self::rawTuple($config);
+
+        return self::fromParts($namespace, $active, $secret, $previous);
     }
 
     /** @return array{namespace: string, active: string, keys: array<string, array{key: string, until: ?DateTimeImmutable}>}|null */

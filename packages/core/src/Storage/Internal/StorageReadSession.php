@@ -28,7 +28,7 @@ final class StorageReadSession
 {
     private readonly Connection $sourceConnection;
 
-    private readonly Connection $connection;
+    private ?Connection $clonedConnection = null;
 
     private readonly PDO $pdo;
 
@@ -41,6 +41,8 @@ final class StorageReadSession
     private readonly ?string $baselineIdentity;
 
     private bool $inSnapshot = false;
+
+    private ?string $cachedAuthorityIdentity = null;
 
     /** @param Closure(string, ?string): Model $models */
     public function __construct(
@@ -86,12 +88,6 @@ final class StorageReadSession
         }
         $this->pdo = $pdo;
         $this->assertNoTransaction($pdo);
-        $this->assertIsolation();
-        $this->connection = clone $authority;
-        $this->connection->setPdo($pdo)->setReadPdo($pdo);
-        $this->connection->setReconnector(static function (): never {
-            throw InvalidConfigurationException::failing('authority_read', 'A pinned authority read cannot reconnect during its fence.');
-        });
     }
 
     /**
@@ -103,8 +99,23 @@ final class StorageReadSession
      */
     public function __destruct()
     {
-        // Not called when the constructor threw, so the clone is always set here.
-        $this->connection->setPdo(null)->setReadPdo(null);
+        $this->clonedConnection?->setPdo(null)->setReadPdo(null);
+    }
+
+    private function pinnedConnection(): Connection
+    {
+        if ($this->clonedConnection !== null) {
+            return $this->clonedConnection;
+        }
+
+        $this->assertIsolation();
+        $connection = clone $this->sourceConnection;
+        $connection->setPdo($this->pdo)->setReadPdo($this->pdo);
+        $connection->setReconnector(static function (): never {
+            throw InvalidConfigurationException::failing('authority_read', 'A pinned authority read cannot reconnect during its fence.');
+        });
+
+        return $this->clonedConnection = $connection;
     }
 
     /**
@@ -169,7 +180,8 @@ final class StorageReadSession
             }
             $session->assertNoTransaction($session->pdo);
         }
-        $driver = $this->connection->getDriverName();
+        $connection = $this->pinnedConnection();
+        $driver = $connection->getDriverName();
         match ($driver) {
             'pgsql' => $this->pdo->exec('START TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY'),
             'mysql', 'mariadb' => $this->pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ') === false ? false : $this->pdo->exec('START TRANSACTION READ ONLY'),
@@ -183,7 +195,7 @@ final class StorageReadSession
 
         try {
             if ($this->storage->hasTransactionInitializer()) {
-                $this->storage->initializeTransactionContext($this->connection, $panel ?? $this->panel);
+                $this->storage->initializeTransactionContext($connection, $panel ?? $this->panel);
             }
 
             $result = $read();
@@ -217,31 +229,24 @@ final class StorageReadSession
     {
         $this->assertNoTransaction($this->pdo);
 
-        return $this->connection->table($this->storage->prefix().$base);
+        return $this->pinnedConnection()->table($this->storage->prefix().$base);
     }
 
     public function query(): Builder
     {
         $this->assertNoTransaction($this->pdo);
 
-        return $this->connection->query();
+        return $this->pinnedConnection()->query();
     }
 
     /** Stable route namespace; credentials are never retained in a cache entry. */
     public function authorityIdentity(): string
     {
-        $config = $this->sourceConnection->getConfig();
-        $connectionName = $this->sourceConnection->getName() ?? $this->storage->connectionName();
-
-        $identity = [$this->storage->id(), $connectionName, $this->storage->prefix(),
-            $this->storage->hostKeys(), $this->reads->value, json_encode(array_intersect_key(is_array($config) ? $config : [],
-                array_flip(['driver', 'database', 'host', 'port', 'unix_socket', 'read', 'write'])), JSON_THROW_ON_ERROR)];
-
-        if ($this->baselineIdentity !== null) {
-            $identity[] = $this->baselineIdentity;
-        }
-
-        return IdentityCodec::digest($identity);
+        return $this->cachedAuthorityIdentity ??= $this->storage->authorityIdentityFor(
+            $this->sourceConnection,
+            $this->reads,
+            $this->baselineIdentity,
+        );
     }
 
     /** Request memo is also tied to the currently resolved physical handle. */
@@ -473,6 +478,15 @@ final class StorageReadSession
         if ($this->schemaChecked) {
             return;
         }
+
+        $contextFingerprint = $this->authorityIdentity().'|'.$this->contextIdentity();
+
+        if ($this->storage->isReadPdoVerified($this->pdo, $contextFingerprint)) {
+            $this->schemaChecked = true;
+
+            return;
+        }
+
         $expected = $this->storage->schema();
 
         try {
@@ -483,5 +497,6 @@ final class StorageReadSession
 
         StoredSchema::matches($this->storage->id(), $expected, $found);
         $this->schemaChecked = true;
+        $this->storage->markReadPdoVerified($this->pdo, $contextFingerprint);
     }
 }

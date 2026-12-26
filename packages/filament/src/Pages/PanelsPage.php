@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AzGuard\Filament\Pages;
 
 use AzGuard\Diagnostics\PanelOverview;
+use AzGuard\Filament\AzGuardPlugin;
 use AzGuard\Filament\Concerns\AuthorizesPage;
 use Filament\Pages\Page;
 use Livewire\Attributes\Locked;
@@ -34,6 +35,16 @@ final class PanelsPage extends Page
     /** @var list<array<string, mixed>> */
     #[Locked]
     public array $panels = [];
+
+    public static function getNavigationGroup(): string|UnitEnum|null
+    {
+        return AzGuardPlugin::resolvedNavigationGroup();
+    }
+
+    public static function getNavigationSort(): ?int
+    {
+        return AzGuardPlugin::resolvedNavigationSort(4);
+    }
 
     public function mount(): void
     {

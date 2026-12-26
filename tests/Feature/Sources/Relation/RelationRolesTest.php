@@ -5,6 +5,7 @@ declare(strict_types=1);
 use AzGuard\Authorization\Internal\Pipeline\Stages\AuthorityStage;
 use AzGuard\Authorization\Internal\Pipeline\Trace;
 use AzGuard\Exceptions\Authorization\InvalidSourceContributionException;
+use AzGuard\Exceptions\Definitions\DefinitionException;
 use AzGuard\Kernel\Decision\DecisionReason;
 use AzGuard\Kernel\Identity\AccessScope;
 use AzGuard\Kernel\Identity\SubjectRef;
@@ -18,6 +19,9 @@ use AzGuard\Tests\Fixtures\Sources\Relation\RelationWorld;
 use AzGuard\Tests\Fixtures\Sources\Relation\Store;
 use AzGuard\Tests\Fixtures\Sources\Relation\Team;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 beforeEach(fn () => RelationWorld::seed());
 afterEach(function (): void {
@@ -175,4 +179,35 @@ it('rejects a contradictory resolved record instead of lending its tenant to ano
     [, $frame] = RelationWorld::compile([$source]);
     expect(fn () => RelationWorld::items($source->roleGrants(SubjectRef::of('user', 1), [RelationWorld::scope(7)], $frame)))
         ->toThrow(InvalidSourceContributionException::class, 'different model or key');
+});
+
+it('reads roles from a custom pivot.<column> attribute and validates malformed or non-BelongsToMany pivot roles', function (): void {
+    Schema::table('relation_project_user', static function (Blueprint $table): void {
+        $table->string('access_level')->nullable();
+    });
+
+    $project = RelationWorld::project(7);
+    DB::table('relation_project_user')->insert([
+        'project_id' => $project->getKey(),
+        'member_id' => 1,
+        'role' => null,
+        'access_level' => 'editor',
+    ]);
+
+    $source = RelationSource::make(new ProjectDefinition, 'members', 'pivot.access_level');
+    [, $frame] = RelationWorld::compile([$source]);
+
+    $items = RelationWorld::items($source->roleGrants(SubjectRef::of('user', 1), [RelationWorld::scope(7)], $frame));
+    expect($items)->toHaveCount(1)
+        ->and($items[0]->role->key())->toBe('editor');
+
+    // Malformed pivot column names are rejected at compile time
+    expect(static fn () => RelationWorld::compile([RelationSource::make(new ProjectDefinition, 'members', 'pivot.')]))
+        ->toThrow(DefinitionException::class, 'pivot role column')
+        ->and(static fn () => RelationWorld::compile([RelationSource::make(new ProjectDefinition, 'members', 'pivot.bad-col')]))
+        ->toThrow(DefinitionException::class, 'pivot role column');
+
+    // Custom pivot.<column> on non-BelongsToMany relation is rejected with a clear message
+    expect(static fn () => RelationWorld::compile([RelationSource::make(new ProjectDefinition, 'lead', 'pivot.access_level')]))
+        ->toThrow(DefinitionException::class, 'pivot.access_level');
 });

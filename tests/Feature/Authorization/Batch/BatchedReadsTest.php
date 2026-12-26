@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Kernel\Decision\AccessRequest;
 use AzGuard\Kernel\Decision\DecisionReason;
@@ -57,7 +58,10 @@ it('reads the grants of every subject of a set in one statement per table', func
         ->and(count(array_filter($five, static fn (string $sql): bool => str_contains($sql, 'storage_state'))))->toBe(1)
         ->and(count(array_filter($five, static fn (string $sql): bool => str_contains($sql, 'permission_grants'))))->toBe(1)
         ->and(count(array_filter($five, static fn (string $sql): bool => str_contains($sql, 'role_grants'))))->toBe(1)
-        ->and($fifty)->toHaveCount(4)
+        ->and($fifty)->toHaveCount(3)
+        ->and(count(array_filter($fifty, static fn (string $sql): bool => str_contains($sql, 'storage_state'))))->toBe(0)
+        ->and(count(array_filter($fifty, static fn (string $sql): bool => str_contains($sql, 'permission_grants'))))->toBe(1)
+        ->and(count(array_filter($fifty, static fn (string $sql): bool => str_contains($sql, 'role_grants'))))->toBe(1)
         ->and($reasons)->toBe([DecisionReason::Granted, DecisionReason::NotGranted, DecisionReason::Granted, DecisionReason::NotGranted, DecisionReason::Granted]);
 });
 
@@ -74,6 +78,7 @@ it('decides each subject of a set as a single check does', function (): void {
 
 it('chunks the subjects of a large set and keeps every grant', function (): void {
     config()->set('azguard.decision_sets.max_subjects', DatabaseSource::ASSIGNMENT_SUBJECT_CHUNK + 3);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     $ids = array_map(strval(...), range(1, DatabaseSource::ASSIGNMENT_SUBJECT_CHUNK + 3));
     DatabaseWorld::insert('permission', [DatabaseWorld::row('permission', overrides: ['subject_id' => end($ids)])]);

@@ -24,10 +24,16 @@ final readonly class BeforeStage
 
     public function decide(AccessRequest $request, EvaluationFrame $frame, Trace $trace): ?Decision
     {
-        if ($frame->panel()->before() === []) {
-            $trace->record('before', 'skipped');
+        $hooks = $frame->panel()->before();
+
+        if ($hooks === []) {
+            if ($trace->enabled) {
+                $trace->record('before', 'skipped');
+            }
+
+            return null;
         }
-        foreach ($frame->panel()->before() as $hook) {
+        foreach ($hooks as $hook) {
             $component = is_string($hook) ? $hook : $hook::class;
 
             try {

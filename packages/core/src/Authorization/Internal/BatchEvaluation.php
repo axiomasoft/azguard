@@ -19,6 +19,7 @@ use AzGuard\Kernel\Decision\Decision;
 use AzGuard\Kernel\Decision\DecisionReason;
 use AzGuard\Kernel\Decision\DecisionSet;
 use AzGuard\Kernel\Decision\StateToken;
+use AzGuard\Kernel\Identity\AccessScope;
 use AzGuard\Kernel\Identity\ActorRef;
 use AzGuard\Kernel\Identity\IdentityCodec;
 use AzGuard\Panels\Panel;
@@ -166,6 +167,87 @@ final readonly class BatchEvaluation
         return $set;
     }
 
+    /**
+     * Prepares qualification-only batch requests using the shared batch loading, completion, attempt-scope batching,
+     * grouped snapshot read, and role witness seeding pipeline.
+     *
+     * @param  list<array{Panel, AccessRequest}>  $requests
+     * @return list<array{request: AccessRequest, catalog: PanelCatalog, frame: EvaluationFrame, trace: Trace}>
+     */
+    public function prepareQualification(BatchInputs $batch, array $requests, DateTimeImmutable $now, bool $loadSubjects): array
+    {
+        if ($loadSubjects) {
+            $batch->loadSubjects($requests, null, $this->container->make(ModelSubjectResolver::class));
+        }
+
+        /** @var list<array{request: AccessRequest, catalog: PanelCatalog, definition: ?PermissionDefinition, frame: EvaluationFrame, trace: Trace}> $raw */
+        $raw = [];
+        /** @var list<array{AccessRequest, EvaluationFrame}> $witnesses */
+        $witnesses = [];
+
+        foreach ($requests as [$panel, $request]) {
+            $trace = new Trace(false);
+
+            try {
+                [$catalog, $definition, $frame, $denial] = $this->prepare->inputs($panel, $request, null, $trace, $now, $batch, qualificationOnly: true);
+            } catch (Throwable) {
+                continue;
+            }
+
+            if ($denial !== null) {
+                continue;
+            }
+
+            $raw[] = ['request' => $request, 'catalog' => $catalog, 'definition' => $definition, 'frame' => $frame, 'trace' => $trace];
+            $witnesses[] = [$request, $frame];
+        }
+
+        if ($raw === []) {
+            return [];
+        }
+
+        $batch->loadScopes($witnesses);
+
+        /** @var list<array{request: AccessRequest, catalog: PanelCatalog, frame: EvaluationFrame, trace: Trace}> $eligible */
+        $eligible = [];
+
+        foreach ($raw as $entry) {
+            try {
+                [$catalog, , $frame, $denial] = $this->prepare->complete(
+                    $entry['request'],
+                    $entry['catalog'],
+                    $entry['definition'],
+                    $entry['frame'],
+                    null,
+                    $entry['trace'],
+                    $batch,
+                );
+            } catch (Throwable) {
+                continue;
+            }
+
+            if ($denial !== null) {
+                continue;
+            }
+
+            $eligible[] = ['request' => $entry['request'], 'catalog' => $catalog, 'frame' => $frame, 'trace' => $entry['trace']];
+        }
+
+        if ($eligible === []) {
+            return [];
+        }
+
+        $consuming = self::configureAttemptBatches($eligible);
+
+        if ($consuming !== []) {
+            ReadAttempt::readMany($consuming);
+        }
+
+        $this->roleWitnesses($eligible);
+
+        return $eligible;
+    }
+
     /** @param list<array{Panel, AccessRequest}> $requests
      * @param  Closure(Panel, AccessRequest): void  $enter
      * @param  Closure(Panel, AccessRequest): void  $leave
@@ -173,7 +255,7 @@ final readonly class BatchEvaluation
      */
     private function prepare(BatchInputs $batch, array $requests, ?ActorRef $actor, DateTimeImmutable $now, Closure $enter, Closure $leave): array
     {
-        $batch->loadSubjects($requests, $actor);
+        $batch->loadSubjects($requests, $actor, $this->container->make(ModelSubjectResolver::class));
         $raw = [];
         $witnesses = [];
         foreach ($requests as $i => [$panel, $request]) {
@@ -200,8 +282,25 @@ final readonly class BatchEvaluation
             }
             $entries[$i] = ['request' => $request, 'catalog' => $catalog, 'definition' => $definition, 'frame' => $frame, 'denial' => $denial, 'trace' => $trace];
         }
-        $scopes = [];
+        self::configureAttemptBatches($entries);
+
+        return $entries;
+    }
+
+    /**
+     * Batches every ReadAttempt across the unique source scopes of its entries and returns entries that consume authority.
+     *
+     * @param  array<int, array{request: AccessRequest, frame: EvaluationFrame}>  $entries
+     * @return list<array{AccessRequest, EvaluationFrame}>
+     */
+    private static function configureAttemptBatches(array $entries): array
+    {
+        /** @var array<int, ReadAttempt> $attempts */
         $attempts = [];
+        /** @var array<int, array<string, AccessScope>> $scopes */
+        $scopes = [];
+        $consuming = [];
+
         foreach ($entries as $entry) {
             $attempt = $entry['frame']->readAttempt;
 
@@ -211,13 +310,15 @@ final readonly class BatchEvaluation
                 foreach ($entry['frame']->sourceScopes() as $scope) {
                     $scopes[$id][IdentityCodec::compose([$scope])] = $scope;
                 }
+                $consuming[] = [$entry['request'], $entry['frame']];
             }
         }
+
         foreach ($attempts as $id => $attempt) {
-            $attempt->batch(array_values($scopes[$id]));
+            $attempt->batch(array_values($scopes[$id] ?? []));
         }
 
-        return $entries;
+        return $consuming;
     }
 
     /**
@@ -323,12 +424,6 @@ final readonly class BatchEvaluation
 
             return [$decisions, $entries];
         }
-    }
-
-    /** @param array<int, array{request: AccessRequest, catalog: PanelCatalog, frame: EvaluationFrame}> $entries */
-    public function seedRoleWitnesses(array $entries): void
-    {
-        $this->roleWitnesses($entries);
     }
 
     /** @param array<int, array{request: AccessRequest, catalog: PanelCatalog, frame: EvaluationFrame}> $entries */

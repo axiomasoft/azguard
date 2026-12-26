@@ -15,25 +15,18 @@ use AzGuard\Filament\Contracts\FilamentFormExtension;
 use AzGuard\Filament\Forms\SchemaFields;
 use AzGuard\Filament\Internal\Actions\ExplainAction;
 use AzGuard\Filament\Internal\Support\RecordValue;
-use AzGuard\Kernel\Identity\ActorRef;
 use AzGuard\Kernel\Identity\AssignmentScopeRef;
 use AzGuard\Kernel\Identity\PermissionPattern;
 use AzGuard\Kernel\Identity\RoleKey;
 use Closure;
-use DateTimeImmutable;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\DateTimePicker;
-use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\Page;
 use Filament\Resources\Resource;
-use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\EmbeddedTable;
-use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Utilities\Get;
-use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
@@ -125,7 +118,7 @@ abstract class ListGrants extends Page implements HasTable
                     ->state(static fn (array $record): ?string => self::fieldsText(RecordValue::map($record['fields'] ?? [], 'grant fields'))),
             ])
             ->filters([
-                Filter::make('grants')->columns(3)->schema($this->filterSchema($label)),
+                Filter::make('grants')->columns(3)->schema(GrantTableSchemas::filter($label, fn (): ?GrantEditor => $this->editor())),
             ])
             ->deferFilters(false)
             ->paginated([10, 25, 50])
@@ -152,10 +145,7 @@ abstract class ListGrants extends Page implements HasTable
                 Action::make('edit')->label('Edit')
                     ->visible(static fn (): bool => self::resourceCan('update'))
                     ->fillForm(fn (array $record): array => $this->editForm(RecordValue::map($record, 'grant row')))
-                    ->schema(fn (): array => [
-                        DateTimePicker::make('until')->label('Until'),
-                        Group::make(fn (): array => $this->fieldComponents())->columns(2),
-                    ])
+                    ->schema(fn (): array => GrantTableSchemas::edit(fn (): array => $this->fieldComponents()))
                     ->action(fn (array $record, array $data, Schema $schema) => $this->write('update', fn (GrantEditor $editor, Model $user): ChangeResult => $editor->update(
                         RecordValue::string($record['id'] ?? null, 'grant id'),
                         $this->editingFingerprint(RecordValue::string($record['id'] ?? null, 'grant id')),
@@ -288,68 +278,12 @@ abstract class ListGrants extends Page implements HasTable
                 permission: static::kind() === 'permission' && $key !== null ? PermissionPattern::of($panel, $key) : null,
                 state: $state,
                 limit: $limit,
-                expiresBefore: self::moment($this->filter('expires_before')),
-                grantedBy: $this->actor($this->filter('granted_by')),
+                expiresBefore: EditorInput::moment($this->filter('expires_before')),
+                grantedBy: EditorInput::actor($this->filter('granted_by')),
             );
         } catch (InvalidArgumentException|InvalidIdentityException|AzGuardException) {
             return null;
         }
-    }
-
-    /**
-     * @return list<Component>
-     */
-    private function filterSchema(string $label): array
-    {
-        $clearTarget = static function (Set $set): void {
-            foreach (['tenant', 'key', 'subject', 'context_type', 'context', 'granted_by'] as $field) {
-                $set($field, null);
-            }
-        };
-
-        return [
-            Select::make('panel')->label('Panel')
-                ->options(static fn (): array => self::selector()->panels())
-                ->default(static fn (): ?string => self::selector()->defaultPanel())
-                ->selectablePlaceholder(false)
-                ->live()
-                ->afterStateUpdated($clearTarget),
-            Select::make('tenant')->label('Tenant')
-                ->searchable()
-                ->getSearchResultsUsing(static fn (Get $get, ?string $search): array => self::selector()->searchTenants($get->string('panel', isNullable: true), (string) $search))
-                ->getOptionLabelUsing(static fn (Get $get, ?string $value): ?string => self::selector()->tenantLabel($get->string('panel', isNullable: true), $value))
-                ->visible(static fn (Get $get): bool => self::selector()->choosesTenant($get->string('panel', isNullable: true)))
-                ->live()
-                ->afterStateUpdated(static function (Set $set): void {
-                    foreach (['subject', 'context', 'granted_by'] as $field) {
-                        $set($field, null);
-                    }
-                }),
-            Select::make('key')->label($label)
-                ->options(fn (): array => $this->editor()?->grantable() ?? []),
-            Select::make('subject')->label('Subject')
-                ->searchable()
-                ->getSearchResultsUsing(fn (?string $search): array => $this->editor()?->searchSubjects((string) $search) ?? [])
-                ->getOptionLabelUsing(fn (?string $value): ?string => $this->editor()?->subjectLabel($value)),
-            Select::make('context_type')->label('Context type')
-                ->options(fn (): array => $this->editor() === null ? [] : [GrantEditor::TENANT_WIDE => 'Whole tenant', ...$this->editor()->scopeTypes()])
-                ->live()
-                ->afterStateUpdated(static fn (Set $set): mixed => $set('context', null)),
-            Select::make('context')->label('Context')
-                ->searchable()
-                ->getSearchResultsUsing(fn (Get $get, ?string $search): array => $this->editor()?->inspectContexts($get->string('context_type', isNullable: true), (string) $search) ?? [])
-                ->getOptionLabelUsing(fn (Get $get, ?string $value): ?string => $this->editor()?->contextLabel($get->string('context_type', isNullable: true), $value))
-                ->visible(static fn (Get $get): bool => filled($get('context_type')) && $get('context_type') !== GrantEditor::TENANT_WIDE),
-            Select::make('state')->label('State')
-                ->options([GrantFilter::ACTIVE => 'active', GrantFilter::EXPIRED => 'expired', GrantFilter::ORPHANED => 'orphaned', GrantFilter::ANY => 'any'])
-                ->default(GrantFilter::ACTIVE)
-                ->selectablePlaceholder(false),
-            DateTimePicker::make('expires_before')->label('Expires before'),
-            Select::make('granted_by')->label('Granted by')
-                ->searchable()
-                ->getSearchResultsUsing(fn (?string $search): array => ['system' => 'system', ...($this->editor()?->searchSubjects((string) $search) ?? [])])
-                ->getOptionLabelUsing(fn (?string $value): ?string => $value === 'system' ? 'system' : $this->editor()?->subjectLabel($value)),
-        ];
     }
 
     private function createAction(string $label): Action
@@ -357,69 +291,12 @@ abstract class ListGrants extends Page implements HasTable
         return Action::make('create')->label('New grant')
             ->visible(fn (): bool => self::resourceCan('create') && self::selector()->panels() !== [])
             ->fillForm(fn (): array => ['panel' => $this->filter('panel'), 'tenant' => $this->filter('tenant'), 'context_type' => null, 'fields' => []])
-            ->schema(fn (): array => $this->grantForm($label))
+            ->schema(fn (): array => GrantTableSchemas::create(
+                $label,
+                fn (Get $get): ?GrantEditor => $this->formEditor($get),
+                static fn (): array => self::extensions(),
+            ))
             ->action(fn (array $data, Schema $schema) => $this->write('create', fn (GrantEditor $editor, Model $user): ChangeResult => $editor->grant($this->submitted(RecordValue::map($data, 'grant form'), $schema), $user), RecordValue::map($data, 'grant form'), $schema->getStatePath()));
-    }
-
-    /**
-     * The form of a new grant in the order of the editor: target panel and tenant, subject, role or permission, type of
-     * context, context, expiry and the fields. A change of the panel or the tenant clears everything chosen after it.
-     *
-     * @return list<mixed>
-     */
-    private function grantForm(string $label): array
-    {
-        $after = (static fn (array $fields): Closure => static function (Set $set) use ($fields): void {
-            foreach ($fields as $field) {
-                $set(RecordValue::string($field, 'form field'), $field === 'fields' ? [] : null);
-            }
-        });
-        $editor = fn (Get $get): ?GrantEditor => $this->formEditor($get);
-
-        return [
-            Select::make('panel')->label('Panel')->required()
-                ->options(static fn (): array => self::selector()->panels())
-                ->live()
-                ->afterStateUpdated($after(['tenant', 'subject', 'key', 'context_type', 'context', 'fields'])),
-            Select::make('tenant')->label('Tenant')
-                ->searchable()
-                ->getSearchResultsUsing(static fn (Get $get, ?string $search): array => self::selector()->searchTenants($get->string('panel', isNullable: true), (string) $search))
-                ->getOptionLabelUsing(static fn (Get $get, ?string $value): ?string => self::selector()->tenantLabel($get->string('panel', isNullable: true), $value))
-                ->visible(static fn (Get $get): bool => self::selector()->choosesTenant($get->string('panel', isNullable: true)))
-                ->required(static fn (Get $get): bool => self::selector()->choosesTenant($get->string('panel', isNullable: true)))
-                ->live()
-                ->afterStateUpdated($after(['subject', 'key', 'context_type', 'context', 'fields'])),
-            Select::make('subject')->label('Subject')->required()
-                ->searchable()
-                ->getSearchResultsUsing(static fn (Get $get, ?string $search): array => $editor($get)?->searchSubjects((string) $search) ?? [])
-                ->getOptionLabelUsing(static fn (Get $get, ?string $value): ?string => $editor($get)?->subjectLabel($value))
-                ->live()
-                ->afterStateUpdated($after(['context'])),
-            Select::make('key')->label($label)->required()
-                ->options(static fn (Get $get): array => $editor($get)?->grantable() ?? [])
-                ->live()
-                ->afterStateUpdated($after(['context_type', 'context'])),
-            Select::make('context_type')->label('Context type')->required()
-                ->options(static fn (Get $get): array => $editor($get)?->contextTypes($get->string('key', isNullable: true)) ?? [])
-                ->live()
-                ->afterStateUpdated($after(['context'])),
-            Select::make('context')->label('Context')
-                ->searchable()
-                ->getSearchResultsUsing(static fn (Get $get, ?string $search): array => $editor($get)?->searchContexts(
-                    $get->string('context_type', isNullable: true), (string) $search, $get->string('subject', isNullable: true), $get->string('key', isNullable: true), is_array($get('fields')) ? $get('fields') : [],
-                ) ?? [])
-                ->getOptionLabelUsing(static fn (Get $get, ?string $value): ?string => $editor($get)?->contextLabel(
-                    $get->string('context_type', isNullable: true), $value, $get->string('subject', isNullable: true), $get->string('key', isNullable: true), is_array($get('fields')) ? $get('fields') : [],
-                ))
-                ->visible(static fn (Get $get): bool => filled($get('context_type')) && $get('context_type') !== GrantEditor::TENANT_WIDE)
-                ->required(static fn (Get $get): bool => filled($get('context_type')) && $get('context_type') !== GrantEditor::TENANT_WIDE),
-            DateTimePicker::make('until')->label('Until'),
-            Group::make(static function (Get $get) use ($editor): array {
-                $target = $editor($get);
-
-                return $target === null ? [] : SchemaFields::for($target->schema(), $target->fieldTarget(), self::extensions());
-            })->columns(2),
-        ];
     }
 
     /** The editor of the panel and the tenant chosen in a form; null while they are not chosen or not offered. */
@@ -521,18 +398,22 @@ abstract class ListGrants extends Page implements HasTable
         $editor = $this->editor() ?? abort(403);
 
         try {
-            $explanation = $editor->explain(self::text($data['subject'] ?? null), self::text($data['permission'] ?? null),
-                self::text($data['context_type'] ?? null), self::text($data['context'] ?? null));
+            $explanation = $editor->explain(
+                EditorInput::text($data['subject'] ?? null),
+                EditorInput::text($data['permission'] ?? null),
+                EditorInput::text($data['context_type'] ?? null),
+                EditorInput::text($data['context'] ?? null),
+            );
         } catch (ValidationException|AzGuardException $error) {
             Notification::make()->danger()->title('No answer')->body($error->getMessage())->send();
 
             return;
         }
-        $context = self::text($data['context_type'] ?? null);
+        $context = EditorInput::text($data['context_type'] ?? null);
         $question = implode(' · ', [
-            $editor->subjectLabel(self::text($data['subject'] ?? null)) ?? '',
-            (string) self::text($data['permission'] ?? null),
-            $context === null || $context === GrantEditor::TENANT_WIDE ? 'whole tenant' : ($editor->contextLabel($context, self::text($data['context'] ?? null)) ?? ''),
+            $editor->subjectLabel(EditorInput::text($data['subject'] ?? null)) ?? '',
+            (string) EditorInput::text($data['permission'] ?? null),
+            $context === null || $context === GrantEditor::TENANT_WIDE ? 'whole tenant' : ($editor->contextLabel($context, EditorInput::text($data['context'] ?? null)) ?? ''),
         ]);
         $this->explanation = ExplainAction::describe($explanation, $question);
         $this->replaceMountedAction('explanation');
@@ -553,7 +434,7 @@ abstract class ListGrants extends Page implements HasTable
     {
         abort_unless(self::resourceCan($ability), 403);
         $editor = $data === null ? ($this->editor() ?? abort(403))
-            : ($this->editor(self::text($data['panel'] ?? null), self::text($data['tenant'] ?? null), fromFilter: false) ?? abort(403));
+            : ($this->editor(EditorInput::text($data['panel'] ?? null), EditorInput::text($data['tenant'] ?? null), fromFilter: false) ?? abort(403));
         $user = Filament::auth()->user();
         abort_unless($user instanceof Model, 403);
 
@@ -625,24 +506,6 @@ abstract class ListGrants extends Page implements HasTable
         return AzGuardPlugin::get()->resolveFormExtensions();
     }
 
-    private function actor(?string $value): ?ActorRef
-    {
-        if ($value === null) {
-            return null;
-        }
-
-        if ($value === 'system') {
-            return ActorRef::system();
-        }
-        $parts = explode(':', $value, 2);
-
-        if (count($parts) !== 2) {
-            throw new InvalidArgumentException('unknown actor');
-        }
-
-        return ActorRef::of($parts[0], $parts[1]);
-    }
-
     private function filter(string $name): ?string
     {
         $filters = $this->tableFilters['grants'] ?? null;
@@ -652,7 +515,7 @@ abstract class ListGrants extends Page implements HasTable
             return self::selector()->defaultPanel();
         }
 
-        return self::text($value);
+        return EditorInput::text($value);
     }
 
     private static function selector(): TargetSelector
@@ -675,23 +538,5 @@ abstract class ListGrants extends Page implements HasTable
         }
 
         return implode(', ', $parts);
-    }
-
-    private static function moment(?string $value): ?DateTimeImmutable
-    {
-        if ($value === null) {
-            return null;
-        }
-
-        try {
-            return new DateTimeImmutable($value);
-        } catch (Throwable) {
-            throw new InvalidArgumentException('not a moment');
-        }
-    }
-
-    private static function text(mixed $value): ?string
-    {
-        return is_scalar($value) && trim((string) $value) !== '' ? trim((string) $value) : null;
     }
 }

@@ -43,9 +43,26 @@ final readonly class GrantFields
         if (! $instance instanceof RoleGrant && ! $instance instanceof PermissionGrant) {
             throw new DefinitionException('Grant fields require a grant model.');
         }
+
+        return self::fromGrantModel($instance, $panelFields, $decisionFields);
+    }
+
+    /**
+     * @param  list<Field>  $panelFields
+     * @param  list<string>  $decisionFields
+     */
+    public static function fromGrantModel(RoleGrant|PermissionGrant $instance, array $panelFields = [], array $decisionFields = []): self
+    {
+        $modelFields = $instance::azguardFields();
+
+        if ($modelFields === [] && $panelFields === [] && $decisionFields === []) {
+            return new self([], []);
+        }
+
+        $model = $instance::class;
         $fields = [];
         // The model class has been checked against its grant kind by Storage::model().
-        foreach ([$instance::azguardFields(), $panelFields] as $position => $declared) {
+        foreach ([$modelFields, $panelFields] as $position => $declared) {
             foreach (self::untrusted($declared) as $field) {
                 if (! $field instanceof Field) {
                     throw new DefinitionException('Grant fields must be Field objects on '.$model.'.');
@@ -174,9 +191,19 @@ final readonly class GrantFields
         return array_values($this->fields);
     }
 
+    /** @return list<string> */
+    public function decisionFields(): array
+    {
+        return $this->decisionFields;
+    }
+
     /** @return array<string, mixed> */
     public function decisionValues(Model $model): array
     {
+        if ($this->decisionFields === []) {
+            return [];
+        }
+
         $meta = $model->getAttribute('meta');
         $meta = $meta instanceof Traversable ? iterator_to_array($meta) : (is_array($meta) ? $meta : []);
         $values = [];
@@ -239,7 +266,7 @@ final readonly class GrantFields
         if (! $field->isMultiple() || ! is_string($value)) {
             return $value;
         }
-        $list = json_decode($value, true, flags: JSON_THROW_ON_ERROR);
+        $list = json_decode($value, true, 3, JSON_THROW_ON_ERROR);
 
         return is_array($list) && array_is_list($list) ? $list : throw new InvalidSourceContributionException('The column of the list field '.$field->name().' does not hold a JSON list.');
     }

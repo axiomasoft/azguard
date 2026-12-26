@@ -50,7 +50,7 @@ final readonly class PanelsRelations implements DoctorCheck
             }
 
             try {
-                $source->validateCatalog($catalog);
+                $source->validatePanelCatalog($catalog);
             } catch (AzGuardException $error) {
                 $findings[] = DoctorFinding::error('panels.relations', $error->getMessage(), 'panel:'.$catalog->panel(), ['code' => $error->code()]);
             }

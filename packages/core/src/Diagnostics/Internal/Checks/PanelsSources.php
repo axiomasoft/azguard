@@ -6,6 +6,7 @@ namespace AzGuard\Diagnostics\Internal\Checks;
 
 use AzGuard\Contracts\Diagnostics\DoctorCheck;
 use AzGuard\Contracts\Sources\DynamicRoleSource;
+use AzGuard\Contracts\Sources\EvaluatesAutomaticRoles;
 use AzGuard\Contracts\Sources\FencesReads;
 use AzGuard\Contracts\Sources\FiltersQueries;
 use AzGuard\Contracts\Sources\ProvidesGrants;
@@ -19,7 +20,6 @@ use AzGuard\Panels\Internal\PanelRegistry;
 use AzGuard\Roles\GrantedAutomatically;
 use AzGuard\Roles\SelectsAutomaticRoleScopes;
 use AzGuard\Sources\Database\DatabaseSource;
-use AzGuard\Sources\Folder\FolderSource;
 use Packman\Attributes\Internal;
 
 /**
@@ -70,7 +70,7 @@ final readonly class PanelsSources implements DoctorCheck
     {
         $class = $source instanceof SourceDescription ? $source->class : $source::class;
 
-        return ! is_a($class, FolderSource::class, true) || $automaticRoles === [];
+        return ! is_a($class, EvaluatesAutomaticRoles::class, true) || $automaticRoles === [];
     }
 
     /**

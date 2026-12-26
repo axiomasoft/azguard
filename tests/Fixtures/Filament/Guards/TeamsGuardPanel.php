@@ -34,7 +34,7 @@ final class TeamsGuardPanel extends PanelProvider
         return $panel->for(User::class, guard: 'web')
             ->roles([GrantedMemberRole::class])
             ->permissions([EntryPermission::class, EditorPermission::class, DatabaseSource::make()->dynamicPermissions()])
-            ->tenants(TenantPolicy::required(Team::class)->requireMembership(TeamMembership::class))
+            ->tenants(FilamentFixture::$teamsTenantPolicy ?? TenantPolicy::required(Team::class)->requireMembership(TeamMembership::class))
             ->tenantResolvers([FilamentTenantResolver::class]);
     }
 }

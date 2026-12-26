@@ -12,6 +12,7 @@ use AzGuard\Context\AssignmentScopeRuntime;
 use AzGuard\Context\Internal\ContextIdentity;
 use AzGuard\Context\Internal\CurrentContext;
 use AzGuard\Context\Internal\RequiredTenant;
+use AzGuard\Contracts\Scopes\AssignmentScopeDefinition;
 use AzGuard\Contracts\Scopes\AssignmentScopeEvaluator;
 use AzGuard\Contracts\Scopes\AssignmentScopeResolver;
 use AzGuard\Contracts\Scopes\ProvidesAccessScope;
@@ -126,17 +127,8 @@ final readonly class BoundaryStage
                     return [$frame, $this->deny($frame, DecisionReason::AssignmentScopeNotAccepted)];
                 }
 
-                if (! $resolved->ref->equals($frame->scope()->context) || ! $resolved->tenant->equals($frame->scope()->tenant)) {
+                if (! self::resolvedMatches($resolved, $definition, $frame->scope()->context, $frame->scope()->tenant)) {
                     return [$frame, $this->deny($frame, DecisionReason::AssignmentScopeMismatch)];
-                }
-
-                if ($resolved->record !== null) {
-                    $model = $definition->model();
-
-                    if (($model !== null && ! $resolved->record instanceof $model)
-                        || ! ModelKey::matches($resolved->record, $frame->scope()->context->id() ?? '')) {
-                        return [$frame, $this->deny($frame, DecisionReason::AssignmentScopeMismatch)];
-                    }
                 }
                 $frame = $frame->withAssignmentScope($resolved);
 
@@ -197,6 +189,29 @@ final readonly class BoundaryStage
         $trace?->record('filter', $allowed ? 'pass' : 'false', $evaluator::class, null, [], $allowed ? 'pass' : 'deny');
 
         return $allowed;
+    }
+
+    /**
+     * Verifies that a resolved assignment scope matches its reference, owner tenant, declared model class, and key.
+     */
+    public static function resolvedMatches(
+        ResolvedAssignmentScope $resolved,
+        AssignmentScopeDefinition $definition,
+        AssignmentScopeRef $context,
+        TenantRef $tenant,
+    ): bool {
+        if (! $resolved->ref->equals($context) || ! $resolved->tenant->equals($tenant)) {
+            return false;
+        }
+
+        if ($resolved->record === null) {
+            return true;
+        }
+
+        $model = $definition->model();
+
+        return ($model === null || $resolved->record instanceof $model)
+            && ModelKey::matches($resolved->record, $context->id() ?? '');
     }
 
     /**

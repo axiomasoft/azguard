@@ -10,11 +10,9 @@ use AzGuard\Contracts\Scopes\AssignmentScopeDefinition;
 use AzGuard\Contracts\Scopes\QueryableAssignmentScopeDefinition;
 use AzGuard\Contracts\Scopes\ResolvedAssignmentScope;
 use AzGuard\Exceptions\Changes\AssignmentScopeNotAcceptedException;
-use AzGuard\Exceptions\Definitions\DefinitionException;
 use AzGuard\Roles\BaseRole;
 use AzGuard\Scopes\Contracts\AssignmentScopeAccessAdapter;
 use AzGuard\Scopes\Contracts\AssignmentScopeFilter;
-use AzGuard\Scopes\Contracts\AssignmentScopeMembership;
 use AzGuard\Scopes\Contracts\ConfigurableAssignmentScopeDefinition;
 use AzGuard\Scopes\Internal\Query\EligibilityBuilder;
 use Closure;
@@ -146,18 +144,9 @@ final readonly class ScopeEligibility
 
     private function member(AssignmentScopeRuntime $runtime, ResolvedAssignmentScope $resolved): bool
     {
-        $declared = ScopeConfiguration::membership($runtime->panel);
+        $membership = ScopeConfiguration::resolveMembership($runtime->panel, $this->container);
 
-        if ($declared === null) {
-            return true;
-        }
-        $membership = is_string($declared) ? $this->container->make($declared) : $declared;
-
-        if (! $membership instanceof AssignmentScopeMembership) {
-            throw new DefinitionException('Scope membership resolver did not return '.AssignmentScopeMembership::class.'.');
-        }
-
-        return $membership->isMember($runtime->subject, $resolved->ref);
+        return $membership === null || $membership->isMember($runtime->subject, $resolved->ref);
     }
 
     /**
@@ -231,18 +220,12 @@ final readonly class ScopeEligibility
 
     private function adapter(AssignmentScopeRuntime $runtime): ?AssignmentScopeAccessAdapter
     {
-        $declared = ScopeConfiguration::adapters($runtime->panel)[$runtime->scope->context->type() ?? ''] ?? null;
-
-        if ($declared === null) {
-            return null;
-        }
-        $adapter = is_string($declared) ? $this->container->make($declared) : $declared;
-
-        if (! $adapter instanceof AssignmentScopeAccessAdapter) {
-            throw new RuntimeException('Scope adapter resolver did not return AssignmentScopeAccessAdapter.');
-        }
-
-        return $adapter;
+        return ScopeConfiguration::resolveAdapter(
+            $runtime->panel,
+            $runtime->scope->context->type() ?? '',
+            $this->container,
+            static fn (): RuntimeException => new RuntimeException('Scope adapter resolver did not return AssignmentScopeAccessAdapter.'),
+        );
     }
 
     private function definition(AssignmentScopeRuntime $runtime): AssignmentScopeDefinition

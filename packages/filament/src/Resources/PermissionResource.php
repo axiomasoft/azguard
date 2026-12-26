@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AzGuard\Filament\Resources;
 
+use AzGuard\Filament\AzGuardPlugin;
 use AzGuard\Filament\Concerns\AuthorizesResource;
 use AzGuard\Filament\Resources\PermissionResource\Pages\ListPermissions;
 use AzGuard\Panels\Panel;
@@ -36,6 +37,16 @@ final class PermissionResource extends Resource
     protected static bool $isGloballySearchable = false;
 
     protected static bool $isScopedToTenant = false;
+
+    public static function getNavigationGroup(): string|UnitEnum|null
+    {
+        return AzGuardPlugin::resolvedNavigationGroup();
+    }
+
+    public static function getNavigationSort(): ?int
+    {
+        return AzGuardPlugin::resolvedNavigationSort(3);
+    }
 
     public static function getPages(): array
     {

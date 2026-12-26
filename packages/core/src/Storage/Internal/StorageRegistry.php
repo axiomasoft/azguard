@@ -9,9 +9,9 @@ use AzGuard\Contracts\Storage\TransactionContextInitializer;
 use AzGuard\Exceptions\Configuration\InvalidConfigurationException;
 use AzGuard\Exceptions\Storage\StorageMismatchException;
 use AzGuard\Kernel\Identity\IdentityCodec;
+use AzGuard\Panels\Internal\PanelRegistry;
 use AzGuard\Storage\Contracts\ConnectionResolverInterface;
 use AzGuard\Storage\StorageDescriptor;
-use Illuminate\Container\Container as ContainerInstance;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseManager;
@@ -23,11 +23,15 @@ final class StorageRegistry
     /** @var array<string, Storage> */
     private array $storages = [];
 
+    /** @var array<string, class-string> */
+    private readonly array $defaultModels;
+
     public function __construct(
         AzGuardConfig $config,
         private readonly DatabaseManager $database,
         private readonly ?Container $container = null,
     ) {
+        $this->defaultModels = $config->defaultModels();
         $resolvers = $config->storageConnectionResolvers();
         $initializers = $config->storageTransactionInitializers();
 
@@ -38,7 +42,7 @@ final class StorageRegistry
             $connectionResolver = $resolverClass === null
                 ? null
                 : function () use ($resolverClass): Connection {
-                    $container = $this->container ?? ContainerInstance::getInstance();
+                    $container = PanelRegistry::activeContainer($this->container);
                     $resolver = $container->make($resolverClass);
 
                     if (! $resolver instanceof ConnectionResolverInterface) {
@@ -47,13 +51,13 @@ final class StorageRegistry
                         );
                     }
 
-                    return $this->database->connection($resolver->connectionName());
+                    return $this->databaseFor($container)->connection($resolver->connectionName());
                 };
 
             $initializerResolver = $initializerClass === null
                 ? null
                 : function () use ($initializerClass): TransactionContextInitializer {
-                    $container = $this->container ?? ContainerInstance::getInstance();
+                    $container = PanelRegistry::activeContainer($this->container);
                     $initializer = $container->make($initializerClass);
 
                     if (! $initializer instanceof TransactionContextInitializer) {
@@ -73,6 +77,7 @@ final class StorageRegistry
                 $connectionResolver,
                 $initializerResolver,
                 $resolverClass,
+                $this->defaultModels,
             ));
         }
     }
@@ -84,10 +89,10 @@ final class StorageRegistry
 
     public function own(?string $connection = null, string $prefix = 'azg_', string $hostKeys = 'string'): Storage
     {
-        $resolved = $this->database->connection($connection);
+        $resolved = $this->databaseFor(PanelRegistry::activeContainer($this->container))->connection($connection);
         $name = $resolved->getName() ?? throw InvalidConfigurationException::failing('storage', 'Storage requires a named connection.');
         $id = 'own-'.substr(hash('sha256', IdentityCodec::compose([$name, $prefix])), 0, 60);
-        $storage = new Storage($id, $resolved, $prefix, $hostKeys);
+        $storage = new Storage($id, $resolved, $prefix, $hostKeys, defaultModels: $this->defaultModels);
 
         foreach ($this->storages as $existing) {
             if (! $existing->isDynamic() && $existing->connectionName() === $name && $existing->prefix() === $prefix) {
@@ -101,6 +106,19 @@ final class StorageRegistry
         $this->register($storage);
 
         return $storage;
+    }
+
+    private function databaseFor(Container $container): DatabaseManager
+    {
+        if ($container->bound(DatabaseManager::class)) {
+            return $container->make(DatabaseManager::class);
+        }
+
+        if ($container->bound('db')) {
+            return $container->make('db');
+        }
+
+        return $this->database;
     }
 
     public function register(Storage $storage): void

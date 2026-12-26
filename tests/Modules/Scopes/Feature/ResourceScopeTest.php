@@ -2,22 +2,29 @@
 
 declare(strict_types=1);
 
+use AzGuard\Authorization\Internal\EvaluationFrame;
+use AzGuard\Authorization\Internal\Pipeline\Stages\AuthorityStage;
+use AzGuard\Authorization\Internal\Pipeline\Trace;
 use AzGuard\Context\Internal\CurrentContext;
 use AzGuard\Contracts\Scopes\ResolvedAssignmentScope;
 use AzGuard\Contracts\Scopes\ResourceScopeResolver;
 use AzGuard\Kernel\Decision\AccessRequest;
+use AzGuard\Kernel\Decision\CodeStateToken;
 use AzGuard\Kernel\Decision\DecisionReason;
 use AzGuard\Kernel\Decision\RoleContribution;
 use AzGuard\Kernel\Identity\AccessScope;
+use AzGuard\Kernel\Identity\ActorRef;
 use AzGuard\Kernel\Identity\AssignmentScopeRef;
 use AzGuard\Kernel\Identity\PermissionKey;
 use AzGuard\Kernel\Identity\RoleKey;
 use AzGuard\Kernel\Identity\TenantRef;
+use AzGuard\Panels\Internal\PanelRegistry;
 use AzGuard\Panels\PanelBuilder;
 use AzGuard\Policies\PolicyBinding;
 use AzGuard\Tests\Fixtures\Authorization\GeneratedSource;
 use AzGuard\Tests\Fixtures\Authorization\GrantableRootRole;
 use AzGuard\Tests\Fixtures\Authorization\RuntimePolicy;
+use AzGuard\Tests\Fixtures\Panels\User;
 use AzGuard\Tests\Modules\Scopes\Fixtures\Project;
 use AzGuard\Tests\Modules\Scopes\Fixtures\ScopedResource;
 use AzGuard\Tests\Modules\Scopes\Fixtures\ScopeSource;
@@ -132,3 +139,48 @@ it('accepts an external model-null structural definition without invoking query'
     DB::disableQueryLog();
     expect($definition->model())->toBeNull()->and($decision->allowed())->toBeTrue()->and($definition->resolves)->toBe(1)->and($scopeQueries)->toBe([]);
 });
+
+it('verifies record model class and key in AuthorityStage contributionEligible fallback', function (string $mismatch): void {
+    $definition = new class($mismatch) extends StoreScope
+    {
+        public function __construct(private readonly string $mismatch)
+        {
+            parent::__construct();
+        }
+
+        public function model(): string
+        {
+            return Project::class;
+        }
+
+        public function resolve(AssignmentScopeRef $ref): ResolvedAssignmentScope
+        {
+            $record = $this->mismatch === 'model'
+                ? new User
+                : new Project;
+            $record->setAttribute('id', $this->mismatch === 'key' ? 999 : 1);
+
+            return new ResolvedAssignmentScope($ref, TenantRef::of('org', 'A'), $record);
+        }
+    };
+
+    [, $panel, $request] = ScopeWorld::compile(
+        new ScopeSource(direct: [ScopeWorld::grant(ScopeWorld::scope(context: 1))]),
+        definition: $definition,
+    );
+    $registry = app(PanelRegistry::class);
+    $catalog = $registry->catalog($panel->id());
+    $authority = app(AuthorityStage::class);
+    $scopedRequest = $request->inScope(ScopeWorld::scope(context: 1));
+    $frame = new EvaluationFrame(
+        $panel,
+        ScopeWorld::scope(context: 1),
+        CodeStateToken::of($panel->id(), 'build', 'fp'),
+        new DateTimeImmutable('2026-10-06T12:00:00Z'),
+        ActorRef::system('test'),
+    );
+
+    [, $qualified, $denial] = $authority->qualify($scopedRequest, $frame, $catalog, new Trace(false));
+
+    expect($denial)->toBeNull()->and($qualified)->toBeFalse();
+})->with(['wrong model' => 'model', 'wrong key' => 'key']);

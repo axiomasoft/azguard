@@ -13,6 +13,7 @@ use AzGuard\Filament\Attributes\ForFilament;
 use AzGuard\Filament\AzGuardPlugin;
 use AzGuard\Filament\FilamentDefinitions;
 use AzGuard\Kernel\Identity\TenantRef;
+use AzGuard\Panels\Panel;
 use Filament\Facades\Filament;
 use Filament\Panel as FilamentPanel;
 use Packman\Attributes\Api;
@@ -52,12 +53,23 @@ final readonly class FilamentDefinitionsCheck implements DoctorCheck
         }
 
         $classes = [];
+        $writablePanels = count(array_filter(AzGuard::panels(), static fn (Panel $registered): bool => $registered->isWritable()));
 
         foreach (Filament::getPanels() as $panel) {
             $plugin = self::pluginOf($panel);
 
             if ($plugin === null || $plugin->getGuardPanel() !== $guard->id()) {
                 continue;
+            }
+
+            if ($context->isProduction() && $plugin->getManages() === null && $writablePanels > 1) {
+                yield DoctorFinding::warning(
+                    'filament.unscoped_manages',
+                    'The Filament panel "'.$panel->getId().'" has manages=null while '.$writablePanels
+                    .' writable AzGuard panels are registered: list managed panel ids explicitly via manages([...]).',
+                    $scope,
+                    ['filament_panel' => $panel->getId(), 'writable_panels' => $writablePanels],
+                );
             }
 
             foreach ($plugin->keys($panel)->all() as $key) {

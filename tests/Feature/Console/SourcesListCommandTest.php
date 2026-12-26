@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Sources\SourceManager;
 use AzGuard\Tests\Fixtures\Changes\ChangeWorld as W;
@@ -16,6 +17,7 @@ beforeEach(function (): void {
         'crm-db' => ['connection' => 'testing', 'password' => 'source-secret', 'nested' => ['api_token' => 'nested-secret', 'region' => 'R1']],
         'unregistered' => ['region' => 'R2'],
     ]);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app(SourceManager::class)->extend('crm-db', static fn () => CrmWorld::database());
 });
@@ -55,6 +57,7 @@ it('redacts DSNs, URLs with credentials and secret-like names in source paramete
         'mirror' => 'mysql://reader:mirror-secret@10.0.0.2:3306/az?ssl=1', 'pass' => 'bare-pass-value', 'private' => 'private-key-material',
         'host' => '127.0.0.1', 'endpoint' => 'https://db.example/az',
     ]);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     W::panel(sources: ['crm-db']);
 

@@ -21,6 +21,7 @@ use AzGuard\Contracts\Scopes\MapsAssignmentScope;
 use AzGuard\Contracts\Scopes\ProvidesAccessScope;
 use AzGuard\Contracts\Scopes\ProvidesAssignmentScope;
 use AzGuard\Contracts\Scopes\QueryableAssignmentScopeDefinition;
+use AzGuard\Contracts\Tenancy\MapsTenant;
 use AzGuard\Contracts\Tenancy\TenantMembership;
 use AzGuard\Exceptions\Authorization\ConsistencyException;
 use AzGuard\Exceptions\Authorization\VisibilityNotSupportedException;
@@ -44,10 +45,10 @@ use AzGuard\Panels\Internal\PanelRegistry;
 use AzGuard\Panels\Panel;
 use AzGuard\Policies\Internal\NativeGateBinding;
 use AzGuard\Roles\BaseRole;
-use AzGuard\Sources\Internal\PanelSources;
 use AzGuard\Support\ModelKey;
 use AzGuard\Tenancy\TenantMode;
 use DateTimeImmutable;
+use DateTimeZone;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -81,7 +82,7 @@ final readonly class Visibility
                 throw new VisibilityNotSupportedException('unsafe_host_query', $error::class);
             }
         }
-        $now = Carbon::now('UTC')->toDateTimeImmutable();
+        $now = self::utcNow();
 
         try {
             $candidate = $this->build($panel, clone $query, $subject, $permission, $scope, $now);
@@ -103,7 +104,7 @@ final readonly class Visibility
     private function build(Panel $panel, Builder $query, Model|SubjectRef $subject, UnitEnum|string $permission, ?AccessScope $scope, DateTimeImmutable $now): Builder
     {
         [$request, $frame, $catalog] = $this->inputs($panel, $subject, $permission, $scope, $now);
-        $sourceRead = new ReadAttempt($catalog, PanelSources::of($this->container->make(PanelRegistry::class)->recipe($panel->id()), $this->container, catalog: $catalog)->all(), $frame, publish: false);
+        $sourceRead = new ReadAttempt($catalog, $this->container->make(PanelRegistry::class)->runtimeSources($panel->id(), $this->container, $catalog)->all(), $frame, publish: false);
 
         if (! $catalog->has($request->permission()) && $catalog->isDynamic()) {
             $catalog = $sourceRead->catalog();
@@ -111,14 +112,18 @@ final readonly class Visibility
         $definition = $catalog->get($request->permission());
         $compiler = new PredicateCompiler;
         $mapping = $this->mapping($query, $frame, $compiler);
+        $tenantPredicate = $this->tenantPredicate($query, $frame);
         $contributions = $definition->authority === PermissionAuthority::Grants ? $sourceRead->selections($request, $frame, $mapping?->definition->type()) : [];
         $frame = $sourceRead->consumedFrame($frame);
-        $compiler->constrain($query, P::pass());
         // Assemble on a detached group so an unsupported sibling never mutates the caller.
         $group = $query->getModel()->newModelQuery();
 
         if ($mapping !== null) {
             $mapping->constrain($group, $mapping->query($request, $frame, true));
+        }
+
+        if ($tenantPredicate !== null) {
+            $compiler->constrain($group, $tenantPredicate);
         }
         // Tenant membership is one fixed subject/tenant input for the entire operation.
         $declared = $panel->tenants()->membership();
@@ -154,42 +159,99 @@ final readonly class Visibility
             $this->restrictions($authority, $request, $frame, $compiler);
         } else {
             $branches = [];
+            $permissionLocal = $request->permission()->local();
+            $roleIndex = $catalog->roleIndex();
+            $roleCovers = [];
+            $grantConditions = $panel->grantConditions();
+            $hasRestrictions = $panel->restrictions() !== [];
+            $unconditionalGlobal = $mapping === null && $grantConditions === [];
+            $seenGlobalOrdinary = false;
+            $seenGlobalAdmin = false;
+            $isolatedMode = ($panel->scopeDeclaration()->mode ?? AssignmentScopeMode::None) === AssignmentScopeMode::Isolated;
+            $tenant = $frame->scope()->tenant;
+            $frameContext = $frame->scope()->context;
+            $frameContextIsGlobal = $frameContext->isGlobal();
+            $modelClass = $query->getModel()::class;
+
             foreach ($contributions as [$source, $item, $everyContext]) {
-                [$roleDefinition, $reason] = ContributionQualifier::qualify($source, $item, $catalog, $panel, $frame->scope()->tenant, $now);
+                [$roleDefinition, $reason] = ContributionQualifier::qualify($source, $item, $catalog, $panel, $tenant, $now);
 
                 if ($reason !== null) {
                     continue;
                 }
                 $ref = $item->scope->context;
-                $fixed = $everyContext;
+                $refIsGlobal = $ref->isGlobal();
 
-                if ($ref->isGlobal() && $mapping !== null && ($panel->scopeDeclaration()->mode ?? AssignmentScopeMode::None) === AssignmentScopeMode::Isolated && ! $fixed) {
+                if ($refIsGlobal && $mapping !== null && $isolatedMode && ! $everyContext) {
                     continue;
                 }
 
-                if (! $ref->isGlobal() && (! $frame->scope()->context->isGlobal() && ! $ref->equals($frame->scope()->context))) {
+                if (! $refIsGlobal && (! $frameContextIsGlobal && ! $ref->equals($frameContext))) {
                     continue;
+                }
+
+                if (! $refIsGlobal && $mapping === null) {
+                    throw new VisibilityNotSupportedException('unexpected_scoped_witness');
                 }
 
                 $admin = $item instanceof RoleContribution && ($roleDefinition['super_admin'] ?? false);
-                $covers = $item instanceof Grant ? PatternMatcher::coversValidated($item->pattern->local(), $request->permission()->local())
-                    : array_filter($roleDefinition['permissions'] ?? [], static fn (string $pattern): bool => PatternMatcher::coversValidated($pattern, $request->permission()->local())) !== [];
+                $covers = self::coversPermission($permissionLocal, $item, $roleDefinition, $roleIndex, $roleCovers);
+
+                if ($unconditionalGlobal) {
+                    if (! $admin && ! $covers) {
+                        continue;
+                    }
+
+                    if (! $hasRestrictions) {
+                        if ($branches !== []) {
+                            continue;
+                        }
+                        $branch = $query->getModel()->newModelQuery();
+                        $branch->getQuery()->whereRaw('1 = 1');
+                        $branches[] = $branch;
+
+                        continue;
+                    }
+
+                    if ($admin) {
+                        if ($seenGlobalAdmin) {
+                            continue;
+                        }
+                        $seenGlobalAdmin = true;
+                    } else {
+                        if ($seenGlobalOrdinary) {
+                            continue;
+                        }
+                        $seenGlobalOrdinary = true;
+                    }
+
+                    $branch = $query->getModel()->newModelQuery();
+                    $branch->getQuery()->whereRaw('1 = 1');
+                    $this->restrictions($branch, $request, $frame->withRowAuthority($admin), $compiler);
+                    $branches[] = $branch;
+
+                    continue;
+                }
+
                 // Conditions and role eligibility qualify each live contribution before permission matching.
                 $role = $roleDefinition === null ? null : Narrow::instance($this->container->make($roleDefinition['class']), BaseRole::class, 'role');
-                $branchFrame = ($ref->isGlobal() ? $frame : $frame->withScope(AccessScope::in($frame->scope()->tenant, $ref)))->forContribution($item, $role);
+                $branchFrame = ($refIsGlobal ? $frame : $frame->withScope(AccessScope::in($tenant, $ref)))->forContribution($item, $role);
                 $branch = $query->getModel()->newModelQuery();
 
                 if ($mapping !== null) {
                     $mapping->constrain($branch, $mapping->query($request, $branchFrame));
-                } elseif (! $ref->isGlobal()) {
-                    throw new VisibilityNotSupportedException('unexpected_scoped_witness');
                 }
                 $conditions = [];
-                foreach ($panel->grantConditions() as $declared) {
+                foreach ($grantConditions as $declared) {
                     $condition = is_string($declared) ? $this->container->make($declared) : $declared;
-                    $conditions[] = $this->predicate($condition, $request, $branchFrame, $query->getModel()::class, $item);
+                    $conditions[] = $this->predicate($condition, $request, $branchFrame, $modelClass, $item);
                 }
-                $compiler->constrain($branch, P::branch($item, P::all(...$conditions)));
+
+                if ($conditions !== []) {
+                    $compiler->constrain($branch, P::branch($item, P::all(...$conditions)));
+                } elseif ($branch->getQuery()->wheres === []) {
+                    $branch->getQuery()->whereRaw('1 = 1');
+                }
 
                 if (! $admin && ! $covers) {
                     continue;
@@ -199,14 +261,56 @@ final readonly class Visibility
                 $branches[] = $branch;
             }
             $this->orBranches($authority->getQuery(), array_map(static fn (Builder $branch): QueryBuilder => $branch->getQuery(), $branches));
-            $compiler->constrain($authority, P::not($policy->outcome('deny')));
+
+            if ($binding !== null) {
+                $compiler->constrain($authority, P::not($policy->outcome('deny')));
+            }
         }
         $group->getQuery()->addNestedWhereQuery($authority->getQuery());
         $sourceRead->confirm($frame);
-        $query->getQuery()->addNestedWhereQuery($group->getQuery());
 
-        // Context relations also contribute native constraints after predicate compilation.
-        return $compiler->constrain($query, P::pass());
+        // Validate host query, isolate host raw ORs, verify correlated relation subqueries, and attach the authority group.
+        return $compiler->attachGroup($query, $group->getQuery());
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $roleDefinition
+     * @param  array<string, array{exact_map: array<string, true>, wildcards: list<string>, scope_types: array<string, true>, is_automatic: bool}>  $roleIndex
+     * @param  array<string, bool>  $roleCovers
+     */
+    private static function coversPermission(string $permission, Grant|RoleContribution $item, ?array $roleDefinition, array $roleIndex, array &$roleCovers): bool
+    {
+        if ($item instanceof Grant) {
+            return PatternMatcher::coversValidated($item->pattern->local(), $permission);
+        }
+
+        if ($roleDefinition === null || ! is_string($roleDefinition['key'] ?? null)) {
+            return false;
+        }
+
+        $roleKey = $roleDefinition['key'];
+
+        if (array_key_exists($roleKey, $roleCovers)) {
+            return $roleCovers[$roleKey];
+        }
+
+        $lookup = $roleIndex[$roleKey] ?? null;
+
+        if ($lookup === null) {
+            return $roleCovers[$roleKey] = false;
+        }
+
+        if (isset($lookup['exact_map'][$permission])) {
+            return $roleCovers[$roleKey] = true;
+        }
+
+        foreach ($lookup['wildcards'] as $pattern) {
+            if (PatternMatcher::coversValidated($pattern, $permission)) {
+                return $roleCovers[$roleKey] = true;
+            }
+        }
+
+        return $roleCovers[$roleKey] = false;
     }
 
     /** @param list<QueryBuilder> $branches */
@@ -234,7 +338,10 @@ final readonly class Visibility
     /** @return array{AccessRequest, EvaluationFrame, PanelCatalog} */
     private function inputs(Panel $panel, Model|SubjectRef $subject, UnitEnum|string $permission, ?AccessScope $scope, DateTimeImmutable $now): array
     {
-        $ref = $subject instanceof Model ? SubjectRef::of($subject->getMorphClass(), ModelKey::of($subject)) : $subject;
+        $subjectResolver = $this->container->make(ModelSubjectResolver::class);
+        $ref = $subject instanceof Model
+            ? ($panel->subjectResolver() !== null ? $subjectResolver->resolveSubject($panel, $subject) : SubjectRef::of($subject->getMorphClass(), ModelKey::of($subject)))
+            : $subject;
 
         if (! $panel->accepts($ref)) {
             throw new SubjectNotAcceptedException('Selected panel does not accept this subject.');
@@ -267,7 +374,7 @@ final readonly class Visibility
             || (! $scope->context->isGlobal() && (($panel->scopeDeclaration()->mode ?? AssignmentScopeMode::None) === AssignmentScopeMode::None || $panel->scopeDefinition($scope->context->type() ?? '') === null))) {
             throw new VisibilityNotSupportedException('selected_scope');
         }
-        $model = ModelSubjectResolver::given($panel, $subject, $ref) ?? $this->container->make(ModelSubjectResolver::class)->resolve($panel, $ref);
+        $model = ModelSubjectResolver::given($panel, $subject, $ref) ?? $subjectResolver->resolve($panel, $ref);
         $frame = new EvaluationFrame($panel, $scope, CodeStateToken::of($panel->id(), $registry->buildId(), $registry->fingerprint($panel->id())), $now,
             ActorRef::of($ref->type(), $ref->id()), $model, $model);
 
@@ -281,9 +388,18 @@ final readonly class Visibility
     {
         $panel = $frame->panel();
         $model = $query->getModel();
+        $hasResourceScope = $this->hasResourceScope($panel, $model);
 
         if (($panel->scopeDeclaration()->mode ?? AssignmentScopeMode::None) === AssignmentScopeMode::None) {
-            if ($panel->tenants()->mode() !== TenantMode::None || $model instanceof ProvidesAccessScope || $model instanceof ProvidesAssignmentScope || $panel->resourceScopes() !== []) {
+            if ($panel->tenants()->mode() === TenantMode::Required) {
+                if (! $model instanceof MapsTenant || $model instanceof ProvidesAssignmentScope || $hasResourceScope) {
+                    throw new VisibilityNotSupportedException('resource_owner_adapter');
+                }
+
+                return null;
+            }
+
+            if ($model instanceof ProvidesAccessScope || $model instanceof ProvidesAssignmentScope || $hasResourceScope) {
                 throw new VisibilityNotSupportedException('resource_owner_adapter');
             }
 
@@ -292,7 +408,7 @@ final readonly class Visibility
 
         if (! $model instanceof MapsAssignmentScope
             || ($panel->tenants()->mode() === TenantMode::Required ? ! $model instanceof ProvidesAccessScope : ! $model instanceof ProvidesAssignmentScope)
-            || $panel->resourceScopes() !== []) {
+            || $hasResourceScope) {
             throw new VisibilityNotSupportedException('resource_context_mapping');
         }
         $type = $model->azguardContextType();
@@ -304,6 +420,51 @@ final readonly class Visibility
         }
 
         return new ResourceContextMapping($query, $definition, $model->azguardContextRelation(), $this->container, $compiler);
+    }
+
+    /** @param Builder<*> $query */
+    private function tenantPredicate(Builder $query, EvaluationFrame $frame): ?P
+    {
+        $panel = $frame->panel();
+
+        if (($panel->scopeDeclaration()->mode ?? AssignmentScopeMode::None) !== AssignmentScopeMode::None
+            || $panel->tenants()->mode() !== TenantMode::Required) {
+            return null;
+        }
+
+        $model = $query->getModel();
+
+        if (! $model instanceof MapsTenant) {
+            return null;
+        }
+
+        $tenant = $frame->scope()->tenant;
+        $tenantId = $tenant->id();
+        $definition = $panel->tenants()->definition();
+
+        if ($tenant->isGlobal() || $tenantId === null || $definition === null) {
+            return P::deny();
+        }
+
+        $tenantModelClass = $definition->model();
+        $tenantModel = new $tenantModelClass;
+
+        if (! ModelKey::canHold($tenantModel, $tenantId)) {
+            return P::deny();
+        }
+
+        $column = $model->azguardTenantColumn();
+
+        if ($column === '') {
+            throw new VisibilityNotSupportedException('resource_owner_adapter');
+        }
+
+        return P::eq($column, $tenantModel->getKeyType() === 'int' ? (int) $tenantId : $tenantId);
+    }
+
+    private function hasResourceScope(Panel $panel, Model $model): bool
+    {
+        return array_any(array_keys($panel->resourceScopes()), static fn (string $class): bool => $model instanceof $class);
     }
 
     private function predicate(mixed $component, AccessRequest $request, EvaluationFrame $frame, string $type, Grant|RoleContribution|null $contribution = null): P
@@ -359,7 +520,7 @@ final readonly class Visibility
         if ($subject === null) {
             return new LengthAwarePaginator([], 0, $perPage, $page);
         }
-        $now = Carbon::now('UTC')->toDateTimeImmutable();
+        $now = self::utcNow();
         [$request, $frame] = $this->inputs($panel, $subject, $permission, $scope, $now);
         $candidate = (new PredicateCompiler)->constrain(clone $query, P::pass());
 
@@ -375,6 +536,12 @@ final readonly class Visibility
 
             if ($mapping !== null) {
                 $mapping->constrain($candidate, $mapping->query($request, $frame, false, false));
+            }
+        } elseif ($candidate->getModel() instanceof MapsTenant && ! $this->hasResourceScope($panel, $candidate->getModel())) {
+            $tenantPredicate = $this->tenantPredicate($candidate, $frame);
+
+            if ($tenantPredicate !== null) {
+                (new PredicateCompiler)->constrain($candidate, $tenantPredicate);
             }
         }
         $candidate->getQuery()->limit($limit + 1);
@@ -394,5 +561,17 @@ final readonly class Visibility
         }
 
         return new LengthAwarePaginator(array_slice($allowed, ($page - 1) * $perPage, $perPage), count($allowed), $perPage, $page);
+    }
+
+    private static function utcNow(): DateTimeImmutable
+    {
+        if (Carbon::hasTestNow()) {
+            return Carbon::now('UTC')->toDateTimeImmutable();
+        }
+
+        /** @var DateTimeZone|null $utc */
+        static $utc = null;
+
+        return new DateTimeImmutable('now', $utc ??= new DateTimeZone('UTC'));
     }
 }

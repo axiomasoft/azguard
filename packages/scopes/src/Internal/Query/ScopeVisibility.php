@@ -76,16 +76,18 @@ final readonly class ScopeVisibility
         return ScopeConfiguration::adapters($runtime->panel)[$definition->type()] ?? null;
     }
 
-    /** A class-string adapter is made anew on every use, as the scalar path makes it for every concrete context. */
+    /**
+     * A class-string adapter is made anew on every use, as the scalar path makes it for every concrete context.
+     *
+     * @param  AssignmentScopeAccessAdapter|class-string<AssignmentScopeAccessAdapter>  $declared
+     */
     private function resolved(AssignmentScopeAccessAdapter|string $declared): AssignmentScopeAccessAdapter
     {
-        $adapter = is_string($declared) ? $this->container->make($declared) : $declared;
-
-        if (! $adapter instanceof AssignmentScopeAccessAdapter) {
-            throw new VisibilityNotSupportedException('scope_adapter');
-        }
-
-        return $adapter;
+        return ScopeConfiguration::resolveAdapterInstance(
+            $declared,
+            $this->container,
+            static fn (): VisibilityNotSupportedException => new VisibilityNotSupportedException('scope_adapter'),
+        );
     }
 
     /** @return list<AssignmentScopeFilter|class-string<AssignmentScopeFilter>|(Closure(Builder<Model>, AssignmentScopeRuntime): mixed)> */

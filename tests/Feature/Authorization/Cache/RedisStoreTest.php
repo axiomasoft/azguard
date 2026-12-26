@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use AzGuard\Authorization\Internal\Cache\PermissionSetCache;
 use AzGuard\Authorization\Internal\Cache\SignedEnvelope;
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Contracts\Sources\Volatility;
 use AzGuard\Kernel\Decision\DecisionReason;
@@ -75,6 +76,7 @@ it('real Redis serializes raw sets across requests, obeys the query budget, and 
     }
     expect($budget['state'])->toBe(1)->and($budget['grants'])->toBe(0);
     config(['azguard.catalog.build_id' => 'qualification-new-deployment']);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetScopedInstances();
     $budget = CacheWorld::emptyBudget();

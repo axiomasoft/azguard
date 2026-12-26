@@ -5,11 +5,17 @@ declare(strict_types=1);
 use AzGuard\Changes\GrantFilter;
 use AzGuard\Exceptions\Changes\PermissionNotGrantableException;
 use AzGuard\Facades\AzGuard;
+use AzGuard\Filament\Internal\Actions\ExplainAction;
 use AzGuard\Filament\Internal\Editors\GrantEditor;
 use AzGuard\Filament\Internal\Editors\TargetSelector;
 use AzGuard\Filament\Resources\PermissionGrantResource\Pages\ListPermissionGrants;
 use AzGuard\Filament\Resources\RoleGrantResource\Pages\ListRoleGrants;
 use AzGuard\Kernel\Decision\AccessRequest;
+use AzGuard\Kernel\Decision\CodeStateToken;
+use AzGuard\Kernel\Decision\Decision;
+use AzGuard\Kernel\Decision\DecisionReason;
+use AzGuard\Kernel\Decision\Explanation;
+use AzGuard\Kernel\Identity\AccessScope;
 use AzGuard\Kernel\Identity\PermissionKey;
 use AzGuard\Kernel\Identity\SubjectRef;
 use AzGuard\Kernel\Identity\TenantRef;
@@ -18,6 +24,7 @@ use AzGuard\Tests\Fixtures\Filament\Models\User;
 use Filament\Actions\Testing\TestAction;
 use Filament\Infolists\Components\TextEntry;
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
@@ -161,4 +168,43 @@ it('reads the label of a subject once for a page of grants, and again for the ne
 
     $editor->row($editor->page($filter)->items[0]);
     expect($queries)->toHaveCount(2);
+});
+
+it('omits raw exception messages from error steps in ExplainAction::describe and shows only the exception basename', function (): void {
+    $scope = AccessScope::in(TenantRef::global());
+    $state = CodeStateToken::of('admin', 'build-1', 'fp');
+    $decision = Decision::failed(DecisionReason::SourceError, $state, $scope, 'database');
+    $explanation = new Explanation(
+        $decision,
+        [
+            [
+                'stage' => 'sources',
+                'component' => 'AzGuard\\Sources\\Database\\DatabaseSource',
+                'outcome' => 'error',
+                'result' => 'source_error',
+                'detail' => [
+                    'exception' => QueryException::class,
+                    'message' => 'SQLSTATE[42P01]: Undefined table: SELECT * FROM secret_internal_table WHERE tenant_id = 42',
+                ],
+                'exception' => QueryException::class,
+            ],
+            [
+                'stage' => 'policy',
+                'component' => 'App\\Policies\\OrderPolicy',
+                'outcome' => 'deny',
+                'result' => 'deny',
+                'detail' => ['message' => 'Order is archived'],
+                'exception' => null,
+            ],
+        ],
+        new DateTimeImmutable('2026-10-06T12:00:00Z'),
+        SubjectRef::of('user', 1),
+    );
+
+    $described = ExplainAction::describe($explanation, 'user:1 · orders.view');
+
+    expect($described['steps'])->toHaveCount(2)
+        ->and($described['steps'][0])->toContain('exception=QueryException')
+        ->not->toContain('SQLSTATE', 'secret_internal_table', 'Illuminate\\Database\\QueryException', 'message=')
+        ->and($described['steps'][1])->toContain('message=Order is archived');
 });

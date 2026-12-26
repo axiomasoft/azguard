@@ -145,6 +145,35 @@ final class PanelResolver
     }
 
     /**
+     * The active panel when no subject or explicit signal is present: current panel first, then any default panel,
+     * then the sole registered panel.
+     *
+     * @throws PanelNotResolvedException when no panel can be selected unambiguously
+     */
+    public function currentOrDefault(): Panel
+    {
+        $current = $this->currentFor(null);
+
+        if ($current !== null) {
+            return $current;
+        }
+
+        $panels = $this->registry->all();
+
+        foreach ($panels as $panel) {
+            if ($panel->isDefault()) {
+                return $panel;
+            }
+        }
+
+        if (count($panels) === 1) {
+            return reset($panels);
+        }
+
+        throw new PanelNotResolvedException('No current panel and no default panel: nothing tells which permission catalog to resolve.');
+    }
+
+    /**
      * @param  list<UnitEnum|string>  $permissions
      * @param  list<UnitEnum|string>  $roles
      * @param  list<string>  $panels

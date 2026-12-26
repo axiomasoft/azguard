@@ -7,7 +7,6 @@ namespace AzGuard\Catalog\Internal;
 use AzGuard\Catalog\PermissionDefinition;
 use AzGuard\Contracts\Catalog\PermissionCatalog;
 use AzGuard\Contracts\Sources\ProvidesPermissions;
-use AzGuard\Contracts\Sources\ProvidesPolicies;
 use AzGuard\Exceptions\Authorization\InvalidSourceContributionException;
 use AzGuard\Exceptions\Changes\UnknownPermissionException;
 use AzGuard\Exceptions\Definitions\DefinitionException;
@@ -18,19 +17,19 @@ use AzGuard\Exceptions\Definitions\InvalidPolicyStructureException;
 use AzGuard\Exceptions\Definitions\PrefixConflictException;
 use AzGuard\Kernel\Decision\PermissionAuthority;
 use AzGuard\Kernel\Identity\PermissionKey;
+use AzGuard\Kernel\Internal\Narrow;
 use AzGuard\Panels\Panel;
-use AzGuard\Policies\Decides;
-use AzGuard\Policies\Internal\NativeGateBinding;
+use AzGuard\Permissions\GrantedToAll;
 use AzGuard\Policies\PolicyBinding;
+use AzGuard\Roles\BaseRole;
+use AzGuard\Roles\GrantedAutomatically;
+use AzGuard\Sources\Folder\FolderSource;
 use AzGuard\Sources\Internal\PanelSources;
-use BackedEnum;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 use Packman\Attributes\Internal;
-use ReflectionClass;
-use ReflectionMethod;
-use Throwable;
+use ReflectionEnum;
 use UnitEnum;
 
 /**
@@ -42,6 +41,7 @@ use UnitEnum;
  *
  * @phpstan-import-type CompiledRole from RoleCompiler
  *
+ * @phpstan-type RoleLookup array{exact_map: array<string, true>, wildcards: list<string>, scope_types: array<string, true>, is_automatic: bool}
  * @phpstan-type Owner array{source: string, origin: string}
  * @phpstan-type SourceEntry array{id: string, class: string, origin: string}
  * @phpstan-type DefinitionEntry array{local: string, authority: string, label: ?string, group: ?string, description: ?string, case: array{enum: string, name: string}|null, resource_model: class-string<Model>|null, source: string, origin: string}
@@ -80,6 +80,15 @@ final class PanelCatalog implements PermissionCatalog
 
     /** @var array<string, CompiledRole> */
     private array $roles = [];
+
+    /** @var list<string>|null */
+    private ?array $grantedToAll = null;
+
+    /** @var list<class-string<BaseRole>>|null */
+    private ?array $automaticRoleClasses = null;
+
+    /** @var array<string, RoleLookup>|null */
+    private ?array $roleIndex = null;
 
     /**
      * @param  list<SourceEntry>  $sources
@@ -121,7 +130,7 @@ final class PanelCatalog implements PermissionCatalog
                 continue;
             }
 
-            foreach (self::untrusted($source->permissions($panel)) as $definition) {
+            foreach (Narrow::iterable($source->permissions($panel)) as $definition) {
                 if (! $definition instanceof PermissionDefinition) {
                     throw new InvalidSourceContributionException(
                         'Source "'.$source->id().'" of panel "'.$panel->id().'" returned '.get_debug_type($definition)
@@ -131,11 +140,19 @@ final class PanelCatalog implements PermissionCatalog
 
                 $catalog->add($definition, ['source' => $source->id(), 'origin' => $origin]);
             }
+
+            if ($source instanceof FolderSource) {
+                $catalog->grantedToAll = $source->collectedGrantedToAll();
+            }
         }
 
         $catalog->static = $catalog->definitions;
         $catalog->buildAbilityIndex();
-        $catalog->bind($panel, $sources, $container);
+
+        foreach (new PolicyBindingCompiler($container)->compile($panel, $catalog, $sources) as $local => $binding) {
+            $catalog->rememberBinding($local, $binding);
+        }
+
         $catalog->roles = new RoleCompiler($container)->compile($panel, $catalog, $sources);
 
         return $catalog;
@@ -148,50 +165,82 @@ final class PanelCatalog implements PermissionCatalog
      */
     public static function fromSnapshot(array $snapshot): ?self
     {
-        try {
-            /** @var Snapshot $snapshot */
-            $catalog = new self($snapshot['panel'], $snapshot['prefix'], $snapshot['dynamic'], $snapshot['sources']);
+        return CatalogSnapshotCodec::decode($snapshot);
+    }
 
-            foreach ($snapshot['permissions'] as $entry) {
-                $case = $entry['case'] === null ? null : constant($entry['case']['enum'].'::'.$entry['case']['name']);
+    /**
+     * Hydrates a PanelCatalog from decoded snapshot parts produced by {@see CatalogSnapshotCodec}.
+     *
+     * @param  list<SourceEntry>  $sources
+     * @param  list<array{definition: PermissionDefinition, owner: Owner}>  $permissions
+     * @param  array<string, PolicyBinding>  $policyBindings
+     * @param  array<string, CompiledRole>  $roles
+     */
+    public static function fromDecodedSnapshot(
+        string $panel,
+        ?string $prefix,
+        bool $dynamic,
+        array $sources,
+        array $permissions,
+        array $policyBindings,
+        array $roles,
+    ): self {
+        $catalog = new self($panel, $prefix, $dynamic, $sources);
 
-                $catalog->add(new PermissionDefinition(
-                    local: $entry['local'],
-                    authority: PermissionAuthority::from($entry['authority']),
-                    label: $entry['label'],
-                    group: $entry['group'],
-                    description: $entry['description'],
-                    case: $case instanceof BackedEnum ? $case : null,
-                    resourceModel: $entry['resource_model'],
-                ), ['source' => $entry['source'], 'origin' => $entry['origin']]);
-            }
-
-            $catalog->static = $catalog->definitions;
-            foreach ($snapshot['policy_bindings'] as $local => $row) {
-                $permission = is_array($row['permission']) ? constant($row['permission']['enum'].'::'.$row['permission']['name']) : $row['permission'];
-
-                if ($row['kind'] === 'php' && $row['policy'] !== null && (is_string($permission) || $permission instanceof UnitEnum)) {
-                    $binding = PolicyBinding::for($permission, $row['policy'], $row['method']);
-                } elseif ($row['kind'] === 'gate' && $row['ability'] !== null && (is_string($permission) || $permission instanceof BackedEnum)) {
-                    $binding = PolicyBinding::gate($permission, $row['ability'], $row['resource_model']);
-                } else {
-                    return null;
-                }
-                $catalog->rememberBinding($local, $binding);
-            }
-            $catalog->buildAbilityIndex();
-            $catalog->roles = $snapshot['roles'];
-        } catch (Throwable) {
-            // The file is data written by an earlier build: whatever does not restore is rebuilt from the sources.
-            return null;
+        foreach ($permissions as ['definition' => $definition, 'owner' => $owner]) {
+            $catalog->add($definition, $owner);
         }
 
-        return $catalog->snapshot() === $snapshot ? $catalog : null;
+        $catalog->static = $catalog->definitions;
+
+        foreach ($policyBindings as $local => $binding) {
+            $catalog->rememberBinding($local, $binding);
+        }
+
+        $catalog->buildAbilityIndex();
+        $catalog->roles = $roles;
+
+        return $catalog;
     }
 
     public function panel(): string
     {
         return $this->panel;
+    }
+
+    public function prefix(): ?string
+    {
+        return $this->prefix;
+    }
+
+    /** @return list<SourceEntry> */
+    public function sources(): array
+    {
+        return $this->sources;
+    }
+
+    /** @return array<string, PermissionDefinition> */
+    public function staticDefinitions(): array
+    {
+        return $this->static;
+    }
+
+    /** @return array<string, Owner> */
+    public function owners(): array
+    {
+        return $this->owners;
+    }
+
+    /** @return array<string, string> */
+    public function bindingMethods(): array
+    {
+        return $this->bindingMethods;
+    }
+
+    /** @return array<class-string<Model>, array<string, ?string>> */
+    public function abilityIndex(): array
+    {
+        return $this->abilityIndex;
     }
 
     public function has(PermissionKey|string $permission): bool
@@ -282,26 +331,119 @@ final class PanelCatalog implements PermissionCatalog
         return array_key_exists($word, $this->abilityIndex[$model] ?? []) && $this->abilityIndex[$model][$word] === null;
     }
 
-    private function buildAbilityIndex(): void
-    {
-        $this->abilityIndex = [];
-        foreach ($this->static as $local => $definition) {
-            if ($definition->resourceModel === null) {
-                continue;
-            }
-            $parts = explode('.', $local);
-            $word = Str::snake(end($parts));
-            $model = $definition->resourceModel;
-            $this->abilityIndex[$model][$word] = array_key_exists($word, $this->abilityIndex[$model] ?? []) ? null : $local;
-        }
-    }
-
     /**
      * @return array<string, CompiledRole> compiled code roles by role key
      */
     public function roles(): array
     {
         return $this->roles;
+    }
+
+    /**
+     * Local names of folder permissions declared with `#[GrantedToAll]`.
+     *
+     * @return list<string>
+     */
+    public function grantedToAll(): array
+    {
+        if ($this->grantedToAll !== null) {
+            return $this->grantedToAll;
+        }
+
+        $enums = [];
+
+        foreach ($this->static as $local => $definition) {
+            if ($definition->case === null || ($this->owners[$local]['source'] ?? null) !== 'folder') {
+                continue;
+            }
+
+            $enums[$definition->case::class][$definition->case->name] = $local;
+        }
+
+        $granted = [];
+
+        foreach ($enums as $enumClass => $cases) {
+            $reflection = new ReflectionEnum($enumClass);
+
+            foreach ($cases as $caseName => $local) {
+                if ($reflection->getCase($caseName)->getAttributes(GrantedToAll::class) !== []) {
+                    $granted[] = $local;
+                }
+            }
+        }
+
+        return $this->grantedToAll = $granted;
+    }
+
+    /**
+     * Compiled role classes that implement {@see GrantedAutomatically}.
+     *
+     * @return list<class-string<BaseRole>>
+     */
+    public function automaticRoleClasses(): array
+    {
+        if ($this->automaticRoleClasses !== null) {
+            return $this->automaticRoleClasses;
+        }
+
+        $classes = [];
+
+        foreach ($this->roles as $role) {
+            $class = $role['class'];
+
+            if (is_subclass_of($class, GrantedAutomatically::class)) {
+                $classes[$class] = $class;
+            }
+        }
+
+        return $this->automaticRoleClasses = array_values($classes);
+    }
+
+    public function hasAutomaticRoles(): bool
+    {
+        return $this->automaticRoleClasses() !== [];
+    }
+
+    /**
+     * Lazy-built runtime lookup index for compiled code roles by role key.
+     *
+     * @return array<string, RoleLookup>
+     */
+    public function roleIndex(): array
+    {
+        if ($this->roleIndex !== null) {
+            return $this->roleIndex;
+        }
+
+        $index = [];
+
+        foreach ($this->roles as $key => $role) {
+            $exactMap = [];
+            $wildcards = [];
+
+            foreach ($role['permissions'] as $pattern) {
+                if (str_ends_with($pattern, '*')) {
+                    $wildcards[] = $pattern;
+                } else {
+                    $exactMap[$pattern] = true;
+                }
+            }
+
+            $scopeTypes = [];
+
+            foreach ($role['scopes'] as $scope) {
+                $scopeTypes[$scope['type']] = true;
+            }
+
+            $index[$key] = [
+                'exact_map' => $exactMap,
+                'wildcards' => $wildcards,
+                'scope_types' => $scopeTypes,
+                'is_automatic' => is_subclass_of($role['class'], GrantedAutomatically::class),
+            ];
+        }
+
+        return $this->roleIndex = $index;
     }
 
     /**
@@ -327,7 +469,7 @@ final class PanelCatalog implements PermissionCatalog
             fn (string $local): bool => isset($this->static[$local]),
         );
 
-        foreach (self::untrusted($definitions) as $definition) {
+        foreach (Narrow::iterable($definitions) as $definition) {
             if (! $definition instanceof PermissionDefinition || $definition->authority !== PermissionAuthority::Grants) {
                 throw new InvalidSourceContributionException(
                     'Panel "'.$this->panel.'": a dynamic permission is always decided by grants, got '
@@ -365,46 +507,31 @@ final class PanelCatalog implements PermissionCatalog
      */
     public function snapshot(): array
     {
-        $permissions = [];
+        return CatalogSnapshotCodec::encode($this);
+    }
 
+    public function assertExternalAbility(PolicyBinding $binding): void
+    {
         foreach ($this->static as $local => $definition) {
-            $permissions[] = [
-                'local' => $local,
-                'authority' => $definition->authority->value,
-                'label' => $definition->label,
-                'group' => $definition->group,
-                'description' => $definition->description,
-                'case' => $definition->case === null ? null : ['enum' => $definition->case::class, 'name' => $definition->case->name],
-                'resource_model' => $definition->resourceModel,
-                'source' => $this->owners[$local]['source'],
-                'origin' => $this->owners[$local]['origin'],
-            ];
+            if ($binding->ability === $local || $binding->ability === PermissionKey::of($this->panel, $local)->full()
+                || ($this->prefix !== null && $binding->ability === $this->prefix.'.'.$local)) {
+                throw new DefinitionException('Native gate mapping cannot target an AzGuard-owned ability.');
+            }
         }
+    }
 
-        $bindings = [];
-        foreach ($this->policyBindings as $local => $binding) {
-            $bindings[$local] = [
-                'permission' => $binding->permission instanceof BackedEnum ? ['enum' => $binding->permission::class, 'name' => $binding->permission->name] : $binding->permission,
-                'kind' => $binding->kind,
-                'policy' => $binding->policy,
-                'method' => $binding->method,
-                'ability' => $binding->ability,
-                'resource_model' => $binding->resourceModel,
-            ];
+    private function buildAbilityIndex(): void
+    {
+        $this->abilityIndex = [];
+        foreach ($this->static as $local => $definition) {
+            if ($definition->resourceModel === null) {
+                continue;
+            }
+            $parts = explode('.', $local);
+            $word = Str::snake(end($parts));
+            $model = $definition->resourceModel;
+            $this->abilityIndex[$model][$word] = array_key_exists($word, $this->abilityIndex[$model] ?? []) ? null : $local;
         }
-
-        return [
-            'panel' => $this->panel,
-            'prefix' => $this->prefix,
-            'dynamic' => $this->dynamic,
-            'sources' => $this->sources,
-            'permissions' => $permissions,
-            'bindings' => $this->bindings,
-            'binding_methods' => $this->bindingMethods,
-            'policy_bindings' => $bindings,
-            'ability_index' => $this->abilityIndex,
-            'roles' => $this->roles,
-        ];
     }
 
     /**
@@ -454,80 +581,6 @@ final class PanelCatalog implements PermissionCatalog
         $this->segments[explode('.', $local, 2)[0]] ??= $local;
     }
 
-    /**
-     * @throws UnknownPermissionException
-     * @throws DuplicatePolicyBindingException
-     * @throws InvalidPolicyStructureException
-     * @throws InvalidSourceContributionException
-     * @throws DefinitionException
-     */
-    private function bind(Panel $panel, PanelSources $sources, Container $container): void
-    {
-        $boundBy = [];
-
-        foreach ($sources->with(ProvidesPolicies::class) as ['source' => $source, 'origin' => $origin]) {
-            $owner = ['source' => $source->id(), 'origin' => $origin];
-
-            foreach (self::untrusted($source->policies($panel)) as $binding) {
-                if (! $binding instanceof PolicyBinding) {
-                    throw new InvalidSourceContributionException(
-                        'Source "'.$source->id().'" of panel "'.$this->panel.'" returned '.get_debug_type($binding)
-                        .' from policies(); a source returns '.PolicyBinding::class.' objects.',
-                    );
-                }
-
-                try {
-                    $local = $binding->permission instanceof BackedEnum
-                        ? $this->keyOf($binding->permission)->local()
-                        : $this->get($binding->permission)->local;
-                } catch (UnknownPermissionException $error) {
-                    if ($binding->kind === 'gate') {
-                        throw new DefinitionException('Native gate mapping requires a declared permission.', previous: $error);
-                    }
-
-                    throw $error;
-                }
-
-                $bound = $this->policyBindings[$local] ?? null;
-
-                if ($bound !== null && ($bound->kind !== $binding->kind || $bound->policy !== $binding->policy
-                    || $bound->ability !== $binding->ability || $bound->resourceModel !== $binding->resourceModel)) {
-                    throw new DuplicatePolicyBindingException(
-                        'Permission "'.$local.'" of panel "'.$this->panel.'" is bound to '.($bound->policy ?? 'gate:'.$bound->ability).' by '.self::owner($boundBy[$local])
-                        .' and to '.($binding->policy ?? 'gate:'.$binding->ability).' by '.self::owner($owner).': bind a permission to one policy.',
-                    );
-                }
-
-                if ($binding->kind === 'gate') {
-                    $this->assertExternalAbility($binding);
-
-                    try {
-                        $container->make(NativeGateBinding::class)->resolve($binding);
-                    } catch (Throwable $error) {
-                        throw new DefinitionException('Panel "'.$this->panel.'" has an invalid native gate binding: '.$error->getMessage(), previous: $error);
-                    }
-                } else {
-                    $method = $this->bindingMethodFor($binding);
-                    $binding = PolicyBinding::for($binding->permission, $binding->policy ?? throw new DefinitionException('PHP binding has no policy.'), $method);
-                }
-
-                if ($bound === null) {
-                    $this->rememberBinding($local, $binding);
-                    $boundBy[$local] = $owner;
-                }
-            }
-        }
-
-        foreach ($this->static as $local => $definition) {
-            if ($definition->authority === PermissionAuthority::Policy && ! isset($this->policyBindings[$local])) {
-                throw new InvalidPolicyStructureException(
-                    'Permission "'.$local.'" of panel "'.$this->panel.'" is decided by its policy alone, but no policy is bound to it: '
-                    .'add PolicyBinding::for(…) for it.',
-                );
-            }
-        }
-    }
-
     private function rememberBinding(string $local, PolicyBinding $binding): void
     {
         $this->policyBindings[$local] = $binding;
@@ -536,85 +589,6 @@ final class PanelCatalog implements PermissionCatalog
             $this->bindings[$local] = $binding->policy;
             $this->bindingMethods[$local] = $binding->method;
         }
-    }
-
-    public function assertExternalAbility(PolicyBinding $binding): void
-    {
-        foreach ($this->static as $local => $definition) {
-            if ($binding->ability === $local || $binding->ability === PermissionKey::of($this->panel, $local)->full()
-                || ($this->prefix !== null && $binding->ability === $this->prefix.'.'.$local)) {
-                throw new DefinitionException('Native gate mapping cannot target an AzGuard-owned ability.');
-            }
-        }
-    }
-
-    /**
-     * Every source declares the same contract: exactly one public nonstatic method decides the action.
-     *
-     * @throws DefinitionException
-     */
-    private function bindingMethodFor(PolicyBinding $binding): string
-    {
-        $methods = [];
-        $policy = $binding->policy ?? throw new DefinitionException('PHP binding has no policy class.');
-
-        foreach (new ReflectionClass($policy)->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
-            if ($method->isStatic()) {
-                continue;
-            }
-
-            foreach ($method->getAttributes(Decides::class) as $attribute) {
-                if (self::samePermission($attribute->newInstance()->permission, $binding->permission)) {
-                    $methods[$method->getName()] = true;
-                }
-            }
-        }
-
-        if (count($methods) !== 1) {
-            throw new DefinitionException(
-                'Panel "'.$this->panel.'" binds '.self::permissionName($binding->permission).' to '.$binding->policy
-                .', which has '.count($methods).' public nonstatic methods with #[Decides] for that permission: the policy needs exactly one.',
-            );
-        }
-
-        $method = array_key_first($methods);
-
-        if ($binding->method !== null && $binding->method !== $method) {
-            throw new DefinitionException(
-                'Panel "'.$this->panel.'" binds '.self::permissionName($binding->permission).' to '.$binding->policy.'::'.$binding->method
-                .', but #[Decides] selects '.$method.': the explicit method must match the attributed method.',
-            );
-        }
-
-        return $method;
-    }
-
-    private static function samePermission(UnitEnum|string $declared, BackedEnum|string $wanted): bool
-    {
-        if ($declared instanceof UnitEnum && $wanted instanceof UnitEnum) {
-            return $declared === $wanted;
-        }
-
-        $left = $declared instanceof BackedEnum && is_string($declared->value) ? $declared->value : $declared;
-        $right = $wanted instanceof BackedEnum && is_string($wanted->value) ? $wanted->value : $wanted;
-
-        return is_string($left) && $left === $right;
-    }
-
-    private static function permissionName(BackedEnum|string $permission): string
-    {
-        return $permission instanceof UnitEnum ? $permission::class.'::'.$permission->name : '"'.$permission.'"';
-    }
-
-    /**
-     * What an extension returns is checked as it arrives: the documented type is a promise of the extension, not a fact.
-     *
-     * @param  iterable<mixed>  $values
-     * @return iterable<mixed>
-     */
-    public static function untrusted(iterable $values): iterable
-    {
-        return $values;
     }
 
     /**

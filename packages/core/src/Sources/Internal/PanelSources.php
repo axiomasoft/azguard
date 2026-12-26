@@ -11,6 +11,7 @@ use AzGuard\Contracts\Sources\DescribesSchema;
 use AzGuard\Contracts\Sources\DynamicRoleSource;
 use AzGuard\Contracts\Sources\FencesReads;
 use AzGuard\Contracts\Sources\FiltersQueries;
+use AzGuard\Contracts\Sources\PanelAwareSource;
 use AzGuard\Contracts\Sources\ProvidesGrants;
 use AzGuard\Contracts\Sources\ProvidesPermissions;
 use AzGuard\Contracts\Sources\ProvidesPolicies;
@@ -94,7 +95,7 @@ final readonly class PanelSources
         $folder->bind($discovery, $recipe, $container);
 
         if ($catalog !== null) {
-            $folder->bindRoleClasses(array_column($catalog->roles(), 'class'));
+            $folder->bindCompiled($catalog->grantedToAll(), $catalog->automaticRoleClasses());
         }
         /** @var list<Attached> $sources */
         $sources = [[
@@ -120,7 +121,7 @@ final readonly class PanelSources
                     $name = $definition;
 
                     try {
-                        $source = $manager->make($name, $panel);
+                        $source = $manager->makeIn($container, $name, $panel);
                     } catch (UnknownSourceException) {
                         throw new UnknownSourceException(
                             'Panel "'.$panel.'" names the source '.json_encode($name).', which is not registered: attach a source object '
@@ -143,6 +144,8 @@ final readonly class PanelSources
                     } else {
                         $source = self::databaseForContainer($source, $panel, $container);
                     }
+                } elseif ($name === null && $source instanceof PanelAwareSource) {
+                    $source->bindPanel($panel);
                 }
 
                 if ($source instanceof RelationSource) {
@@ -354,7 +357,7 @@ final readonly class PanelSources
         }
 
         $container->scoped($abstract, static function (Container $container) use ($name, $panel): Source {
-            $source = $container->make(SourceManager::class)->make($name, $panel);
+            $source = $container->make(SourceManager::class)->makeIn($container, $name, $panel);
 
             if ($source instanceof DatabaseSource) {
                 self::bindDatabase($source, $container);

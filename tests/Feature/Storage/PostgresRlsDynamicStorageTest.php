@@ -7,6 +7,7 @@ use AzGuard\Authorization\Visibility;
 use AzGuard\AzGuard;
 use AzGuard\Changes\Internal\ChangePipeline;
 use AzGuard\Changes\Internal\RoleKeyMigration;
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Context\AssignmentScopeDeclaration;
 use AzGuard\Context\AssignmentScopeMode;
@@ -347,6 +348,7 @@ it('switches between two PostgreSQL 19 databases mid-process via ConnectionResol
         'table_prefix' => 'azg_',
         'host_keys' => 'string',
     ]);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(StorageRegistry::class);
 
@@ -428,6 +430,7 @@ it('executes TransactionContextInitializer inside read snapshot and write root T
         'table_prefix' => 'azg_',
         'host_keys' => 'string',
     ]);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(StorageRegistry::class);
     app(StorageSchema::class)->create('default');
@@ -476,6 +479,7 @@ it('executes TransactionContextInitializer inside read snapshot and write root T
         'table_prefix' => 'azg_',
         'host_keys' => 'string',
     ]);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(StorageRegistry::class);
 
@@ -576,6 +580,7 @@ it('isolates batch reads across distinct storage contexts on one PDO and runs ma
             'host_keys' => 'string',
         ],
     ]);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(StorageRegistry::class);
     app(StorageSchema::class)->create('default');
@@ -630,6 +635,7 @@ it('isolates batch reads across distinct storage contexts on one PDO and runs ma
             'host_keys' => 'string',
         ],
     ]);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(StorageRegistry::class);
 
