@@ -377,7 +377,7 @@ final readonly class SchemaBuilder
             return [];
         }
 
-        return [new TenantTypeSchema($definition->type(), self::modelLabel($definition->model()), $definition->model(), $resolver->tenants()::class)];
+        return [new TenantTypeSchema($definition->type(), self::modelLabel($definition->model()), $definition->model(), $panel->tenants()->directoryClass() ?? $resolver->tenants()::class)];
     }
 
     /** @return list<AssignmentScopeTypeSchema> */

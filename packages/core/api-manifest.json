@@ -30445,6 +30445,42 @@
                     "contracts": []
                 },
                 {
+                    "name": "directory",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "directory",
+                            "type": "string",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "self",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": [
+                        "@param class-string<TenantDirectory> $directory"
+                    ]
+                },
+                {
+                    "name": "directoryClass",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "?string",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": [
+                        "@return class-string<TenantDirectory>|null"
+                    ]
+                },
+                {
                     "name": "globalRoles",
                     "visibility": "public",
                     "static": false,

@@ -121,7 +121,19 @@ final readonly class DirectoryResolver
 
     public function tenants(): TenantDirectory
     {
-        return new ModelTenantDirectory($this->panel->tenants()->definition());
+        $class = $this->panel->tenants()->directoryClass();
+
+        if ($class === null) {
+            return new ModelTenantDirectory($this->panel->tenants()->definition());
+        }
+
+        $directory = $this->container->make($class);
+
+        if (! $directory instanceof TenantDirectory) {
+            throw new DefinitionException('Tenant directory '.$class.' must implement '.TenantDirectory::class.'.');
+        }
+
+        return $directory;
     }
 
     /**

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AzGuard\Tenancy;
 
+use AzGuard\Contracts\Tenancy\TenantDirectory;
 use AzGuard\Contracts\Tenancy\TenantMembership;
 use AzGuard\Exceptions\Definitions\DefinitionException;
 use AzGuard\Roles\BaseRole;
@@ -18,6 +19,9 @@ final class TenantPolicy
 {
     /** @var list<class-string<BaseRole>> */
     private array $globalRoles = [];
+
+    /** @var class-string<TenantDirectory>|null */
+    private ?string $directory = null;
 
     /** @param TenantMembership|class-string<TenantMembership>|null $membership */
     private function __construct(
@@ -54,6 +58,17 @@ final class TenantPolicy
         return $copy;
     }
 
+    /** @param class-string<TenantDirectory> $directory */
+    public function directory(string $directory): self
+    {
+        $validated = $this->directoryType($directory);
+
+        $copy = clone $this;
+        $copy->directory = $validated;
+
+        return $copy;
+    }
+
     /** @param list<class-string<BaseRole>> $roles */
     public function allowGlobalRoles(array $roles): self
     {
@@ -74,6 +89,16 @@ final class TenantPolicy
     {
         if (! is_a($class, TenantMembership::class, true)) {
             throw new DefinitionException('Tenant membership must implement '.TenantMembership::class.'.');
+        }
+
+        return $class;
+    }
+
+    /** @return class-string<TenantDirectory> */
+    private function directoryType(string $class): string
+    {
+        if (! is_a($class, TenantDirectory::class, true)) {
+            throw new DefinitionException('Tenant directory must implement '.TenantDirectory::class.'.');
         }
 
         return $class;
@@ -101,6 +126,12 @@ final class TenantPolicy
     public function membership(): TenantMembership|string|null
     {
         return $this->membership;
+    }
+
+    /** @return class-string<TenantDirectory>|null */
+    public function directoryClass(): ?string
+    {
+        return $this->directory;
     }
 
     /** @return list<class-string<BaseRole>> */
