@@ -6,6 +6,7 @@ use AzGuard\Audit\AuditPlugin;
 use AzGuard\Audit\AuditServiceProvider;
 use AzGuard\AzGuard;
 use AzGuard\AzGuardServiceProvider;
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Contracts\Plugins\Plugin;
 use AzGuard\DevTools\Internal\Scaffold\StubStore;
@@ -53,6 +54,7 @@ function baselineNamedStorageMigrations(string $command = 'azguard:storage:migra
     $scratch = sys_get_temp_dir().'/azguard-baseline-'.bin2hex(random_bytes(8));
     app()->useDatabasePath($scratch);
     config()->set('azguard.storages.archive', ['connection' => null, 'table_prefix' => 'archive_', 'host_keys' => null]);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(StorageRegistry::class);
 

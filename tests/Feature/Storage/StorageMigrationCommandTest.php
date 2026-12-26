@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use AzGuard\AzGuardServiceProvider;
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Storage\Internal\StorageRegistry;
 use AzGuard\Storage\Schema\StorageSchema;
@@ -21,6 +22,7 @@ it('generates a configured migration once and refuses default and unknown names'
     $scratch = sys_get_temp_dir().'/azguard-migration-'.bin2hex(random_bytes(8));
     app()->useDatabasePath($scratch);
     config()->set('azguard.storages.own', ['connection' => null, 'table_prefix' => 'own_', 'host_keys' => null]);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(StorageRegistry::class);
 

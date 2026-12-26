@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Exceptions\Configuration\InvalidConfigurationException;
 use AzGuard\Exceptions\Definitions\DefinitionException;
@@ -38,6 +39,7 @@ it('rejects source parameters that are a list instead of named values', function
 it('builds a new object on every make and reads the source configuration', function (): void {
     $config = app('config');
     $config->set('azguard.sources', ['ldap' => ['group_attribute' => 'memberOf']]);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->singleton(AzGuardConfig::class, static fn (): AzGuardConfig => AzGuardConfig::fromRepository(app('config')));
 

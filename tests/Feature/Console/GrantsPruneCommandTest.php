@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Events\Changes\GrantExpired;
 use AzGuard\Events\Changes\RoleRevoked;
@@ -66,6 +67,7 @@ it('moves the cut-off back with --before and never forward', function (): void {
 function pruneSchedule(array $schedule): array
 {
     config()->set('azguard.schedule', $schedule);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(Schedule::class);
     // The schedule as the booted provider leaves it; the provider under test adds to the resolved schedule at once.

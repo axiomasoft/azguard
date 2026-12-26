@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use AzGuard\Catalog\Internal\CatalogCache;
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Diagnostics\DoctorFinding;
 use AzGuard\Panels\PanelBuilder;
@@ -74,6 +75,7 @@ it('checks only the selected panels and storages and refuses unknown ones with e
 it('checks a production deployment with --production or in the production environment', function (): void {
     commandPanel();
     config(['azguard.catalog.cache_path' => sys_get_temp_dir().'/azguard-doctor-missing-'.bin2hex(random_bytes(4)).'.php']);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(CatalogCache::class);
     DoctorWorld::panels([TestPanel::class => static fn (PanelBuilder $panel) => $panel->for(User::class)->permissions([OrderPermission::class, DatabaseSource::make()])]);

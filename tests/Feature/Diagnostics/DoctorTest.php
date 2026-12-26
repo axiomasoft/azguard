@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Contracts\Sources\ChecksHealth;
 use AzGuard\Diagnostics\Doctor;
@@ -198,6 +199,7 @@ it('never prints passwords, DSNs or source secrets in findings, details or JSON'
         'azguard.storages' => ['default' => [], 'remote' => ['connection' => 'unreachable']],
         'azguard.sources.ldap' => ['host' => 'ldap.example', 'password' => 'Leak-Ldap-Secret', 'token' => 'Leak-Ldap-Token'],
     ]);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(StorageRegistry::class);
     DoctorWorld::migrate();
@@ -223,6 +225,7 @@ it('never prints passwords, DSNs or source secrets in findings, details or JSON'
 
 it('removes a short password where it stands as a value of its own, not inside other words', function (): void {
     config(['database.connections.secondary.password' => 'pw', 'azguard.sources.ldap' => ['password' => 'pw']]);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     DoctorWorld::migrate();
     doctorPanel(static fn (PanelBuilder $panel) => $panel->doctorChecks([new ProbeCheck('probe.leaky', static fn (): array => [
@@ -237,6 +240,7 @@ it('removes a short password where it stands as a value of its own, not inside o
 
 it('reports a storage whose connection is not configured instead of failing the run', function (): void {
     config(['azguard.storages' => ['default' => [], 'ghost' => ['connection' => 'no_such_connection']]]);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(StorageRegistry::class);
     // A panel whose database source used the storage would not boot; this one stores nothing.

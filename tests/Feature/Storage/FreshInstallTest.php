@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use AzGuard\Audit\AuditPlugin;
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Facades\AzGuard;
 use AzGuard\Kernel\Identity\SubjectRef;
@@ -142,6 +143,7 @@ it('installs the journal of the default storage from the published audit migrati
 
 it('installs a named storage with its journal from the two generators', function (): void {
     config()->set('azguard.storages.ledger', ['connection' => null, 'table_prefix' => 'lgr_', 'host_keys' => null]);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(StorageRegistry::class);
 

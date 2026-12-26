@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Kernel\Decision\AccessRequest;
 use AzGuard\Kernel\Decision\DecisionReason;
@@ -74,6 +75,7 @@ it('decides each subject of a set as a single check does', function (): void {
 
 it('chunks the subjects of a large set and keeps every grant', function (): void {
     config()->set('azguard.decision_sets.max_subjects', DatabaseSource::ASSIGNMENT_SUBJECT_CHUNK + 3);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     $ids = array_map(strval(...), range(1, DatabaseSource::ASSIGNMENT_SUBJECT_CHUNK + 3));
     DatabaseWorld::insert('permission', [DatabaseWorld::row('permission', overrides: ['subject_id' => end($ids)])]);

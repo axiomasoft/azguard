@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use AzGuard\Catalog\Internal\CatalogCache;
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Panels\PanelBuilder;
 use AzGuard\Tests\Fixtures\Crm\CrmWorld;
@@ -22,6 +23,7 @@ afterEach(function (): void {
 it('reports the catalog cache state the doctor warns about: missing, current, stale', function (): void {
     $path = sys_get_temp_dir().'/azguard-about-'.bin2hex(random_bytes(4)).'.php';
     config(['azguard.catalog.cache_path' => $path, 'azguard.catalog.build_id' => 'release-42']);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(CatalogCache::class);
     DoctorWorld::migrate();

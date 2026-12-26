@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Tests\Fixtures\Console\GeneratedApp;
 use Illuminate\Support\Facades\Artisan;
@@ -107,6 +108,7 @@ it('refuses a group that is not a path of names', function (string $group): void
 
 it('uses the folder names of the discovery configuration', function (): void {
     config()->set('azguard.discovery', ['permissions' => 'Rights', 'policies' => 'Rules', 'abilities' => 'Can']);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     Artisan::call('azguard:make:permission', ['panel' => 'Admin', 'group' => 'Orders', '--policy' => true, '--abilities' => true]);
 

@@ -20,6 +20,11 @@ final readonly class AzGuardConfig
 
     private function __construct(private AzGuardOptions $options) {}
 
+    public static function fromOptions(AzGuardOptions $options): self
+    {
+        return new self($options);
+    }
+
     /**
      * @throws InvalidConfigurationException
      */

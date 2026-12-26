@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use AzGuard\Catalog\Internal\CatalogCache;
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Panels\PanelBuilder;
 use AzGuard\Sources\Database\DatabaseSource;
@@ -27,6 +28,7 @@ function buildIdPanel(bool|string $store = false): string
 {
     $path = sys_get_temp_dir().'/azguard-build-id-'.bin2hex(random_bytes(4)).'.php';
     config(['azguard.catalog.cache_path' => $path]);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(CatalogCache::class);
     DoctorWorld::migrate();

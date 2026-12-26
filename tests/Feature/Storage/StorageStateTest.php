@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Exceptions\Storage\StorageMismatchException;
 use AzGuard\Storage\Internal\StorageRegistry;
@@ -23,6 +24,7 @@ it('rejects absent or incompatible storage state before work starts', function (
             $storage->table('storage_state')->update(['schema' => '[]']);
         } elseif ($changed === 'host_keys') {
             config()->set('azguard.storages.default.host_keys', 'uuid');
+            app()->forgetInstance(AzGuardOptions::class);
             app()->forgetInstance(AzGuardConfig::class);
             app()->forgetInstance(StorageRegistry::class);
             $storage = app(StorageRegistry::class)->get('default');

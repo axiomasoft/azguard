@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AzGuard\Tests\Fixtures\Console;
 
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use FilesystemIterator;
 use Illuminate\Contracts\Foundation\Application;
@@ -44,6 +45,7 @@ final class GeneratedApp
         $generated->originalBasePath = $app->basePath();
         $app->setBasePath($generated->root);
         $app->make('config')->set('azguard.scaffold', ['namespace' => $generated->namespace.'\\Guards', 'path' => 'app/Guards']);
+        $app->forgetInstance(AzGuardOptions::class);
         $app->forgetInstance(AzGuardConfig::class);
 
         $prefix = $generated->namespace.'\\';
@@ -72,6 +74,7 @@ final class GeneratedApp
             $this->loader = null;
         }
         $this->app->setBasePath($this->originalBasePath);
+        $this->app->forgetInstance(AzGuardOptions::class);
         $this->app->forgetInstance(AzGuardConfig::class);
         (new Filesystem)->deleteDirectory($this->root);
     }

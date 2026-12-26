@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Kernel\Identity\SubjectRef;
 use AzGuard\Panels\Reads;
@@ -14,6 +15,7 @@ use Illuminate\Database\Events\QueryExecuted;
 
 it('preserves adjacent large subjects in batched grants and subject revision reads and writes', function (string $hostKeys): void {
     config()->set('azguard.storages.default.host_keys', $hostKeys);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(StorageRegistry::class);
     app(StorageSchema::class)->create('default');
