@@ -116,7 +116,7 @@ final readonly class ModelSubjectDirectory implements SubjectDirectory
                 if ($records->count() < $batchSize) {
                     break;
                 }
-                $after = $records->last()?->getKey();
+                $after = $records->last()->getKey();
             }
         }
 

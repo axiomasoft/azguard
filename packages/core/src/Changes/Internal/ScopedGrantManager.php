@@ -20,7 +20,6 @@ use AzGuard\Panels\Panel;
 use AzGuard\Sources\Database\DatabaseSource;
 use AzGuard\Sources\Database\Internal\GrantRows;
 use Carbon\CarbonImmutable;
-use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use Illuminate\Contracts\Container\Container;
 use InvalidArgumentException;
 use JsonException;
@@ -188,12 +187,6 @@ final readonly class ScopedGrantManager implements GrantManager
             return null;
         }
 
-        $config = $this->container->make('config');
-
-        if (! $config instanceof ConfigRepository) {
-            return null;
-        }
-
-        return CacheSigningConfig::secretFromConfig($config);
+        return CacheSigningConfig::secretFromConfig($this->container->make('config'));
     }
 }

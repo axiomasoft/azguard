@@ -110,14 +110,12 @@ final class StorageRegistry
 
     private function databaseFor(Container $container): DatabaseManager
     {
-        foreach ([DatabaseManager::class, 'db'] as $abstract) {
-            if ($container->bound($abstract)) {
-                $database = $container->make($abstract);
+        if ($container->bound(DatabaseManager::class)) {
+            return $container->make(DatabaseManager::class);
+        }
 
-                if ($database instanceof DatabaseManager) {
-                    return $database;
-                }
-            }
+        if ($container->bound('db')) {
+            return $container->make('db');
         }
 
         return $this->database;
