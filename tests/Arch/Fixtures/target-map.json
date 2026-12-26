@@ -11508,6 +11508,54 @@
             "phase": "\u2014",
             "reason": "extract plugin instantiation, ownership checks, and registration from PanelCompiler",
             "used_by": null
+        },
+        {
+            "current": null,
+            "current_path": null,
+            "kind": "class",
+            "lines": 347,
+            "current_marker": null,
+            "owner": "core",
+            "target": "AzGuard\\Authorization\\Internal\\BatchReadCoordinator",
+            "target_path": "packages/core/src/Authorization/Internal/BatchReadCoordinator.php",
+            "marker": "internal",
+            "enum": null,
+            "action": "new",
+            "phase": "\u2014",
+            "reason": "extract batched PDO snapshot grouping and slice storage from ReadAttempt",
+            "used_by": null
+        },
+        {
+            "current": null,
+            "current_path": null,
+            "kind": "class",
+            "lines": 175,
+            "current_marker": null,
+            "owner": "core",
+            "target": "AzGuard\\Authorization\\Internal\\AttemptCacheBuffer",
+            "target_path": "packages/core/src/Authorization/Internal/AttemptCacheBuffer.php",
+            "marker": "internal",
+            "enum": null,
+            "action": "new",
+            "phase": "\u2014",
+            "reason": "extract cache salt, key, memo, and publication buffering from ReadAttempt",
+            "used_by": null
+        },
+        {
+            "current": null,
+            "current_path": null,
+            "kind": "class",
+            "lines": 112,
+            "current_marker": null,
+            "owner": "core",
+            "target": "AzGuard\\Authorization\\Internal\\SelectionCollector",
+            "target_path": "packages/core/src/Authorization/Internal/SelectionCollector.php",
+            "marker": "internal",
+            "enum": null,
+            "action": "new",
+            "phase": "\u2014",
+            "reason": "extract visibility witness validation and budget accounting from ReadAttempt",
+            "used_by": null
         }
     ]
 }
