@@ -7,6 +7,7 @@ namespace AzGuard\Filament\Pages;
 use AzGuard\Diagnostics\Doctor;
 use AzGuard\Diagnostics\DoctorFinding;
 use AzGuard\Diagnostics\Severity;
+use AzGuard\Filament\AzGuardPlugin;
 use AzGuard\Filament\Concerns\AuthorizesPage;
 use Filament\Actions\Action;
 use Filament\Pages\Page;
@@ -38,6 +39,16 @@ final class DoctorPage extends Page
     /** @var list<array{key: string, severity: string, scope: string, message: string, details: array<string, mixed>}> */
     #[Locked]
     public array $findings = [];
+
+    public static function getNavigationGroup(): string|UnitEnum|null
+    {
+        return AzGuardPlugin::resolvedNavigationGroup();
+    }
+
+    public static function getNavigationSort(): ?int
+    {
+        return AzGuardPlugin::resolvedNavigationSort(5);
+    }
 
     public function mount(): void
     {

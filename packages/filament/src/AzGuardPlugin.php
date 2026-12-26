@@ -37,6 +37,8 @@ use Illuminate\Contracts\Config\Repository;
 use Packman\Attributes\Api;
 use Packman\Attributes\Internal;
 use Packman\Filament\Contracts\FilamentPanelPlugin;
+use Throwable;
+use UnitEnum;
 
 /**
  * Connects a Filament panel to a panel of AzGuard.
@@ -87,6 +89,10 @@ final class AzGuardPlugin implements FilamentPanelPlugin
 
     /** @var list<class-string<FilamentFormExtension>|FilamentFormExtension> */
     private array $formExtensions = [];
+
+    private string|UnitEnum|null $navigationGroup = 'AzGuard';
+
+    private ?int $navigationSort = null;
 
     private ?bool $middlewareWithTenancy = null;
 
@@ -263,6 +269,26 @@ final class AzGuardPlugin implements FilamentPanelPlugin
     }
 
     /**
+     * Navigation group for built-in AzGuard Filament resources and pages (`'AzGuard'` by default; `null` ungrouped).
+     */
+    public function navigationGroup(string|UnitEnum|null $group): static
+    {
+        $this->navigationGroup = $group;
+
+        return $this;
+    }
+
+    /**
+     * Base navigation sort order for built-in AzGuard Filament resources and pages.
+     */
+    public function navigationSort(?int $sort): static
+    {
+        $this->navigationSort = $sort;
+
+        return $this;
+    }
+
+    /**
      * @throws InvalidConfigurationException when no guard panel is set
      */
     public function getGuardPanel(): string
@@ -323,6 +349,38 @@ final class AzGuardPlugin implements FilamentPanelPlugin
     public function getFormExtensions(): array
     {
         return $this->formExtensions;
+    }
+
+    public function getNavigationGroup(): string|UnitEnum|null
+    {
+        return $this->navigationGroup;
+    }
+
+    public function getNavigationSort(): ?int
+    {
+        return $this->navigationSort;
+    }
+
+    #[Internal('read by built-in Filament resources and pages')]
+    public static function resolvedNavigationGroup(): string|UnitEnum|null
+    {
+        try {
+            return self::get()->getNavigationGroup();
+        } catch (Throwable) {
+            return 'AzGuard';
+        }
+    }
+
+    #[Internal('read by built-in Filament resources and pages')]
+    public static function resolvedNavigationSort(int $offset = 0): ?int
+    {
+        try {
+            $base = self::get()->getNavigationSort();
+
+            return $base === null ? null : $base + $offset;
+        } catch (Throwable) {
+            return null;
+        }
     }
 
     /**

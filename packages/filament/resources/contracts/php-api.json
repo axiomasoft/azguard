@@ -942,6 +942,26 @@
                     "return": "?array",
                     "doc": []
                 },
+                "getNavigationGroup": {
+                    "visibility": "public",
+                    "static": false,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [],
+                    "return": "string|UnitEnum|null",
+                    "doc": []
+                },
+                "getNavigationSort": {
+                    "visibility": "public",
+                    "static": false,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [],
+                    "return": "?int",
+                    "doc": []
+                },
                 "guardPanel": {
                     "visibility": "public",
                     "static": false,
@@ -1012,6 +1032,46 @@
                         {
                             "name": "panels",
                             "type": "?array",
+                            "by_reference": false,
+                            "variadic": false,
+                            "optional": false,
+                            "default": null,
+                            "flags": 0
+                        }
+                    ],
+                    "return": "static",
+                    "doc": []
+                },
+                "navigationGroup": {
+                    "visibility": "public",
+                    "static": false,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [
+                        {
+                            "name": "group",
+                            "type": "string|UnitEnum|null",
+                            "by_reference": false,
+                            "variadic": false,
+                            "optional": false,
+                            "default": null,
+                            "flags": 0
+                        }
+                    ],
+                    "return": "static",
+                    "doc": []
+                },
+                "navigationSort": {
+                    "visibility": "public",
+                    "static": false,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [
+                        {
+                            "name": "sort",
+                            "type": "?int",
                             "by_reference": false,
                             "variadic": false,
                             "optional": false,
@@ -2079,6 +2139,26 @@
                     "return": "array",
                     "doc": []
                 },
+                "getNavigationGroup": {
+                    "visibility": "public",
+                    "static": true,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [],
+                    "return": "string|UnitEnum|null",
+                    "doc": []
+                },
+                "getNavigationSort": {
+                    "visibility": "public",
+                    "static": true,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [],
+                    "return": "?int",
+                    "doc": []
+                },
                 "mount": {
                     "visibility": "public",
                     "static": false,
@@ -2192,6 +2272,26 @@
             ],
             "doc": [],
             "methods": {
+                "getNavigationGroup": {
+                    "visibility": "public",
+                    "static": true,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [],
+                    "return": "string|UnitEnum|null",
+                    "doc": []
+                },
+                "getNavigationSort": {
+                    "visibility": "public",
+                    "static": true,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [],
+                    "return": "?int",
+                    "doc": []
+                },
                 "mount": {
                     "visibility": "public",
                     "static": false,
@@ -2275,6 +2375,26 @@
             ],
             "doc": [],
             "methods": {
+                "getNavigationGroup": {
+                    "visibility": "public",
+                    "static": true,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [],
+                    "return": "string|UnitEnum|null",
+                    "doc": []
+                },
+                "getNavigationSort": {
+                    "visibility": "public",
+                    "static": true,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [],
+                    "return": "?int",
+                    "doc": []
+                },
                 "getPages": {
                     "visibility": "public",
                     "static": true,
@@ -2368,6 +2488,26 @@
             ],
             "doc": [],
             "methods": {
+                "getNavigationGroup": {
+                    "visibility": "public",
+                    "static": true,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [],
+                    "return": "string|UnitEnum|null",
+                    "doc": []
+                },
+                "getNavigationSort": {
+                    "visibility": "public",
+                    "static": true,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [],
+                    "return": "?int",
+                    "doc": []
+                },
                 "getPages": {
                     "visibility": "public",
                     "static": true,
@@ -2501,6 +2641,26 @@
             ],
             "doc": [],
             "methods": {
+                "getNavigationGroup": {
+                    "visibility": "public",
+                    "static": true,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [],
+                    "return": "string|UnitEnum|null",
+                    "doc": []
+                },
+                "getNavigationSort": {
+                    "visibility": "public",
+                    "static": true,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [],
+                    "return": "?int",
+                    "doc": []
+                },
                 "getPages": {
                     "visibility": "public",
                     "static": true,
@@ -2594,6 +2754,26 @@
             ],
             "doc": [],
             "methods": {
+                "getNavigationGroup": {
+                    "visibility": "public",
+                    "static": true,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [],
+                    "return": "string|UnitEnum|null",
+                    "doc": []
+                },
+                "getNavigationSort": {
+                    "visibility": "public",
+                    "static": true,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [],
+                    "return": "?int",
+                    "doc": []
+                },
                 "getPages": {
                     "visibility": "public",
                     "static": true,
@@ -2809,6 +2989,15 @@
                             "optional": false,
                             "default": null,
                             "flags": 0
+                        },
+                        {
+                            "name": "id",
+                            "type": "?string",
+                            "by_reference": false,
+                            "variadic": false,
+                            "optional": true,
+                            "default": "null",
+                            "flags": 0
                         }
                     ],
                     "return": "self",
@@ -2841,6 +3030,26 @@
                         }
                     ],
                     "return": "iterable",
+                    "doc": []
+                },
+                "withId": {
+                    "visibility": "public",
+                    "static": false,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [
+                        {
+                            "name": "id",
+                            "type": "string",
+                            "by_reference": false,
+                            "variadic": false,
+                            "optional": false,
+                            "default": null,
+                            "flags": 0
+                        }
+                    ],
+                    "return": "self",
                     "doc": []
                 }
             },
