@@ -31,7 +31,22 @@ use Packman\Attributes\Internal;
 use Throwable;
 use UnexpectedValueException;
 
-/** @internal Request/job memo and revision-keyed store of raw authority; never a decision cache. */
+/**
+ * @internal Request/job memo and revision-keyed store of raw authority; never a decision cache.
+ *
+ * @phpstan-type CompiledContributionIndex array{
+ *     super_admin: bool,
+ *     exact_grants: array<string, list<Grant>>,
+ *     exact_orders: array<string, list<int>>,
+ *     wildcard_grants: list<Grant>,
+ *     wildcard_orders: list<int>,
+ *     role_exact: array<string, true>,
+ *     role_wildcards: list<string>,
+ *     built_at: DateTimeImmutable,
+ *     valid_until: ?DateTimeImmutable,
+ *     count: int,
+ * }
+ */
 #[Internal]
 final class PermissionSetCache
 {
@@ -45,6 +60,15 @@ final class PermissionSetCache
 
     /** @var array<string, string> */
     private array $panels = [];
+
+    /** @var array<string, array{index: CompiledContributionIndex, builtAt: DateTimeImmutable, validUntil: ?DateTimeImmutable}> */
+    private array $compiledIndexes = [];
+
+    /** @var array<string, string> */
+    private array $compiledPanels = [];
+
+    /** @var array<string, int> */
+    private array $compiledPanelCounts = [];
 
     private readonly int $maxMemoEntries;
 
@@ -70,6 +94,93 @@ final class PermissionSetCache
             if ($state->panel() === $panel) {
                 unset($this->states[$key]);
             }
+        }
+        foreach ($this->compiledPanels as $key => $id) {
+            if ($id === $panel) {
+                unset($this->compiledIndexes[$key], $this->compiledPanels[$key]);
+            }
+        }
+        unset($this->compiledPanelCounts[$panel]);
+    }
+
+    public function hasValidSet(string $key, DateTimeImmutable $now): bool
+    {
+        return isset($this->sets[$key]) && $this->sets[$key]['validUntil'] > $now;
+    }
+
+    public function setValidUntil(string $key): ?DateTimeImmutable
+    {
+        return $this->sets[$key]['validUntil'] ?? null;
+    }
+
+    public function hasCompiledIndexes(string $panel): bool
+    {
+        return ($this->compiledPanelCounts[$panel] ?? 0) > 0;
+    }
+
+    /** @return CompiledContributionIndex|null */
+    public function compiledIndex(string $key, DateTimeImmutable $now): ?array
+    {
+        $entry = $this->compiledIndexes[$key] ?? null;
+
+        if ($entry === null) {
+            return null;
+        }
+
+        if ($now < $entry['builtAt'] || ($entry['validUntil'] !== null && $entry['validUntil'] <= $now)) {
+            $panel = $this->compiledPanels[$key] ?? null;
+            unset($this->compiledIndexes[$key], $this->compiledPanels[$key]);
+
+            if ($panel !== null) {
+                $this->decrementCompiledPanelCount($panel);
+            }
+
+            return null;
+        }
+
+        return $entry['index'];
+    }
+
+    /** @param CompiledContributionIndex $index */
+    public function rememberCompiledIndex(
+        string $key,
+        array $index,
+        string $panel,
+        DateTimeImmutable $builtAt,
+        ?DateTimeImmutable $validUntil,
+    ): void {
+        if ($this->maxMemoEntries === 0) {
+            return;
+        }
+
+        if (isset($this->compiledPanels[$key])) {
+            $this->decrementCompiledPanelCount($this->compiledPanels[$key]);
+            unset($this->compiledIndexes[$key], $this->compiledPanels[$key]);
+        }
+
+        $this->compiledIndexes[$key] = ['index' => $index, 'builtAt' => $builtAt, 'validUntil' => $validUntil];
+        $this->compiledPanels[$key] = $panel;
+        $this->compiledPanelCounts[$panel] = ($this->compiledPanelCounts[$panel] ?? 0) + 1;
+
+        if (count($this->compiledIndexes) > $this->maxMemoEntries) {
+            $oldest = array_key_first($this->compiledIndexes);
+            $oldestPanel = $this->compiledPanels[$oldest] ?? null;
+            unset($this->compiledIndexes[$oldest], $this->compiledPanels[$oldest]);
+
+            if ($oldestPanel !== null) {
+                $this->decrementCompiledPanelCount($oldestPanel);
+            }
+        }
+    }
+
+    private function decrementCompiledPanelCount(string $panel): void
+    {
+        $remaining = ($this->compiledPanelCounts[$panel] ?? 1) - 1;
+
+        if ($remaining <= 0) {
+            unset($this->compiledPanelCounts[$panel]);
+        } else {
+            $this->compiledPanelCounts[$panel] = $remaining;
         }
     }
 

@@ -19,11 +19,14 @@ use AzGuard\Kernel\Decision\RoleContribution;
 use AzGuard\Kernel\Decision\StateToken;
 use AzGuard\Panels\StateRefresh;
 use AzGuard\Storage\Internal\AuthorityTransaction;
+use DateTimeImmutable;
 use Packman\Attributes\Internal;
 
 /**
  * @internal Manages cache-salt dimensions, permission-set cache keys, request-state memo lookups, and pending
  * cache publications for a single ReadAttempt.
+ *
+ * @phpstan-import-type CompiledContributionIndex from PermissionSetCache
  *
  * @phpstan-type CachePublication array{key: string, source: ProvidesGrants|ProvidesRoleGrants, items: list<Grant|RoleContribution>, context: EvaluationFrame, salt: array<string, string>}
  */
@@ -32,6 +35,9 @@ final class AttemptCacheBuffer
 {
     /** @var array<int|string, CachePublication> */
     private array $pending = [];
+
+    /** @var array{key: string, sourceKeys: list<string>, index: CompiledContributionIndex, panel: string, builtAt: DateTimeImmutable}|null */
+    private ?array $pendingCompiled = null;
 
     public function __construct(private readonly ?PermissionSetCache $cache = null) {}
 
@@ -56,9 +62,16 @@ final class AttemptCacheBuffer
     public function saltDimensions(EvaluationFrame $context): array
     {
         $container = $context->panel()->sourceContainer();
-        $saltProvider = $container->bound(CacheKeySaltProvider::class)
-            ? $container->make(CacheKeySaltProvider::class)
-            : new NullCacheKeySaltProvider;
+
+        if (! $container->bound(CacheKeySaltProvider::class)) {
+            return [];
+        }
+
+        $saltProvider = $container->make(CacheKeySaltProvider::class);
+
+        if ($saltProvider instanceof NullCacheKeySaltProvider) {
+            return [];
+        }
 
         $saltDimensions = [];
         foreach ($saltProvider->saltDimensions($context) as $dimension => $value) {
@@ -141,9 +154,25 @@ final class AttemptCacheBuffer
         }
     }
 
+    /**
+     * @param  list<string>  $sourceKeys
+     * @param  CompiledContributionIndex  $index
+     */
+    public function stageCompiledIndex(string $key, array $sourceKeys, array $index, string $panel, DateTimeImmutable $builtAt): void
+    {
+        $this->pendingCompiled = [
+            'key' => $key,
+            'sourceKeys' => $sourceKeys,
+            'index' => $index,
+            'panel' => $panel,
+            'builtAt' => $builtAt,
+        ];
+    }
+
     public function clearPending(): void
     {
         $this->pending = [];
+        $this->pendingCompiled = null;
     }
 
     /**
@@ -170,6 +199,30 @@ final class AttemptCacheBuffer
             }
         }
 
+        if ($publish && $transaction === null && $this->pendingCompiled !== null && $this->cache !== null) {
+            $pending = $this->pendingCompiled;
+            $validUntil = $pending['index']['valid_until'];
+            $allPresent = true;
+
+            foreach ($pending['sourceKeys'] as $sourceKey) {
+                if (! $this->cache->hasValidSet($sourceKey, $pending['builtAt'])) {
+                    $allPresent = false;
+
+                    break;
+                }
+                $sourceValidUntil = $this->cache->setValidUntil($sourceKey);
+
+                if ($sourceValidUntil !== null && ($validUntil === null || $sourceValidUntil < $validUntil)) {
+                    $validUntil = $sourceValidUntil;
+                }
+            }
+
+            if ($allPresent) {
+                $this->cache->rememberCompiledIndex($pending['key'], $pending['index'], $pending['panel'], $pending['builtAt'], $validUntil);
+            }
+        }
+
         $this->pending = [];
+        $this->pendingCompiled = null;
     }
 }

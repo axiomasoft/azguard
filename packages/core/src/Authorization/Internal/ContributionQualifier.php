@@ -12,7 +12,6 @@ use AzGuard\Kernel\Decision\Grant;
 use AzGuard\Kernel\Decision\RoleContribution;
 use AzGuard\Kernel\Identity\TenantRef;
 use AzGuard\Panels\Panel;
-use AzGuard\Roles\GrantedAutomatically;
 use DateTimeImmutable;
 use Illuminate\Support\Facades\Log;
 use Packman\Attributes\Internal;
@@ -30,8 +29,9 @@ final class ContributionQualifier
         }
 
         $role = $item->role === null ? null : ($catalog->roles()[$item->role->key()] ?? null);
-        $automatic = $item instanceof RoleContribution && $source instanceof EvaluatesAutomaticRoles && $role !== null
-            && is_subclass_of($role['class'], GrantedAutomatically::class);
+        $lookup = $role === null ? null : ($catalog->roleIndex()[$role['key']] ?? null);
+        $automatic = $item instanceof RoleContribution && $source instanceof EvaluatesAutomaticRoles && $lookup !== null
+            && $lookup['is_automatic'];
 
         if ($item->role !== null && ($role === null || (! $role['grantable'] && ! $automatic))) {
             $current = null;
@@ -57,7 +57,7 @@ final class ContributionQualifier
             return [$role, 'global_role_not_allowed'];
         }
 
-        if ($role !== null && ($item->scope->context->isGlobal() ? $role['scope_required'] : ! in_array($item->scope->context->type(), array_column($role['scopes'], 'type'), true))) {
+        if ($role !== null && ($item->scope->context->isGlobal() ? $role['scope_required'] : ! isset($lookup['scope_types'][$item->scope->context->type() ?? '']))) {
             return [$role, 'role_scope_not_accepted'];
         }
 

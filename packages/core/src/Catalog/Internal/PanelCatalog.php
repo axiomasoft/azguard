@@ -41,6 +41,7 @@ use UnitEnum;
  *
  * @phpstan-import-type CompiledRole from RoleCompiler
  *
+ * @phpstan-type RoleLookup array{exact_map: array<string, true>, wildcards: list<string>, scope_types: array<string, true>, is_automatic: bool}
  * @phpstan-type Owner array{source: string, origin: string}
  * @phpstan-type SourceEntry array{id: string, class: string, origin: string}
  * @phpstan-type DefinitionEntry array{local: string, authority: string, label: ?string, group: ?string, description: ?string, case: array{enum: string, name: string}|null, resource_model: class-string<Model>|null, source: string, origin: string}
@@ -85,6 +86,9 @@ final class PanelCatalog implements PermissionCatalog
 
     /** @var list<class-string<BaseRole>>|null */
     private ?array $automaticRoleClasses = null;
+
+    /** @var array<string, RoleLookup>|null */
+    private ?array $roleIndex = null;
 
     /**
      * @param  list<SourceEntry>  $sources
@@ -398,6 +402,48 @@ final class PanelCatalog implements PermissionCatalog
     public function hasAutomaticRoles(): bool
     {
         return $this->automaticRoleClasses() !== [];
+    }
+
+    /**
+     * Lazy-built runtime lookup index for compiled code roles by role key.
+     *
+     * @return array<string, RoleLookup>
+     */
+    public function roleIndex(): array
+    {
+        if ($this->roleIndex !== null) {
+            return $this->roleIndex;
+        }
+
+        $index = [];
+
+        foreach ($this->roles as $key => $role) {
+            $exactMap = [];
+            $wildcards = [];
+
+            foreach ($role['permissions'] as $pattern) {
+                if (str_ends_with($pattern, '*')) {
+                    $wildcards[] = $pattern;
+                } else {
+                    $exactMap[$pattern] = true;
+                }
+            }
+
+            $scopeTypes = [];
+
+            foreach ($role['scopes'] as $scope) {
+                $scopeTypes[$scope['type']] = true;
+            }
+
+            $index[$key] = [
+                'exact_map' => $exactMap,
+                'wildcards' => $wildcards,
+                'scope_types' => $scopeTypes,
+                'is_automatic' => is_subclass_of($role['class'], GrantedAutomatically::class),
+            ];
+        }
+
+        return $this->roleIndex = $index;
     }
 
     /**
