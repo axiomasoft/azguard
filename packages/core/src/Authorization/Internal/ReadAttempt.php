@@ -419,8 +419,12 @@ final class ReadAttempt
                     $state = $this->states[$source->id()] ?? $frame->state();
                     $revision = $this->batch->revision($source->id());
 
-                    if ($cache !== null && ! $this->batch->saltMatches($source->id(), $frame, $salt ?? [])) {
-                        $salt = null;
+                    if ($cache !== null) {
+                        $salt ??= $this->cacheBuffer->saltDimensions($frame->withState($state));
+
+                        if (! $this->batch->saltMatches($source->id(), $frame, $salt)) {
+                            $salt = null;
+                        }
                     }
                 } else {
                     [[$items, $salt], $revision] = $this->fenced($source, function (EvaluationFrame $context) use ($source, $request, $frame, $trace, $cache): array {
