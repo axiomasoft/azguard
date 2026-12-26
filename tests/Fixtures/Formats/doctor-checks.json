@@ -235,7 +235,8 @@
             "finding_ids": {
                 "literal": [
                     "filament.missing_definition",
-                    "filament.stale_definition"
+                    "filament.stale_definition",
+                    "filament.unscoped_manages"
                 ],
                 "uses_key": false
             }

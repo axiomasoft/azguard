@@ -14,6 +14,17 @@ use Throwable;
 #[Internal]
 final class CacheSigningConfig
 {
+    public static function secretFromConfig(Repository $config): ?string
+    {
+        $secret = $config->get('azguard.cache.signing_key');
+
+        if (! is_string($secret) || $secret === '') {
+            $secret = $config->get('app.key');
+        }
+
+        return is_string($secret) ? self::key($secret) : null;
+    }
+
     /** @return array{namespace: string, active: string, keys: array<string, array{key: string, until: ?DateTimeImmutable}>}|null */
     public static function fromConfig(Repository $config): ?array
     {

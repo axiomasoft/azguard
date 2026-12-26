@@ -232,10 +232,21 @@ final class StorageReadSession
     {
         $config = $this->sourceConnection->getConfig();
         $connectionName = $this->sourceConnection->getName() ?? $this->storage->connectionName();
+        $routeConfig = array_intersect_key(
+            is_array($config) ? $config : [],
+            array_flip(['driver', 'database', 'host', 'port', 'unix_socket', 'read', 'write', 'search_path', 'schema', 'prefix']),
+        );
+        ksort($routeConfig, SORT_STRING);
 
-        $identity = [$this->storage->id(), $connectionName, $this->storage->prefix(),
-            $this->storage->hostKeys(), $this->reads->value, json_encode(array_intersect_key(is_array($config) ? $config : [],
-                array_flip(['driver', 'database', 'host', 'port', 'unix_socket', 'read', 'write'])), JSON_THROW_ON_ERROR)];
+        $identity = [
+            $this->storage->id(),
+            $connectionName,
+            $this->storage->prefix(),
+            $this->storage->hostKeys(),
+            $this->reads->value,
+            $this->sourceConnection->getTablePrefix(),
+            json_encode($routeConfig, JSON_THROW_ON_ERROR),
+        ];
 
         if ($this->baselineIdentity !== null) {
             $identity[] = $this->baselineIdentity;

@@ -274,7 +274,9 @@ final readonly class ResourceContextMapping
             return;
         }
         $resource->whereHas($this->relation, static function (Builder $related) use ($context): void {
-            $related->getQuery()->whereIn($related->getModel()->getQualifiedKeyName(), $context->toBase());
+            $related->where(static function (Builder $nested) use ($context): void {
+                $nested->getQuery()->whereIn($nested->getModel()->getQualifiedKeyName(), $context->toBase());
+            });
         });
     }
 

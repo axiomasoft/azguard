@@ -3,18 +3,24 @@
 declare(strict_types=1);
 
 use AzGuard\Context\AssignmentScopePhase;
+use AzGuard\Contracts\Tenancy\TenantMembership;
 use AzGuard\Directories\Internal\DirectoryResolver;
+use AzGuard\Directories\Internal\ModelLookup;
 use AzGuard\Directories\Internal\ModelSubjectDirectory;
 use AzGuard\Exceptions\Definitions\DefinitionException;
 use AzGuard\Kernel\Identity\SubjectRef;
+use AzGuard\Kernel\Identity\TenantRef;
 use AzGuard\Panels\Panel;
 use AzGuard\Panels\PanelBuilder;
+use AzGuard\Tenancy\TenantPolicy;
 use AzGuard\Tests\Feature\Directories\Support\FixtureSubjectDirectory;
 use AzGuard\Tests\Feature\Directories\Support\Lookups;
 use AzGuard\Tests\Feature\Directories\Support\Person;
 use AzGuard\Tests\Feature\Directories\Support\UnsafePerson;
 use AzGuard\Tests\Fixtures\Crm\CrmWorld as World;
+use AzGuard\Tests\Fixtures\Crm\Models\Organization;
 use AzGuard\Tests\Fixtures\Crm\Models\User;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Carbon;
@@ -43,7 +49,20 @@ afterEach(function (): void {
 
 function people(?Closure $configure = null): Panel
 {
-    return World::compile(fn (PanelBuilder $panel) => $configure === null ? $panel->for(model: Person::class) : $configure($panel->for(model: Person::class)));
+    $allMembers = new class implements TenantMembership
+    {
+        public function isMember(SubjectRef $subject, TenantRef $tenant): bool
+        {
+            return true;
+        }
+    };
+
+    return World::compile(function (PanelBuilder $panel) use ($configure, $allMembers): PanelBuilder {
+        $panel = $panel->for(model: Person::class)
+            ->tenants(TenantPolicy::required(Organization::class)->requireMembership($allMembers));
+
+        return $configure === null ? $panel : $configure($panel);
+    });
 }
 
 it('searches subjects by key and by the declared columns and labels them with azguardLabel', function (): void {
@@ -120,11 +139,20 @@ it('works without a selected target and for every phase', function (AssignmentSc
     expect(DirectoryResolver::for($panel, app())->subjects('dir.person')->search('olga', $lookup, 5))->toHaveCount(1);
 })->with([[AssignmentScopePhase::Assignment], [AssignmentScopePhase::Inspection], [AssignmentScopePhase::Revocation]]);
 
-it('refuses search columns that are not plain column names', function (): void {
+it('refuses search columns that are not plain column names or end with a newline', function (): void {
     $panel = World::compile(fn (PanelBuilder $p) => $p->for(model: UnsafePerson::class));
     $lookup = Lookups::make($panel, target: null);
+    $newlineModel = new class extends Model
+    {
+        /** @return list<string> */
+        public static function azguardSearchColumns(): array
+        {
+            return ["name\n"];
+        }
+    };
 
-    expect(fn () => DirectoryResolver::for($panel, app())->subjects('dir.unsafe')->search('x', $lookup, 5))->toThrow(DefinitionException::class);
+    expect(fn () => DirectoryResolver::for($panel, app())->subjects('dir.unsafe')->search('x', $lookup, 5))->toThrow(DefinitionException::class)
+        ->and(fn () => ModelLookup::searchColumns($newlineModel))->toThrow(DefinitionException::class);
 });
 
 it('keeps a custom subject directory declared with for() and selects the default for the others', function (): void {
@@ -144,4 +172,81 @@ it('refuses a subject directory class that does not implement the contract', fun
     $panel = World::compile(fn (PanelBuilder $p) => $p->for(model: User::class, directory: stdClass::class));
 
     expect(fn () => DirectoryResolver::for($panel, app())->subjects())->toThrow(DefinitionException::class);
+});
+
+it('filters subjects by tenant membership in TenantMode::Required panels for both search and describe', function (): void {
+    $crm = World::compile();
+    $org1 = Lookups::make($crm, tenant: 1, target: null);
+    $org2 = Lookups::make($crm, tenant: 2, target: null);
+    $crmDirectory = DirectoryResolver::for($crm, app())->subjects('crm.user');
+
+    expect(array_map(fn ($o) => $o->subject->id(), $crmDirectory->search('', $org1, 10)))->toBe(['1', '2', '3'])
+        ->and(array_map(fn ($o) => $o->subject->id(), $crmDirectory->search('', $org2, 10)))->toBe(['1'])
+        ->and($crmDirectory->describe(SubjectRef::of('crm.user', 4), $org1))->toBeNull()
+        ->and($crmDirectory->describe(SubjectRef::of('crm.user', 2), $org2))->toBeNull()
+        ->and($crmDirectory->describe(SubjectRef::of('crm.user', 1), $org2)?->label)->toBe('1');
+
+    $membership = new class implements TenantMembership
+    {
+        public function isMember(SubjectRef $subject, TenantRef $tenant): bool
+        {
+            return match ($tenant->id()) {
+                '1' => in_array($subject->id(), ['1', '12'], true),
+                '2' => in_array($subject->id(), ['2', '3'], true),
+                default => false,
+            };
+        }
+    };
+
+    $panel = people(fn (PanelBuilder $p): PanelBuilder => $p->tenants(
+        TenantPolicy::required(Organization::class)->requireMembership($membership),
+    ));
+
+    $lookupTenantA = Lookups::make($panel, tenant: 1, target: null);
+    $lookupTenantB = Lookups::make($panel, tenant: 2, target: null);
+    $directory = DirectoryResolver::for($panel, app())->subjects('dir.person');
+
+    expect(array_map(fn ($o) => $o->subject->id(), $directory->search('', $lookupTenantA, 10)))->toBe(['1', '12'])
+        ->and(array_map(fn ($o) => $o->subject->id(), $directory->search('', $lookupTenantB, 10)))->toBe(['2', '3'])
+        ->and($directory->describe(SubjectRef::of('dir.person', 1), $lookupTenantA)?->label)->toBe('Ольга <olga@example.test>')
+        ->and($directory->describe(SubjectRef::of('dir.person', 2), $lookupTenantA))->toBeNull()
+        ->and($directory->describe(SubjectRef::of('dir.person', 1), $lookupTenantB))->toBeNull();
+});
+
+it('paginates across non-member rows to fill the requested limit while honoring the scan budget', function (): void {
+    Person::query()->delete();
+    for ($id = 1; $id <= 8; $id++) {
+        Person::query()->insert(['id' => $id, 'name' => 'Person '.$id, 'email' => 'p'.$id.'@example.test']);
+    }
+
+    $checked = [];
+    $membership = new class($checked) implements TenantMembership
+    {
+        /** @param list<string> $checked */
+        public function __construct(private array &$checked) {}
+
+        public function isMember(SubjectRef $subject, TenantRef $tenant): bool
+        {
+            $this->checked[] = $subject->id();
+
+            return $tenant->id() === '1' && in_array($subject->id(), ['6', '7', '8'], true);
+        }
+    };
+
+    $panel = people(fn (PanelBuilder $p): PanelBuilder => $p->tenants(
+        TenantPolicy::required(Organization::class)->requireMembership($membership),
+    ));
+    $lookupTenantA = Lookups::make($panel, tenant: 1, target: null);
+
+    $directory = new ModelSubjectDirectory([Person::class], app(), chunk: 2, maxScan: 10);
+    $results = $directory->search('', $lookupTenantA, 2);
+
+    expect(array_map(fn ($o) => $o->subject->id(), $results))->toBe(['6', '7'])
+        ->and($checked)->toBe(['1', '2', '3', '4', '5', '6', '7']);
+
+    $checked = [];
+    $bounded = new ModelSubjectDirectory([Person::class], app(), chunk: 2, maxScan: 4);
+
+    expect($bounded->search('', $lookupTenantA, 2))->toBe([])
+        ->and($checked)->toBe(['1', '2', '3', '4']);
 });

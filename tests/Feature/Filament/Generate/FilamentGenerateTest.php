@@ -324,3 +324,32 @@ it('writes valid PHP for two widgets of one basename, importing the second under
         ->and($source)->toContain('use '.KeyedSalesWidget::class.' as KeyedSalesWidget;')
         ->and($source)->toContain('#[ForFilament(KeyedSalesWidget::class)]', '#[ForFilament(SalesWidget::class)]');
 });
+
+it('warns in production when a Filament panel leaves manages=null across multiple writable panels', function (): void {
+    runGenerate(['--only' => ['resources', 'widgets']]);
+    FilamentFixture::$doctorChecks = [FilamentDefinitionsCheck::class];
+    FilamentFixture::$guardPermissions = generatedEnums($this->generated);
+    FilamentFixture::$pages = [ProbePage::class];
+    FilamentFixture::$manages = null;
+    $this->bootFilament();
+
+    $doctor = app(Doctor::class);
+    $production = array_values(array_filter(
+        $doctor->run($doctor->context(panels: ['admin'], production: true)),
+        static fn (DoctorFinding $finding): bool => str_starts_with($finding->key, 'filament.'),
+    ));
+
+    expect(array_map(static fn (DoctorFinding $finding): string => $finding->key, $production))
+        ->toBe(['filament.unscoped_manages'])
+        ->and($production[0]->severity->value)->toBe('warning');
+
+    FilamentFixture::$manages = ['admin'];
+    $this->bootFilament();
+    $scopedDoctor = app(Doctor::class);
+    $scoped = array_values(array_filter(
+        $scopedDoctor->run($scopedDoctor->context(panels: ['admin'], production: true)),
+        static fn (DoctorFinding $finding): bool => str_starts_with($finding->key, 'filament.'),
+    ));
+
+    expect($scoped)->toBe([]);
+});

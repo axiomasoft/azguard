@@ -326,7 +326,7 @@ final readonly class QueryScopeDirectory implements AssignmentScopeDirectory
         }
 
         foreach ($columns as $column) {
-            if (! is_string($column) || preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $column) !== 1) {
+            if (! is_string($column) || preg_match('/\A[A-Za-z_][A-Za-z0-9_]*\z/', $column) !== 1) {
                 throw new DefinitionException($model::class.'::azguardSearchColumns() must list plain column names, got '.json_encode($column).'.');
             }
         }

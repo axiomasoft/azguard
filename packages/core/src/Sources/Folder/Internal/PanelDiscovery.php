@@ -67,15 +67,45 @@ final class PanelDiscovery
 
         if ($configured !== null) {
             foreach ($configured['source']->folderNames() as $key => $value) {
-                if (is_string($value) && $value !== '') {
-                    $names[$key] = trim($value, '/');
+                if ($value !== null) {
+                    $names[$key] = self::validateFolder($key, $value);
                 }
             }
+        }
+
+        foreach ($names as $key => $value) {
+            $names[$key] = self::validateFolder($key, $value);
         }
 
         self::separate($recipe->panelId(), $names['permissions'], $names['policies']);
 
         return $names;
+    }
+
+    /**
+     * Validates a relative discovery folder path against strict identifier segments.
+     *
+     * @throws InvalidConfigurationException
+     */
+    public static function validateFolder(string $key, string $value): string
+    {
+        if ($value === '' || str_contains($value, "\0") || str_contains($value, '\\') || str_starts_with($value, '/')) {
+            throw new InvalidConfigurationException('Discovery folder "'.$key.'" must be a relative folder of identifier segments, got '.json_encode($value).'.');
+        }
+
+        $folder = trim($value, '/');
+
+        if ($folder === '') {
+            throw new InvalidConfigurationException('Discovery folder "'.$key.'" must be a relative folder of identifier segments, got '.json_encode($value).'.');
+        }
+
+        foreach (explode('/', $folder) as $segment) {
+            if (preg_match('/\A[A-Za-z_][A-Za-z0-9_]*\z/', $segment) !== 1) {
+                throw new InvalidConfigurationException('Discovery folder "'.$key.'" must be a relative folder of identifier segments, got '.json_encode($value).'.');
+            }
+        }
+
+        return $folder;
     }
 
     /**
@@ -146,19 +176,20 @@ final class PanelDiscovery
                 $directory = $root['path'].'/'.$names[$kind];
                 $recursive = $kind === 'permissions' || $kind === 'policies';
 
-                foreach (PhpFileScanner::phpFiles($directory, $recursive) as $file) {
+                foreach (PhpFileScanner::phpFiles($directory, $recursive, $root['path']) as $file) {
                     $files[$file] = hash('sha256', (string) file_get_contents($file));
                     $classes[] = ['root' => $root, 'kind' => $kind, 'file' => $file];
                 }
             }
 
-            foreach (PhpFileScanner::phpFiles($root['path'].'/Sources', false) as $file) {
+            foreach (PhpFileScanner::phpFiles($root['path'].'/Sources', false, $root['path']) as $file) {
                 $files[$file] = hash('sha256', (string) file_get_contents($file));
                 $sources[] = $file;
             }
 
             if ($root['origin'] === PanelRecipe::PROVIDER) {
-                foreach (PhpFileScanner::phpFiles(dirname($root['path']).'/'.$names['shared'].'/Sources', false) as $file) {
+                $sharedRoot = dirname($root['path']);
+                foreach (PhpFileScanner::phpFiles($sharedRoot.'/'.$names['shared'].'/Sources', false, $sharedRoot) as $file) {
                     $files[$file] = hash('sha256', (string) file_get_contents($file));
                     $sources[] = $file;
                 }

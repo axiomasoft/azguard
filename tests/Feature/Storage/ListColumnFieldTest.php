@@ -4,10 +4,16 @@ declare(strict_types=1);
 
 use AzGuard\Changes\ChangeStatus;
 use AzGuard\Exceptions\Changes\InvalidChangeFieldsException;
+use AzGuard\Panels\Internal\PanelRegistry;
 use AzGuard\Panels\Panel;
 use AzGuard\Panels\PanelBuilder;
 use AzGuard\Schema\Field;
 use AzGuard\Schema\FieldTarget;
+use AzGuard\Sources\Database\Internal\LockedReads;
+use AzGuard\Storage\Internal\GrantFields;
+use AzGuard\Storage\Internal\StorageMutation;
+use AzGuard\Storage\Internal\StoredSchema;
+use AzGuard\Storage\Models\RoleGrant;
 use AzGuard\Tests\Fixtures\Changes\ChangeWorld as W;
 use AzGuard\Tests\Fixtures\Crm\CrmWorld;
 use Illuminate\Database\Schema\Blueprint;
@@ -80,3 +86,41 @@ it('refuses a map and a bad element, and writes nothing', function (array $tags)
     'a gap in the keys' => [[0 => 'finance', 2 => 'sales']],
     'an element that is not a string' => [[['nested']]],
 ]);
+
+it('rejects deeply nested JSON payloads in StoredSchema, GrantFields list columns, and LockedReads permission meta', function (): void {
+    $deep4 = '[[[["too-deep"]]]]';
+    $deep18 = str_repeat('[', 18).'1'.str_repeat(']', 18);
+
+    expect(fn () => StoredSchema::decoded((object) ['schema' => $deep4]))
+        ->toThrow(JsonException::class);
+
+    $panel = listColumnPanel();
+    $fields = GrantFields::for(
+        CrmWorld::storage(),
+        FieldTarget::RoleGrant,
+        RoleGrant::class,
+        [Field::string('tags')->multiple()],
+    );
+
+    expect(fn () => $fields->canonical(['columns' => ['tags' => $deep4], 'meta' => []]))
+        ->toThrow(JsonException::class);
+
+    $storage = CrmWorld::storage();
+    $registry = app(PanelRegistry::class);
+
+    expect(fn () => $storage->mutate('crm', static function (StorageMutation $mutation) use ($storage, $panel, $registry, $deep18): void {
+        $reads = new LockedReads($storage, $mutation, $panel, $registry, [], true);
+        $reads->actionRecord((object) [
+            'id' => 1,
+            'panel' => 'crm',
+            'tenant_key' => 'crm.organization:1',
+            'name' => 'clients.custom',
+            'label' => 'Custom',
+            'group' => null,
+            'description' => null,
+            'meta' => $deep18,
+            'created_at' => '2026-10-06 12:00:00',
+            'updated_at' => '2026-10-06 12:00:00',
+        ]);
+    }))->toThrow(JsonException::class);
+});

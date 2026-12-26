@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use AzGuard\Filament\Authorization\AzGuardFilamentSurfaceGate;
+use AzGuard\Filament\AzGuardPlugin;
 use AzGuard\Panels\Reads;
 use AzGuard\Tests\Fixtures\Filament\BootsFilament;
 use AzGuard\Tests\Fixtures\Filament\Exports\OrderExporter;
@@ -191,3 +192,14 @@ it('preserves AzGuardFilamentSurfaceGate, azguardRelationAbility, and canExport 
         Container::setInstance($original);
     }
 })->with(['Packman first' => true, 'Packman last' => false]);
+
+it('fails closed in canExport when an enforced plugin has no guard_panel and allows export when enforcement is disabled', function (): void {
+    $gate = new AzGuardFilamentSurfaceGate;
+    $enforced = app(AzGuardPlugin::class);
+    $unenforced = app(AzGuardPlugin::class)->enforce(false);
+
+    expect($enforced->isEnforced())->toBeTrue()
+        ->and($gate->canExport($enforced))->toBeFalse()
+        ->and($unenforced->isEnforced())->toBeFalse()
+        ->and($gate->canExport($unenforced))->toBeTrue();
+});

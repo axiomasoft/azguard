@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use AzGuard\Changes\GrantDetails;
+use AzGuard\Contracts\Tenancy\TenantMembership;
 use AzGuard\Exceptions\Changes\StaleSelectionException;
 use AzGuard\Facades\AzGuard;
 use AzGuard\Filament\Internal\Editors\GrantEditor;
@@ -12,6 +13,7 @@ use AzGuard\Kernel\Identity\ActorRef;
 use AzGuard\Kernel\Identity\SubjectRef;
 use AzGuard\Kernel\Identity\TenantRef;
 use AzGuard\Tests\Fixtures\Filament\GrantWorld;
+use AzGuard\Tests\Fixtures\Filament\Guards\TeamMembership;
 use AzGuard\Tests\Fixtures\Filament\Models\User;
 use Filament\Actions\Testing\TestAction;
 use Filament\Forms\Components\Select;
@@ -404,4 +406,25 @@ it('finds the subject model of a lookup only by its exact key, never by a coerce
         ->and($editor->lookup(SubjectRef::of('user', '2abc'))->user)->toBeNull()
         ->and($queries)->toBe(0)
         ->and($editor->lookup(SubjectRef::of('user', '2'))->user?->getKey())->toBe(2);
+});
+
+it('excludes subjects outside the active tenant from GrantEditor searchSubjects and subjectLabel', function (): void {
+    GrantWorld::editor();
+    app()->instance(TeamMembership::class, new class implements TenantMembership
+    {
+        public function isMember(SubjectRef $subject, TenantRef $tenant): bool
+        {
+            return match ($tenant->id()) {
+                '7' => $subject->id() === '1',
+                '8' => $subject->id() === '2',
+                default => false,
+            };
+        }
+    });
+
+    $team7Editor = GrantEditor::of(AzGuard::panel('teams')->inTenant(TenantRef::of('team', 7)), 'role');
+
+    expect(array_keys($team7Editor->searchSubjects('')))->toBe(['user:1'])
+        ->and($team7Editor->subjectLabel('user:1'))->not->toBeNull()
+        ->and($team7Editor->subjectLabel('user:2'))->toBeNull();
 });

@@ -273,7 +273,14 @@ final class AzGuard
     /** The panel of the request, otherwise the default panel. */
     private function scopePanel(): ?Panel
     {
-        $current = $this->currentPanel();
+        $currentPanel = $this->container()->make(CurrentPanel::class);
+        $rejected = $currentPanel->rejected();
+
+        if ($rejected !== null) {
+            return $this->container()->make(PanelRegistry::class)->get($rejected);
+        }
+
+        $current = $currentPanel->get();
 
         if ($current !== null) {
             return $current;

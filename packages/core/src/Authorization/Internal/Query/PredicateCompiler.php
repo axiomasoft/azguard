@@ -45,7 +45,7 @@ final class PredicateCompiler
             throw new DefinitionException('Exact predicates cannot constrain every arm of a UNION query.');
         }
         foreach (self::wheres($effective->getQuery()) as $where) {
-            if (str_starts_with(self::part($where, 'boolean'), 'or')) {
+            if (! self::isConjunction(self::part($where, 'boolean'))) {
                 throw new DefinitionException('Group host OR conditions before applying exact predicates.');
             }
         }
@@ -83,7 +83,7 @@ final class PredicateCompiler
                     $constant = strtolower(self::part($constraint, 'type')) === 'raw'
                         && in_array($constraint['sql'] ?? null, ['1 = 0', '1 = 1'], true);
 
-                    if (str_starts_with(strtolower(self::part($constraint, 'boolean')), 'or')
+                    if (! self::isConjunction(self::part($constraint, 'boolean'))
                         || (! $constant && $this->mayCarryOr($constraint))) {
                         throw new DefinitionException('Group native relation OR and raw conditions before applying exact predicates.');
                     }
@@ -132,6 +132,13 @@ final class PredicateCompiler
         return Narrow::string($where[$name] ?? '', 'where '.$name);
     }
 
+    private static function isConjunction(string $boolean): bool
+    {
+        $normalized = preg_replace('/\s+/', ' ', strtolower(trim($boolean)));
+
+        return is_string($normalized) && in_array($normalized, ['and', 'and not'], true);
+    }
+
     /** @param array<string, mixed> $where */
     private function mayCarryOr(array $where): bool
     {
@@ -139,7 +146,13 @@ final class PredicateCompiler
             return true;
         }
 
-        return array_any(['column', 'first', 'second', 'value'], fn (string $part): bool => ($where[$part] ?? null) instanceof Expression);
+        if (array_any(['column', 'first', 'second', 'value'], fn (string $part): bool => ($where[$part] ?? null) instanceof Expression)) {
+            return true;
+        }
+
+        $values = $where['values'] ?? null;
+
+        return is_array($values) && array_any($values, static fn (mixed $value): bool => $value instanceof Expression);
     }
 
     /**

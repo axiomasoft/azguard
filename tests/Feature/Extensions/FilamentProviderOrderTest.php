@@ -85,9 +85,11 @@ it('keeps the AzGuard surface gate in both discovery orders after compiling all 
         $gate = $app->make(FilamentSurfaceGate::class);
         $app->register(PackmanFilamentServiceProvider::class, force: true);
         $plugin = $app->make(AzGuardPlugin::class);
+        $unenforced = $app->make(AzGuardPlugin::class)->enforce(false);
         expect($app->make(FilamentSurfaceGate::class))->toBe($gate)
             ->and($gate->resolveRelationAbility(ManagedProductsRelationManager::class, $plugin))->toBe('manage_products')
-            ->and($gate->canExport($plugin))->toBeTrue();
+            ->and($gate->canExport($plugin))->toBeFalse()
+            ->and($gate->canExport($unenforced))->toBeTrue();
     } finally {
         Facade::clearResolvedInstances();
         Facade::setFacadeApplication($original);

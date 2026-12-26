@@ -11764,6 +11764,22 @@
             "phase": "\u2014",
             "reason": "extract runtime resource, page, widget, and visibility authorization from FilamentContext",
             "used_by": null
+        },
+        {
+            "current": null,
+            "current_path": null,
+            "kind": "class",
+            "lines": 139,
+            "current_marker": null,
+            "owner": "core",
+            "target": "AzGuard\\Changes\\PreventPrivilegeEscalation",
+            "target_path": "packages/core/src/Changes/PreventPrivilegeEscalation.php",
+            "marker": "Api",
+            "enum": null,
+            "action": "new",
+            "phase": "\u2014",
+            "reason": "opt-in anti-escalation change pipe preventing non-super-admin privilege escalation",
+            "used_by": null
         }
     ]
 }

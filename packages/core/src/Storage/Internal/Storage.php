@@ -55,6 +55,8 @@ final class Storage
 
     private ?Connection $pinnedConnection = null;
 
+    private const int MAX_CHECKED_CONNECTIONS = 128;
+
     /** @var array<string, true> */
     private array $checkedConnections = [];
 
@@ -522,27 +524,77 @@ final class Storage
     private function assertSchema(?Connection $connection = null): void
     {
         $connection ??= $this->connection();
-        $name = $connection->getName() ?? '';
+        $fingerprint = $this->connectionFingerprint($connection);
 
-        if ($name !== '' && isset($this->checkedConnections[$name])) {
+        if ($fingerprint !== null && isset($this->checkedConnections[$fingerprint])) {
             return;
         }
 
         if ($this->transactionInitializer !== null && $connection->transactionLevel() === 0) {
             $this->readSession(Reads::Primary)->ensureSchema();
+            $fingerprint ??= $this->connectionFingerprint($connection);
 
-            if ($name !== '') {
-                $this->checkedConnections[$name] = true;
+            if ($fingerprint !== null) {
+                $this->markConnectionChecked($fingerprint);
             }
 
             return;
         }
 
         $this->verifySchema($connection);
+        $fingerprint ??= $this->connectionFingerprint($connection);
 
-        if ($name !== '') {
-            $this->checkedConnections[$name] = true;
+        if ($fingerprint !== null) {
+            $this->markConnectionChecked($fingerprint);
         }
+    }
+
+    private function connectionFingerprint(Connection $connection): ?string
+    {
+        $name = $connection->getName() ?? '';
+
+        if ($name === '') {
+            return null;
+        }
+
+        $config = $connection->getConfig();
+        $filtered = is_array($config)
+            ? array_intersect_key($config, array_flip(['driver', 'host', 'port', 'unix_socket', 'database', 'search_path', 'schema', 'prefix']))
+            : [];
+        ksort($filtered, SORT_STRING);
+
+        $parts = [
+            $name,
+            $connection->getDriverName(),
+            $connection->getDatabaseName(),
+            $connection->getTablePrefix(),
+            json_encode($filtered, JSON_THROW_ON_ERROR),
+        ];
+
+        if ($connection->getDriverName() === 'sqlite' && $connection->getDatabaseName() === ':memory:') {
+            $pdo = $connection->getRawPdo();
+
+            if (! $pdo instanceof PDO) {
+                return null;
+            }
+
+            $parts[] = (string) spl_object_id($pdo);
+        }
+
+        return IdentityCodec::digest($parts);
+    }
+
+    private function markConnectionChecked(string $fingerprint): void
+    {
+        if (isset($this->checkedConnections[$fingerprint])) {
+            return;
+        }
+
+        if (count($this->checkedConnections) >= self::MAX_CHECKED_CONNECTIONS) {
+            array_shift($this->checkedConnections);
+        }
+
+        $this->checkedConnections[$fingerprint] = true;
     }
 
     /**

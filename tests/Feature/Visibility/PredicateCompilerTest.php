@@ -62,10 +62,18 @@ class PredicateResource extends Model
         return $this->project()->where(fn (Builder $query) => $query->whereRaw('active = ? or active = ?', [true, false]));
     }
 
+    public static string $relationBoolean = 'OR';
+
     /** @return BelongsTo<PredicateProject, $this> */
     public function orProject(): BelongsTo
     {
         return $this->project()->where('active', true)->orWhere('active', false);
+    }
+
+    /** @return BelongsTo<PredicateProject, $this> */
+    public function nonConjunctiveProject(): BelongsTo
+    {
+        return $this->project()->where('active', true)->where('active', '=', false, self::$relationBoolean);
     }
 
     /** @return BelongsTo<PredicateScopedProject, $this> */
@@ -359,4 +367,65 @@ it('ORs complete typed contribution branches without mixing witness conditions',
     $branch = fn (Grant $grant): P => P::branch($grant, P::all(P::eq('city', $grant->fields()['city']), P::gte('score', $grant->fields()['minimum'])));
     expect(predicateIds(P::any($branch($first), $branch($second))))->toBe([4])
         ->and(predicateIds(P::all(P::eq('tenant_id', 1), P::any($branch($first), $branch($second)))))->toBe([]);
+});
+
+it('rejects ungrouped non-conjunctive host booleans regardless of case or whitespace', function (string $boolean): void {
+    $query = PredicateResource::query()->where('tenant_id', 1)->where('city', '=', 'Paris', $boolean);
+    $sql = $query->toSql();
+    $bindings = $query->getBindings();
+
+    expect(fn () => (new PredicateCompiler)->constrain($query, P::deny()))
+        ->toThrow(DefinitionException::class)
+        ->and($query->toSql())->toBe($sql)
+        ->and($query->getBindings())->toBe($bindings);
+})->with(['OR', 'Or', ' or', 'xor', 'XOR', 'or not']);
+
+it('rejects non-conjunctive booleans inside correlated whereHas queries', function (string $boolean): void {
+    $query = PredicateResource::query()->whereHas('project', function (Builder $related) use ($boolean): void {
+        $related->where('active', true)->where('active', '=', false, $boolean);
+    });
+    $sql = $query->toSql();
+    $bindings = $query->getBindings();
+
+    expect(fn () => (new PredicateCompiler)->constrain($query, P::deny()))
+        ->toThrow(DefinitionException::class)
+        ->and($query->toSql())->toBe($sql)
+        ->and($query->getBindings())->toBe($bindings);
+})->with(['OR', 'Or', 'XOR']);
+
+it('rejects non-conjunctive booleans inside native relation constraints', function (string $boolean): void {
+    PredicateResource::$relationBoolean = $boolean;
+    $query = PredicateResource::query()->where('tenant_id', 1);
+    $sql = $query->toSql();
+    $bindings = $query->getBindings();
+
+    expect(fn () => (new PredicateCompiler)->constrain($query, P::exists('nonConjunctiveProject', P::deny())))
+        ->toThrow(DefinitionException::class)
+        ->and($query->toSql())->toBe($sql)
+        ->and($query->getBindings())->toBe($bindings);
+})->with(['OR', 'Or', ' or', 'xor', 'XOR', 'or not']);
+
+it('isolates host whereIn and whereBetween expressions inside a nested group', function (): void {
+    $inQuery = PredicateResource::query()->whereIn('score', [10, DB::raw('20) or (1 = 1')]);
+    $constrainedIn = (new PredicateCompiler)->constrain($inQuery, P::deny());
+
+    expect($constrainedIn->getQuery()->wheres)->toHaveCount(2)
+        ->and($constrainedIn->getQuery()->wheres[0]['type'])->toBe('Nested')
+        ->and($constrainedIn->pluck('id')->all())->toBe([]);
+
+    $betweenQuery = PredicateResource::query()->whereBetween('score', [10, DB::raw('20 or 1 = 1')]);
+    $constrainedBetween = (new PredicateCompiler)->constrain($betweenQuery, P::deny());
+
+    expect($constrainedBetween->getQuery()->wheres)->toHaveCount(2)
+        ->and($constrainedBetween->getQuery()->wheres[0]['type'])->toBe('Nested')
+        ->and($constrainedBetween->pluck('id')->all())->toBe([]);
+});
+
+it('rejects correlated whereHas with whereIn raw expression values', function (): void {
+    $query = PredicateResource::query()->whereHas('project', function (Builder $related): void {
+        $related->whereIn('id', [1, DB::raw('2) or (1 = 1')]);
+    });
+
+    expect(fn () => (new PredicateCompiler)->constrain($query, P::deny()))
+        ->toThrow(DefinitionException::class);
 });
