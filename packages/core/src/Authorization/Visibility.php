@@ -21,6 +21,7 @@ use AzGuard\Contracts\Scopes\MapsAssignmentScope;
 use AzGuard\Contracts\Scopes\ProvidesAccessScope;
 use AzGuard\Contracts\Scopes\ProvidesAssignmentScope;
 use AzGuard\Contracts\Scopes\QueryableAssignmentScopeDefinition;
+use AzGuard\Contracts\Tenancy\MapsTenant;
 use AzGuard\Contracts\Tenancy\TenantMembership;
 use AzGuard\Exceptions\Authorization\ConsistencyException;
 use AzGuard\Exceptions\Authorization\VisibilityNotSupportedException;
@@ -111,6 +112,7 @@ final readonly class Visibility
         $definition = $catalog->get($request->permission());
         $compiler = new PredicateCompiler;
         $mapping = $this->mapping($query, $frame, $compiler);
+        $tenantPredicate = $this->tenantPredicate($query, $frame);
         $contributions = $definition->authority === PermissionAuthority::Grants ? $sourceRead->selections($request, $frame, $mapping?->definition->type()) : [];
         $frame = $sourceRead->consumedFrame($frame);
         $compiler->constrain($query, P::pass());
@@ -119,6 +121,10 @@ final readonly class Visibility
 
         if ($mapping !== null) {
             $mapping->constrain($group, $mapping->query($request, $frame, true));
+        }
+
+        if ($tenantPredicate !== null) {
+            $compiler->constrain($group, $tenantPredicate);
         }
         // Tenant membership is one fixed subject/tenant input for the entire operation.
         $declared = $panel->tenants()->membership();
@@ -284,9 +290,18 @@ final readonly class Visibility
     {
         $panel = $frame->panel();
         $model = $query->getModel();
+        $hasResourceScope = $this->hasResourceScope($panel, $model);
 
         if (($panel->scopeDeclaration()->mode ?? AssignmentScopeMode::None) === AssignmentScopeMode::None) {
-            if ($panel->tenants()->mode() !== TenantMode::None || $model instanceof ProvidesAccessScope || $model instanceof ProvidesAssignmentScope || $panel->resourceScopes() !== []) {
+            if ($panel->tenants()->mode() === TenantMode::Required) {
+                if (! $model instanceof MapsTenant || $model instanceof ProvidesAssignmentScope || $hasResourceScope) {
+                    throw new VisibilityNotSupportedException('resource_owner_adapter');
+                }
+
+                return null;
+            }
+
+            if ($model instanceof ProvidesAccessScope || $model instanceof ProvidesAssignmentScope || $hasResourceScope) {
                 throw new VisibilityNotSupportedException('resource_owner_adapter');
             }
 
@@ -295,7 +310,7 @@ final readonly class Visibility
 
         if (! $model instanceof MapsAssignmentScope
             || ($panel->tenants()->mode() === TenantMode::Required ? ! $model instanceof ProvidesAccessScope : ! $model instanceof ProvidesAssignmentScope)
-            || $panel->resourceScopes() !== []) {
+            || $hasResourceScope) {
             throw new VisibilityNotSupportedException('resource_context_mapping');
         }
         $type = $model->azguardContextType();
@@ -307,6 +322,51 @@ final readonly class Visibility
         }
 
         return new ResourceContextMapping($query, $definition, $model->azguardContextRelation(), $this->container, $compiler);
+    }
+
+    /** @param Builder<*> $query */
+    private function tenantPredicate(Builder $query, EvaluationFrame $frame): ?P
+    {
+        $panel = $frame->panel();
+
+        if (($panel->scopeDeclaration()->mode ?? AssignmentScopeMode::None) !== AssignmentScopeMode::None
+            || $panel->tenants()->mode() !== TenantMode::Required) {
+            return null;
+        }
+
+        $model = $query->getModel();
+
+        if (! $model instanceof MapsTenant) {
+            return null;
+        }
+
+        $tenant = $frame->scope()->tenant;
+        $tenantId = $tenant->id();
+        $definition = $panel->tenants()->definition();
+
+        if ($tenant->isGlobal() || $tenantId === null || $definition === null) {
+            return P::deny();
+        }
+
+        $tenantModelClass = $definition->model();
+        $tenantModel = new $tenantModelClass;
+
+        if (! ModelKey::canHold($tenantModel, $tenantId)) {
+            return P::deny();
+        }
+
+        $column = $model->azguardTenantColumn();
+
+        if ($column === '') {
+            throw new VisibilityNotSupportedException('resource_owner_adapter');
+        }
+
+        return P::eq($column, $tenantModel->getKeyType() === 'int' ? (int) $tenantId : $tenantId);
+    }
+
+    private function hasResourceScope(Panel $panel, Model $model): bool
+    {
+        return array_any(array_keys($panel->resourceScopes()), static fn (string $class): bool => $model instanceof $class);
     }
 
     private function predicate(mixed $component, AccessRequest $request, EvaluationFrame $frame, string $type, Grant|RoleContribution|null $contribution = null): P
@@ -378,6 +438,12 @@ final readonly class Visibility
 
             if ($mapping !== null) {
                 $mapping->constrain($candidate, $mapping->query($request, $frame, false, false));
+            }
+        } elseif ($candidate->getModel() instanceof MapsTenant && ! $this->hasResourceScope($panel, $candidate->getModel())) {
+            $tenantPredicate = $this->tenantPredicate($candidate, $frame);
+
+            if ($tenantPredicate !== null) {
+                (new PredicateCompiler)->constrain($candidate, $tenantPredicate);
             }
         }
         $candidate->getQuery()->limit($limit + 1);

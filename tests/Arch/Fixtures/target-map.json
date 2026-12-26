@@ -11780,6 +11780,22 @@
             "phase": "\u2014",
             "reason": "opt-in anti-escalation change pipe preventing non-super-admin privilege escalation",
             "used_by": null
+        },
+        {
+            "current": null,
+            "current_path": null,
+            "kind": "interface",
+            "lines": 18,
+            "current_marker": null,
+            "owner": "core",
+            "target": "AzGuard\\Contracts\\Tenancy\\MapsTenant",
+            "target_path": "packages/core/src/Contracts/Tenancy/MapsTenant.php",
+            "marker": "Spi(Implement)",
+            "enum": null,
+            "action": "new",
+            "phase": "\u2014",
+            "reason": "opt-in tenant column mapping SPI for exact SQL visibility on multi-tenant panels without assignment scopes",
+            "used_by": null
         }
     ]
 }

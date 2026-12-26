@@ -8643,6 +8643,35 @@
             "enum_cases": [],
             "spi_kind": "implement"
         },
+        "AzGuard\\Contracts\\Tenancy\\MapsTenant": {
+            "kind": "interface",
+            "layer": "spi",
+            "since": "1.0",
+            "final": false,
+            "readonly": false,
+            "abstract": false,
+            "extends": [],
+            "implements": [],
+            "uses": [],
+            "doc": [],
+            "methods": {
+                "azguardTenantColumn": {
+                    "visibility": "public",
+                    "static": false,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [],
+                    "return": "string",
+                    "doc": []
+                }
+            },
+            "properties": {},
+            "constants": [],
+            "enum_backing": null,
+            "enum_cases": [],
+            "spi_kind": "implement"
+        },
         "AzGuard\\Contracts\\Tenancy\\TenantDirectory": {
             "kind": "interface",
             "layer": "spi",
