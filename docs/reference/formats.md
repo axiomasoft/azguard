@@ -111,7 +111,7 @@ contract.
 | `storage.migrated` | error | A storage is unreachable or lacks tables of the AzGuard migrations |
 | `storage.sqlite` | warning | SQLite settings that break snapshot reads |
 | `membership.configured` | error / warning | A tenant or assignment-scope panel requires a membership that is not configured, or inherits roles without one |
-| `filament.definitions` | error / warning | `filament.missing_definition`: a Filament panel checks a permission no enum defines; `filament.stale_definition`: an enum defines permissions no Filament panel uses |
+| `filament.definitions` | error / warning | `filament.missing_definition`: a Filament panel checks a permission no enum defines; `filament.stale_definition`: an enum defines permissions no Filament panel uses; `filament.unscoped_manages`: a Filament panel in production has `manages=null` while multiple writable AzGuard panels are registered |
 | `scopes.membership` | error / warning | The membership check of the scopes module; its findings carry the id `membership.configured` |
 
 ## Source capability declarations (2.0)

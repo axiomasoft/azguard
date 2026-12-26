@@ -2288,6 +2288,55 @@
             "enum_backing": null,
             "enum_cases": []
         },
+        "AzGuard\\Changes\\PreventPrivilegeEscalation": {
+            "kind": "class",
+            "layer": "api",
+            "since": "1.0",
+            "final": true,
+            "readonly": true,
+            "abstract": false,
+            "extends": [],
+            "implements": [
+                "AzGuard\\Contracts\\Changes\\ChangePipe"
+            ],
+            "uses": [],
+            "doc": [],
+            "methods": {
+                "handle": {
+                    "visibility": "public",
+                    "static": false,
+                    "final": false,
+                    "abstract": false,
+                    "by_reference": false,
+                    "parameters": [
+                        {
+                            "name": "change",
+                            "type": "AzGuard\\Changes\\Change",
+                            "by_reference": false,
+                            "variadic": false,
+                            "optional": false,
+                            "default": null,
+                            "flags": 0
+                        },
+                        {
+                            "name": "next",
+                            "type": "Closure",
+                            "by_reference": false,
+                            "variadic": false,
+                            "optional": false,
+                            "default": null,
+                            "flags": 0
+                        }
+                    ],
+                    "return": "AzGuard\\Changes\\ChangeResult",
+                    "doc": []
+                }
+            },
+            "properties": {},
+            "constants": [],
+            "enum_backing": null,
+            "enum_cases": []
+        },
         "AzGuard\\Concerns\\Subjects\\HasAzGuard": {
             "kind": "trait",
             "layer": "api",
