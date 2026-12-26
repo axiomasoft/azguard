@@ -9,7 +9,6 @@ use AzGuard\Catalog\PermissionDefinition;
 use AzGuard\Changes\GrantRecord;
 use AzGuard\Changes\PermissionRecord;
 use AzGuard\Exceptions\Authorization\InvalidSourceContributionException;
-use AzGuard\Kernel\Decision\PermissionAuthority;
 use AzGuard\Kernel\Decision\StateToken;
 use AzGuard\Kernel\Identity\AccessScope;
 use AzGuard\Kernel\Identity\AssignmentScopeRef;
@@ -95,17 +94,13 @@ final class LockedReads
         if (! $this->dynamic) {
             return $catalog;
         }
-        $model = $this->storage->model('permission', $this->models['permission'] ?? null);
-        $definitions = [];
-        foreach ($this->mutation->table('permissions')->where('panel', $this->panel->id())->where('tenant_key', $tenant->key())->get() as $row) {
-            $permission = $model->newFromBuilder(Narrow::row($row));
-
-            if (! $permission instanceof Permission || $permission->panel() !== $this->panel->id() || ! $permission->tenantRef()->equals($tenant)) {
-                throw new InvalidSourceContributionException('Dynamic permission identity differs from its query.');
-            }
-            $definitions[] = new PermissionDefinition(local: $permission->permissionKey()->local(), authority: PermissionAuthority::Grants,
-                label: $permission->displayText('label'), group: $permission->displayText('group'), description: $permission->displayText('description'));
-        }
+        $definitions = GrantRows::permissionDefinitions(
+            $this->storage,
+            $this->panel,
+            $tenant,
+            $this->mutation->table('permissions')->where('panel', $this->panel->id())->where('tenant_key', $tenant->key())->get(),
+            $this->models['permission'] ?? null,
+        );
 
         return $catalog->withDynamic($added === null ? $definitions : [...$definitions, $added]);
     }
@@ -224,12 +219,13 @@ final class LockedReads
     /** A stored grant by id inside the panel, tenant and origin; a foreign id is not found. */
     public function find(string $id, TenantRef $tenant, string $origin): ?GrantRecord
     {
-        if (preg_match('/\A(role|permission):([1-9][0-9]{0,18})\z/', $id, $parts) !== 1 || (string) (int) $parts[2] !== $parts[2]) {
+        $parsed = GrantRows::parseGrantId($id);
+
+        if ($parsed === null) {
             return null;
         }
-        /** @var 'role'|'permission' $kind */
-        $kind = $parts[1];
-        $row = $this->partition($kind, $tenant, $origin)->where('id', (int) $parts[2])->first();
+        [$kind, $rowId] = $parsed;
+        $row = $this->partition($kind, $tenant, $origin)->where('id', $rowId)->first();
 
         return $row === null ? null : $this->record($kind, $row);
     }

@@ -28,6 +28,7 @@ use ReflectionNamedType;
 use ReflectionParameter;
 use ReflectionType;
 use ReflectionUnionType;
+use Throwable;
 use UnexpectedValueException;
 
 /**
@@ -47,6 +48,49 @@ final class ScopeConfiguration
     public static function adapters(Panel $panel): array
     {
         return $panel->options(ScopesOptions::class)->adapters ?? [];
+    }
+
+    public static function resolveMembership(Panel $panel, Container $container): ?AssignmentScopeMembership
+    {
+        $declared = self::membership($panel);
+
+        if ($declared === null) {
+            return null;
+        }
+        $membership = is_string($declared) ? $container->make($declared) : $declared;
+
+        if (! $membership instanceof AssignmentScopeMembership) {
+            throw new DefinitionException('Scope membership resolver did not return '.AssignmentScopeMembership::class.'.');
+        }
+
+        return $membership;
+    }
+
+    /**
+     * @param  (Closure(): Throwable)|null  $onInvalid
+     */
+    public static function resolveAdapter(Panel $panel, string $type, Container $container, ?Closure $onInvalid = null): ?AssignmentScopeAccessAdapter
+    {
+        $declared = self::adapters($panel)[$type] ?? null;
+
+        return $declared === null ? null : self::resolveAdapterInstance($declared, $container, $onInvalid);
+    }
+
+    /**
+     * @param  AssignmentScopeAccessAdapter|class-string<AssignmentScopeAccessAdapter>  $declared
+     * @param  (Closure(): Throwable)|null  $onInvalid
+     */
+    public static function resolveAdapterInstance(AssignmentScopeAccessAdapter|string $declared, Container $container, ?Closure $onInvalid = null): AssignmentScopeAccessAdapter
+    {
+        $adapter = is_string($declared) ? $container->make($declared) : $declared;
+
+        if (! $adapter instanceof AssignmentScopeAccessAdapter) {
+            throw $onInvalid !== null
+                ? $onInvalid()
+                : new DefinitionException('Scope adapter resolver did not return '.AssignmentScopeAccessAdapter::class.'.');
+        }
+
+        return $adapter;
     }
 
     public static function filters(AssignmentScopeDefinition $definition, ?Container $container): void

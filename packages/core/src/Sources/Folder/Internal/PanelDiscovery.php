@@ -12,20 +12,14 @@ use AzGuard\Exceptions\Definitions\DefinitionException;
 use AzGuard\Exceptions\Definitions\DuplicatePolicyBindingException;
 use AzGuard\Exceptions\Definitions\InvalidPolicyStructureException;
 use AzGuard\Panels\Internal\PanelRecipe;
-use AzGuard\Policies\Decides;
-use AzGuard\Policies\PolicyFor;
+use AzGuard\Policies\Internal\PolicyAttributeReader;
 use AzGuard\Roles\BaseRole;
 use AzGuard\Sources\Folder\FolderSource;
 use BackedEnum;
-use FilesystemIterator;
 use Illuminate\Contracts\Container\Container;
 use Packman\Attributes\Internal;
-use RecursiveDirectoryIterator;
-use RecursiveIteratorIterator;
 use ReflectionClass;
 use ReflectionEnum;
-use ReflectionMethod;
-use SplFileInfo;
 use UnitEnum;
 
 /**
@@ -152,19 +146,19 @@ final class PanelDiscovery
                 $directory = $root['path'].'/'.$names[$kind];
                 $recursive = $kind === 'permissions' || $kind === 'policies';
 
-                foreach (self::phpFiles($directory, $recursive) as $file) {
+                foreach (PhpFileScanner::phpFiles($directory, $recursive) as $file) {
                     $files[$file] = hash('sha256', (string) file_get_contents($file));
                     $classes[] = ['root' => $root, 'kind' => $kind, 'file' => $file];
                 }
             }
 
-            foreach (self::phpFiles($root['path'].'/Sources', false) as $file) {
+            foreach (PhpFileScanner::phpFiles($root['path'].'/Sources', false) as $file) {
                 $files[$file] = hash('sha256', (string) file_get_contents($file));
                 $sources[] = $file;
             }
 
             if ($root['origin'] === PanelRecipe::PROVIDER) {
-                foreach (self::phpFiles(dirname($root['path']).'/'.$names['shared'].'/Sources', false) as $file) {
+                foreach (PhpFileScanner::phpFiles(dirname($root['path']).'/'.$names['shared'].'/Sources', false) as $file) {
                     $files[$file] = hash('sha256', (string) file_get_contents($file));
                     $sources[] = $file;
                 }
@@ -194,13 +188,13 @@ final class PanelDiscovery
         $roles = $roleOrigins = $scopes = $definitions = $granted = [];
 
         foreach ($collected['classes'] as ['root' => $root, 'kind' => $kind, 'file' => $file]) {
-            $resolved = self::classIn($file, $root['path'], $root['namespace']);
+            $resolved = PhpFileScanner::classIn($file, $root['path'], $root['namespace']);
 
             if ($resolved === null) {
                 continue;
             }
 
-            $group = self::group($file, $root['path'].'/'.$names[$kind]);
+            $group = PhpFileScanner::group($file, $root['path'].'/'.$names[$kind]);
             $key = $root['origin']."\0".$root['path']."\0".$group;
 
             if ($kind === 'permissions' && $resolved['kind'] === 'enum') {
@@ -222,7 +216,7 @@ final class PanelDiscovery
             }
 
             if ($kind === 'policies' && $resolved['kind'] === 'class') {
-                $policyFor = self::policyFor($resolved['class'], $panel);
+                $policyFor = PolicyAttributeReader::policyFor($resolved['class'], $panel);
                 $policies[$key][] = [
                     'class' => $resolved['class'], 'path' => $file, 'group' => $group, 'origin' => $root['origin'], 'for' => $policyFor,
                 ];
@@ -242,7 +236,7 @@ final class PanelDiscovery
         $sourceClasses = [];
 
         foreach ($collected['sources'] as $file) {
-            $resolved = self::classIn($file, dirname($file), null);
+            $resolved = PhpFileScanner::classIn($file, dirname($file), null);
 
             if ($resolved === null || $resolved['kind'] !== 'class') {
                 continue;
@@ -344,40 +338,34 @@ final class PanelDiscovery
         $class = $policy['class'];
         $seen = [];
 
-        foreach (new ReflectionClass($class)->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
-            if ($method->isStatic() || $method->getDeclaringClass()->getName() !== $class || str_starts_with($method->getName(), '__')) {
-                continue;
+        foreach (PolicyAttributeReader::decides($class, ownOnly: true) as ['method' => $methodName, 'permission' => $permission]) {
+            $target = self::target($permission, $enum, $class, $methodName, $policy['path']);
+            $local = $target['local'];
+
+            if (isset($seen[$local])) {
+                throw new InvalidPolicyStructureException(
+                    $class.'::'.$seen[$local].' and '.$class.'::'.$methodName.' both decide "'.$local
+                    .'": one permission is decided by one method ('.$policy['path'].').',
+                );
             }
 
-            foreach ($method->getAttributes(Decides::class) as $attribute) {
-                $target = self::target($attribute->newInstance(), $enum, $class, $method->getName(), $policy['path']);
-                $local = $target['local'];
+            $seen[$local] = $methodName;
+            $owner = $bound[$local] ?? null;
 
-                if (isset($seen[$local])) {
-                    throw new InvalidPolicyStructureException(
-                        $class.'::'.$seen[$local].' and '.$class.'::'.$method->getName().' both decide "'.$local
-                        .'": one permission is decided by one method ('.$policy['path'].').',
-                    );
-                }
-
-                $seen[$local] = $method->getName();
-                $owner = $bound[$local] ?? null;
-
-                if ($owner !== null) {
-                    throw new DuplicatePolicyBindingException(
-                        'Permission "'.$local.'" of panel "'.$panel.'" is bound to '.$owner.' and to '.$class
-                        .' ('.$policy['origin'].', '.$policy['path'].'): bind a permission to one policy.',
-                    );
-                }
-
-                $bound[$local] = $class;
-                $bindings[] = [
-                    'permission' => $target['stored'],
-                    'policy' => $class,
-                    'method' => $method->getName(),
-                    'roots' => [$policy['origin']],
-                ];
+            if ($owner !== null) {
+                throw new DuplicatePolicyBindingException(
+                    'Permission "'.$local.'" of panel "'.$panel.'" is bound to '.$owner.' and to '.$class
+                    .' ('.$policy['origin'].', '.$policy['path'].'): bind a permission to one policy.',
+                );
             }
+
+            $bound[$local] = $class;
+            $bindings[] = [
+                'permission' => $target['stored'],
+                'policy' => $class,
+                'method' => $methodName,
+                'roots' => [$policy['origin']],
+            ];
         }
     }
 
@@ -387,10 +375,8 @@ final class PanelDiscovery
      * @throws InvalidPolicyStructureException
      * @throws DefinitionException
      */
-    private static function target(Decides $decides, ?string $enum, string $class, string $method, string $path): array
+    private static function target(UnitEnum|string $permission, ?string $enum, string $class, string $method, string $path): array
     {
-        $permission = $decides->permission;
-
         if ($permission instanceof UnitEnum) {
             if (! $permission instanceof BackedEnum || ! is_string($permission->value)) {
                 throw new DefinitionException($class.'::'.$method.' decides '.$permission::class.', which is not a string-backed case.');
@@ -419,253 +405,15 @@ final class PanelDiscovery
             );
         }
 
-        foreach (new ReflectionEnum($enum)->getCases() as $case) {
-            if ($case->getBackingValue() === $permission) {
-                return ['local' => $permission, 'stored' => ['enum' => $enum, 'name' => $case->getName()]];
-            }
+        $caseName = PolicyAttributeReader::enumCaseName($enum, $permission);
+
+        if ($caseName !== null) {
+            return ['local' => $permission, 'stored' => ['enum' => $enum, 'name' => $caseName]];
         }
 
         throw new InvalidPolicyStructureException(
             $class.'::'.$method.' decides '.json_encode($permission).', which is not a case of '.$enum.' ('.$path.').',
         );
-    }
-
-    /**
-     * @param  class-string  $class
-     *
-     * @throws DefinitionException
-     */
-    private static function policyFor(string $class, string $panel): ?string
-    {
-        $attributes = new ReflectionClass($class)->getAttributes(PolicyFor::class);
-
-        if ($attributes === []) {
-            return null;
-        }
-
-        $enum = $attributes[0]->newInstance()->permissions;
-
-        if (! enum_exists($enum) || ! is_subclass_of($enum, BackedEnum::class) || new ReflectionEnum($enum)->getBackingType()?->getName() !== 'string') {
-            throw new DefinitionException(
-                'Panel "'.$panel.'": '.$class.' declares #[PolicyFor] for '.json_encode($enum).', which is not a string-backed permission enum.',
-            );
-        }
-
-        return $enum;
-    }
-
-    /**
-     * @return array{class: class-string, kind: string}|null
-     */
-    private static function classIn(string $file, string $rootPath, ?string $namespace): ?array
-    {
-        $declared = self::declared($file);
-
-        if ($declared === null || $declared['abstract'] || $declared['kind'] === 'interface' || $declared['kind'] === 'trait') {
-            return null;
-        }
-
-        if ($declared['short'] !== basename($file, '.php')) {
-            return null;
-        }
-
-        $relative = substr($file, strlen(rtrim($rootPath, '/')) + 1);
-        $relativeName = str_replace('/', '\\', substr($relative, 0, -4));
-        $relativeNamespace = str_replace('/', '\\', trim(dirname(str_replace('\\', '/', $relative)), '/'));
-        $relativeNamespace = $relativeNamespace === '.' ? '' : $relativeNamespace;
-
-        if ($namespace === null) {
-            $matches = $relativeNamespace === ''
-                || $declared['namespace'] === $relativeNamespace
-                || str_ends_with($declared['namespace'], '\\'.$relativeNamespace);
-            $class = $matches ? $declared['fqcn'] : null;
-        } else {
-            $expected = trim($namespace.'\\'.$relativeName, '\\');
-            $class = $declared['fqcn'] === $expected ? $expected : null;
-        }
-
-        if ($class === null || ! class_exists($class)) {
-            return null;
-        }
-
-        $reflection = new ReflectionClass($class);
-        $reflectionFile = $reflection->getFileName();
-
-        if ($reflection->isAbstract() || $reflectionFile === false || realpath($reflectionFile) !== realpath($file)) {
-            return null;
-        }
-
-        return ['class' => $class, 'kind' => $reflection->isEnum() ? 'enum' : 'class'];
-    }
-
-    /**
-     * @return array{namespace: string, short: string, fqcn: string, abstract: bool, kind: string}|null
-     */
-    private static function declared(string $file): ?array
-    {
-        $tokens = token_get_all((string) file_get_contents($file));
-        $namespace = '';
-        $abstract = false;
-
-        foreach ($tokens as $index => $token) {
-            if (! is_array($token)) {
-                continue;
-            }
-
-            if ($token[0] === T_NAMESPACE) {
-                $namespace = self::qualified($tokens, $index);
-            }
-
-            if ($token[0] === T_ABSTRACT) {
-                $abstract = true;
-            }
-
-            if (! in_array($token[0], [T_CLASS, T_INTERFACE, T_TRAIT, T_ENUM], true)) {
-                continue;
-            }
-
-            $previous = self::previous($tokens, $index);
-
-            if (is_array($previous) && $previous[0] === T_NEW) {
-                continue;
-            }
-
-            $name = self::nextName($tokens, $index);
-
-            if ($name === null) {
-                continue;
-            }
-
-            return [
-                'namespace' => $namespace,
-                'short' => $name,
-                'fqcn' => $namespace === '' ? $name : $namespace.'\\'.$name,
-                'abstract' => $abstract,
-                'kind' => match ($token[0]) {
-                    T_INTERFACE => 'interface',
-                    T_TRAIT => 'trait',
-                    T_ENUM => 'enum',
-                    default => 'class',
-                },
-            ];
-        }
-
-        return null;
-    }
-
-    /**
-     * @param  list<array<int, int|string>|string>  $tokens
-     */
-    private static function qualified(array $tokens, int $index): string
-    {
-        $name = '';
-
-        for ($cursor = $index + 1, $count = count($tokens); $cursor < $count; $cursor++) {
-            $token = $tokens[$cursor];
-
-            if ($token === ';' || $token === '{') {
-                break;
-            }
-
-            if (is_array($token) && in_array($token[0], [T_STRING, T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED], true)) {
-                $name .= ltrim((string) $token[1], '\\');
-            }
-
-            if ($token === '\\') {
-                $name .= '\\';
-            }
-        }
-
-        return trim($name, '\\');
-    }
-
-    /**
-     * @param  list<array<int, int|string>|string>  $tokens
-     */
-    private static function nextName(array $tokens, int $index): ?string
-    {
-        for ($cursor = $index + 1, $count = count($tokens); $cursor < $count; $cursor++) {
-            $token = $tokens[$cursor];
-
-            if (is_array($token) && $token[0] === T_STRING) {
-                return (string) $token[1];
-            }
-
-            if (is_array($token) && $token[0] === T_WHITESPACE) {
-                continue;
-            }
-
-            return null;
-        }
-
-        return null;
-    }
-
-    /**
-     * @param  array<int, array{0: int, 1: string, 2: int}|string>  $tokens  as token_get_all() returns them
-     * @return array{0: int, 1: string, 2: int}|string|null
-     */
-    private static function previous(array $tokens, int $index): array|string|null
-    {
-        for ($cursor = $index - 1; $cursor >= 0; $cursor--) {
-            $token = $tokens[$cursor];
-
-            if (is_array($token) && in_array($token[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) {
-                continue;
-            }
-
-            return $token;
-        }
-
-        return null;
-    }
-
-    private static function group(string $file, string $directory): string
-    {
-        $relative = substr($file, strlen(rtrim($directory, '/')) + 1);
-        $group = trim(str_replace('\\', '/', dirname($relative)), '/');
-
-        return $group === '.' ? '' : $group;
-    }
-
-    /**
-     * @return list<string>
-     */
-    private static function phpFiles(string $directory, bool $recursive): array
-    {
-        if (! is_dir($directory)) {
-            return [];
-        }
-
-        $files = [];
-
-        if (! $recursive) {
-            $matched = glob(rtrim($directory, '/').'/*.php');
-            foreach ($matched === false ? [] : $matched as $file) {
-                if (is_file($file)) {
-                    $files[] = $file;
-                }
-            }
-        } else {
-            $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($directory, FilesystemIterator::SKIP_DOTS));
-
-            foreach ($iterator as $file) {
-                if ($file instanceof SplFileInfo && $file->isFile() && $file->getExtension() === 'php') {
-                    $files[] = $file->getPathname();
-                }
-            }
-        }
-
-        $resolved = [];
-
-        foreach ($files as $file) {
-            $path = realpath($file);
-            $resolved[] = $path === false ? $file : $path;
-        }
-
-        sort($resolved, SORT_STRING);
-
-        return $resolved;
     }
 
     /**

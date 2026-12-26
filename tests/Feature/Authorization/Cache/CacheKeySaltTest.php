@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use AzGuard\Authorization\Internal\Cache\PermissionSetCache;
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Contracts\Authorization\EvaluationContext;
 use AzGuard\Contracts\CacheKeySaltProvider;
@@ -80,6 +81,7 @@ it('canonicalizes salt dimensions with length-prefixed framing and prevents deli
 it('invalidates cached permission sets on salt change while remaining compatible with serializable_classes false', function (): void {
     config()->set('cache.serializable_classes', false);
     config()->set('azguard.cache.salt_provider', TestMutableSaltProvider::class);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetScopedInstances();
 

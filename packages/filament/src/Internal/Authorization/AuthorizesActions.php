@@ -26,15 +26,19 @@ use Filament\Actions\RestoreBulkAction;
 use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Resources\Resource as FilamentResource;
+use Filament\Support\Components\ComponentManager;
+use Filament\Support\Components\Contracts\ScopedComponentManager;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Widgets\Widget;
 use Illuminate\Auth\Access\Response;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Livewire\ImplicitlyBoundMethod;
 use Packman\Attributes\Internal;
 use ReflectionFunction;
 use ReflectionProperty;
 use Throwable;
+use WeakMap;
 
 /**
  * Default checks for custom actions, and a fresh check before a bulk callback can consume selected records or keys.
@@ -100,22 +104,95 @@ final class AuthorizesActions
             $resource = FilamentContext::resourceOf($livewire);
 
             if ($context?->enforced() !== true || ($resource !== null && $context->excludes('resources', $resource))) {
-                $filament = $livewire instanceof HasActions ? $livewire->getDefaultActionIndividualRecordAuthorizationResponseResolver($action) : null;
-                $response = $filament === null ? null : $filament($record);
-
-                return $response instanceof Response ? $response : Response::allow();
+                return self::defaultIndividualRecordResponse($action, $livewire, $record) ?? Response::allow();
             }
 
             if ($resource !== null && self::changesRelation($action)) {
                 return self::relation($action, $livewire, $resource);
             }
 
-            if ($resource === null && $livewire instanceof Widget && $context->excludes('widgets', $livewire::class)) {
+            if (self::allowsUnresolvedRecord($context, $resource, $livewire)) {
                 return Response::allow();
             }
 
             return $resource === null ? Response::deny() : FilamentGate::resource($resource, self::exports($action) ? 'view' : self::ability($action), $record);
         });
+    }
+
+    /**
+     * Inside a Filament panel with the plugin, a bulk action that deletes, force-deletes or restores decides every
+     * selected record, and the records offered to attach or associate are the ones the user may view.
+     */
+    public static function authorizeRecordsOfActions(): void
+    {
+        /** @var WeakMap<ScopedComponentManager, true>|null $configured */
+        static $configured = null;
+        $configured ??= new WeakMap;
+        $manager = ComponentManager::resolve();
+
+        if (isset($configured[$manager])) {
+            return;
+        }
+        $configured[$manager] = true;
+
+        BulkAction::configureUsing(static function (BulkAction $action): void {
+            $ability = match (true) {
+                $action instanceof DeleteBulkAction => 'delete',
+                $action instanceof ForceDeleteBulkAction => 'force_delete',
+                $action instanceof RestoreBulkAction => 'restore',
+                default => null,
+            };
+
+            if ($ability === null) {
+                return;
+            }
+            $action->fetchSelectedRecords()->authorizeIndividualRecords(static function (Model $record) use ($action, $ability): Response {
+                $context = FilamentContext::serving();
+                $livewire = $action->getLivewire();
+                $resource = $context === null ? null : FilamentContext::resourceOf($livewire);
+
+                if ($context !== null && $resource !== null && ! $context->excludes('resources', $resource)) {
+                    return FilamentGate::resource($resource, $ability, $record);
+                }
+
+                $response = self::defaultIndividualRecordResponse($action, $livewire, $record);
+
+                if ($response !== null) {
+                    return $response;
+                }
+
+                return self::allowsUnresolvedRecord($context, $resource, $livewire) ? Response::allow() : Response::deny();
+            });
+        });
+
+        $visible = static function (AttachAction|AssociateAction $action): void {
+            $action->recordSelectOptionsQuery(static function (Builder $query) use ($action): Builder {
+                $context = FilamentContext::serving();
+                $resource = FilamentContext::resourceOf($action->getLivewire());
+
+                return $context?->enforced() !== true || $resource === null || $context->excludes('resources', $resource)
+                    ? $query
+                    : FilamentGate::visible($resource, $query);
+            });
+        };
+        AttachAction::configureUsing($visible);
+        AssociateAction::configureUsing($visible);
+    }
+
+    private static function defaultIndividualRecordResponse(BulkAction $action, mixed $livewire, Model $record): ?Response
+    {
+        $filament = $livewire instanceof HasActions ? $livewire->getDefaultActionIndividualRecordAuthorizationResponseResolver($action) : null;
+        $response = $filament === null ? null : $filament($record);
+
+        return $response instanceof Response ? $response : null;
+    }
+
+    /** @param class-string<FilamentResource>|null $resource */
+    private static function allowsUnresolvedRecord(?FilamentContext $context, ?string $resource, mixed $livewire): bool
+    {
+        return $context?->enforced() !== true
+            || ($resource !== null && $context->excludes('resources', $resource))
+            || ($resource === null && $livewire instanceof Widget && $context->excludes('widgets', $livewire::class));
     }
 
     public function __invoke(object $action): void

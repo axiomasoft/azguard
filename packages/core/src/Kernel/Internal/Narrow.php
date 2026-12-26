@@ -102,6 +102,17 @@ final class Narrow
         return $value instanceof $class ? $value : throw self::unexpected($what, $class, $value);
     }
 
+    /**
+     * Re-types an extension-supplied iterable as untrusted mixed values so static analysis keeps runtime checks alive.
+     *
+     * @param  iterable<mixed>  $values
+     * @return iterable<mixed>
+     */
+    public static function iterable(iterable $values): iterable
+    {
+        return $values;
+    }
+
     private static function unexpected(string $what, string $expected, mixed $value): UnexpectedValueException
     {
         return new UnexpectedValueException($what.' must be '.$expected.', got '.get_debug_type($value).'.');

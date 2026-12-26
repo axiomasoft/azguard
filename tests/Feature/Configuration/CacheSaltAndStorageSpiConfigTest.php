@@ -87,6 +87,7 @@ it('rejects non-existent class names and wrong interface implementations at runt
     ]))->toThrow(InvalidConfiguration::class);
 
     config()->set('azguard.cache.salt_provider', stdClass::class);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetScopedInstances();
     expect(fn () => app(CacheKeySaltProvider::class))->toThrow(InvalidConfigurationException::class);

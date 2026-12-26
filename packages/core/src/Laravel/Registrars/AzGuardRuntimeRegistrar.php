@@ -19,11 +19,11 @@ use AzGuard\Contracts\Panels\PanelRegistry as PanelRegistryContract;
 use AzGuard\Contracts\Storage\TransactionContextInitializer;
 use AzGuard\Events\Internal\EventObservers;
 use AzGuard\Exceptions\Configuration\InvalidConfigurationException;
-use AzGuard\Exceptions\Definitions\PanelNotResolvedException;
 use AzGuard\Laravel\Internal\Queue\PanelContext;
 use AzGuard\Panels\Internal\CurrentPanel;
 use AzGuard\Panels\Internal\PanelCompiler;
 use AzGuard\Panels\Internal\PanelRegistry;
+use AzGuard\Panels\Internal\PanelResolver;
 use AzGuard\Sources\SourceManager;
 use AzGuard\Storage\NullTransactionContextInitializer;
 use Illuminate\Contracts\Foundation\Application;
@@ -68,28 +68,9 @@ final class AzGuardRuntimeRegistrar implements PackageRegistrar
         });
         $app->singletonIf(TransactionContextInitializer::class, NullTransactionContextInitializer::class);
         $app->bindIf(PermissionCatalog::class, static function (Application $app): PermissionCatalog {
-            $registry = $app->make(PanelRegistry::class);
-            $current = $app->make(CurrentPanel::class)->get();
+            $panel = $app->make(PanelResolver::class)->currentOrDefault();
 
-            if ($current !== null) {
-                return $registry->catalog($current->id());
-            }
-
-            $panels = $registry->all();
-
-            foreach ($panels as $panel) {
-                if ($panel->isDefault()) {
-                    return $registry->catalog($panel->id());
-                }
-            }
-
-            if (count($panels) === 1) {
-                $only = reset($panels);
-
-                return $registry->catalog($only->id());
-            }
-
-            throw new PanelNotResolvedException('No current panel and no default panel: nothing tells which permission catalog to resolve.');
+            return $app->make(PanelRegistry::class)->catalog($panel->id());
         });
         $app->scoped(PermissionSetCache::class);
 

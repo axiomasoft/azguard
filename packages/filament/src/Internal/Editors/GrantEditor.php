@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace AzGuard\Filament\Internal\Editors;
 
-use ArrayObject;
 use AzGuard\Changes\ChangeResult;
 use AzGuard\Changes\GrantDetails;
 use AzGuard\Changes\GrantFilter;
@@ -12,8 +11,6 @@ use AzGuard\Changes\GrantPage;
 use AzGuard\Changes\GrantRecord;
 use AzGuard\Context\AssignmentScopePhase;
 use AzGuard\Contracts\Panels\PanelAccess;
-use AzGuard\Contracts\Scopes\AssignmentScopeDirectory;
-use AzGuard\Contracts\Subjects\SubjectDirectory;
 use AzGuard\Directories\LookupContext;
 use AzGuard\Exceptions\Identity\InvalidIdentityException;
 use AzGuard\Facades\AzGuard;
@@ -36,7 +33,6 @@ use Filament\Facades\Filament;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\ValidationException;
 use Packman\Attributes\Internal;
-use Throwable;
 use UnexpectedValueException;
 
 /**
@@ -63,23 +59,18 @@ final readonly class GrantEditor
 
     /**
      * @param  'role'|'permission'  $kind
-     * @param  ArrayObject<string, string>  $labels  the labels of the subjects of the page that is shown
      * @param  array<string, RoleSchema>  $rolesByKey
      * @param  array<string, PermissionSchema>  $permissionsByLocal
      * @param  array<string, class-string<Model>>  $subjectModelsByType
-     * @param  ArrayObject<string, AssignmentScopeDirectory>  $scopeDirectories
-     * @param  ArrayObject<int, SubjectDirectory>  $subjectDirectory
      */
     private function __construct(
         public PanelAccess $access,
         public string $kind,
         private PanelSchema $schema,
-        private ArrayObject $labels,
+        private GrantRowPresenter $presenter,
         private array $rolesByKey,
         private array $permissionsByLocal,
         private array $subjectModelsByType,
-        private ArrayObject $scopeDirectories,
-        private ArrayObject $subjectDirectory,
     ) {}
 
     /**
@@ -104,7 +95,15 @@ final readonly class GrantEditor
             $subjects[$type->type] ??= $type->model;
         }
 
-        return new self($access, $kind, $schema, new ArrayObject, $roles, $permissions, $subjects, new ArrayObject, new ArrayObject);
+        return new self(
+            $access,
+            $kind,
+            $schema,
+            new GrantRowPresenter($access, $kind, $roles, $permissions),
+            $roles,
+            $permissions,
+            $subjects,
+        );
     }
 
     public function schema(): PanelSchema
@@ -313,10 +312,10 @@ final readonly class GrantEditor
      */
     public function grant(array $data, Model $user): ChangeResult
     {
-        $subject = $this->subject(self::text($data['subject'] ?? null)) ?? throw self::refused('subject', 'The subject is not known to the panel.');
-        $key = self::text($data['key'] ?? null);
+        $subject = $this->subject(EditorInput::text($data['subject'] ?? null)) ?? throw self::refused('subject', 'The subject is not known to the panel.');
+        $key = EditorInput::text($data['key'] ?? null);
         $definition = $this->definition($key) ?? throw self::refused('key', 'The '.$this->kind.' is not defined in the panel.');
-        $type = self::text($data['context_type'] ?? null) ?? self::TENANT_WIDE;
+        $type = EditorInput::text($data['context_type'] ?? null) ?? self::TENANT_WIDE;
 
         if (! array_key_exists($type, $this->contextTypes($key))) {
             throw self::refused('context_type', 'The '.$this->kind.' is not granted in this type of context.');
@@ -324,8 +323,8 @@ final readonly class GrantEditor
         $state = is_array($data['fields'] ?? null) ? $data['fields'] : null;
         $lookup = $this->lookup($subject, $definition, SchemaFields::declared($this->schema, $this->fieldTarget(), $state));
         $on = $type === self::TENANT_WIDE ? null
-            : ($this->context($type, self::text($data['context'] ?? null), $lookup) ?? throw self::refused('context', 'The context is not known to the panel in this tenant.'));
-        $until = self::moment($data['until'] ?? null);
+            : ($this->context($type, EditorInput::text($data['context'] ?? null), $lookup) ?? throw self::refused('context', 'The context is not known to the panel in this tenant.'));
+        $until = EditorInput::momentForField($data['until'] ?? null, 'until', 'The expiry is not a date.');
         $fields = SchemaFields::values($this->schema, $this->fieldTarget(), $state);
         $access = $this->access->for($subject);
 
@@ -345,8 +344,10 @@ final readonly class GrantEditor
     public function update(string $id, ?string $fingerprint, array $data, Model $user): ChangeResult
     {
         $this->record($id) ?? throw self::refused('id', 'The grant is not in this panel and tenant.');
-        $details = new GrantDetails(self::moment($data['until'] ?? null),
-            SchemaFields::values($this->schema, $this->fieldTarget(), is_array($data['fields'] ?? null) ? $data['fields'] : null));
+        $details = new GrantDetails(
+            EditorInput::momentForField($data['until'] ?? null, 'until', 'The expiry is not a date.'),
+            SchemaFields::values($this->schema, $this->fieldTarget(), is_array($data['fields'] ?? null) ? $data['fields'] : null),
+        );
 
         return self::actingAs($user, fn (): ChangeResult => $this->access->grants()->update($id, $details, expectedFingerprint: $fingerprint));
     }
@@ -382,7 +383,7 @@ final readonly class GrantEditor
     public function page(GrantFilter $filter): GrantPage
     {
         // The labels of a page are read once for the lookup context of this editor: a new page reads them again.
-        $this->labels->exchangeArray([]);
+        $this->presenter->resetPage();
 
         return $this->access->grants()->page($filter);
     }
@@ -394,25 +395,7 @@ final readonly class GrantEditor
      */
     public function row(GrantRecord $record): array
     {
-        $key = $record->role?->key() ?? $record->permission?->local() ?? '';
-        $context = $record->scope->context;
-        $lookup = $this->lookup();
-
-        return [
-            'id' => $record->id,
-            'subject' => $record->subject->key(),
-            'subject_label' => $this->subjectLabelOf($record->subject, $lookup),
-            'key' => $key,
-            'key_label' => ($this->kind === 'role' ? $this->role($key)?->label : $this->permission($key)?->label) ?? $key,
-            'context_type' => $context->type(),
-            'context' => $context->id(),
-            'context_label' => $context->isGlobal() ? 'Whole tenant' : $this->describeContext($context, $lookup),
-            'origin' => $record->origin,
-            'until' => $record->until?->format(DATE_ATOM),
-            'granted_by' => $this->actorLabel($record->actor),
-            'fields' => $record->fields,
-            'fingerprint' => $record->fingerprint,
-        ];
+        return $this->presenter->present($record, $this->lookup());
     }
 
     /**
@@ -423,14 +406,14 @@ final readonly class GrantEditor
     public function explain(?string $subject, ?string $permission, ?string $type, ?string $context): Explanation
     {
         $target = $this->subject($subject) ?? throw self::refused('subject', 'The subject is not known to the panel.');
-        $permission = self::text($permission);
+        $permission = EditorInput::text($permission);
 
         if ($permission === null || ! array_key_exists($permission, $this->permissions())) {
             throw self::refused('permission', 'The permission is not defined in the panel.');
         }
-        $type = self::text($type);
+        $type = EditorInput::text($type);
         $on = $type === null || $type === self::TENANT_WIDE ? null
-            : ($this->context($type, self::text($context)) ?? throw self::refused('context', 'The context is not known to the panel in this tenant.'));
+            : ($this->context($type, EditorInput::text($context)) ?? throw self::refused('context', 'The context is not known to the panel in this tenant.'));
         $request = AccessRequest::for($target, PermissionKey::of($this->access->definition()->id(), $permission))
             ->inTenant($this->access->scope()->tenant)->on($on)->traced();
 
@@ -470,17 +453,7 @@ final readonly class GrantEditor
 
     private function definition(?string $key): RoleSchema|PermissionSchema|null
     {
-        return $key === null ? null : ($this->kind === 'role' ? $this->role($key) : $this->permission($key));
-    }
-
-    private function role(string $key): ?RoleSchema
-    {
-        return $this->rolesByKey[$key] ?? null;
-    }
-
-    private function permission(string $local): ?PermissionSchema
-    {
-        return $this->permissionsByLocal[$local] ?? null;
+        return $key === null ? null : ($this->kind === 'role' ? ($this->rolesByKey[$key] ?? null) : ($this->permissionsByLocal[$key] ?? null));
     }
 
     /** The model of a subject, by the subject model the schema names for its type. */
@@ -517,70 +490,6 @@ final readonly class GrantEditor
         } catch (InvalidIdentityException) {
             return null;
         }
-    }
-
-    private function describeContext(AssignmentScopeRef $context, LookupContext $lookup): string
-    {
-        try {
-            $type = (string) $context->type();
-
-            return ($this->scopeDirectories[$type] ??= $this->access->directories()->scopes($type))->describe($context, $lookup)->label ?? $context->key();
-        } catch (Throwable) {
-            // The type of an orphaned grant may be gone from the panel; the row is still shown for cleanup.
-            return $context->key();
-        }
-    }
-
-    /** The label of a subject, described once per page: the editor has one panel, tenant and acting user. */
-    private function subjectLabelOf(SubjectRef $subject, LookupContext $lookup): string
-    {
-        $key = $subject->key();
-
-        $this->labels[$key] ??= ($this->subjectDirectory[0] ??= $this->access->directories()->subjects())->describe($subject, $lookup)->label ?? $key;
-
-        return $this->labels[$key];
-    }
-
-    private function actorLabel(?ActorRef $actor): ?string
-    {
-        if ($actor === null) {
-            return null;
-        }
-
-        if ($actor->id === null) {
-            return 'system'.($actor->reason === null ? '' : ' ('.$actor->reason.')');
-        }
-
-        try {
-            $subject = SubjectRef::of($actor->type, $actor->id);
-        } catch (InvalidIdentityException) {
-            return $actor->type.':'.$actor->id;
-        }
-
-        return $this->subjectLabelOf($subject, $this->lookup());
-    }
-
-    /**
-     * @throws ValidationException when the value is not a moment
-     */
-    private static function moment(mixed $value): ?DateTimeImmutable
-    {
-        $text = self::text($value);
-
-        if ($text === null) {
-            return null;
-        }
-
-        try {
-            return new DateTimeImmutable($text);
-        } catch (Throwable) {
-            throw self::refused('until', 'The expiry is not a date.');
-        }
-    }
-
-    private static function text(mixed $value): ?string
-    {
-        return is_scalar($value) && trim((string) $value) !== '' ? trim((string) $value) : null;
     }
 
     private static function refused(string $field, string $message): ValidationException

@@ -22,6 +22,7 @@ use AzGuard\Kernel\Identity\PermissionKey;
 use AzGuard\Kernel\Identity\PermissionPattern;
 use AzGuard\Kernel\Identity\RoleKey;
 use AzGuard\Kernel\Identity\TenantRef;
+use AzGuard\Kernel\Internal\Narrow;
 use AzGuard\Panels\Internal\PanelRegistry;
 use AzGuard\Panels\Panel;
 use AzGuard\Permissions\GrantedToAll;
@@ -141,7 +142,7 @@ final readonly class SchemaBuilder
                 continue;
             }
 
-            foreach (PanelCatalog::untrusted($source->permissions($panel, $tenant)) as $definition) {
+            foreach (Narrow::iterable($source->permissions($panel, $tenant)) as $definition) {
                 if ($definition instanceof PermissionDefinition) {
                     $owners[$definition->local] ??= $source->id();
                 }
@@ -348,7 +349,7 @@ final readonly class SchemaBuilder
             }
             $byName = [];
 
-            foreach (PanelCatalog::untrusted([...$declared, ...$panel->fields($target)]) as $field) {
+            foreach (Narrow::iterable([...$declared, ...$panel->fields($target)]) as $field) {
                 if (! $field instanceof Field) {
                     throw new DefinitionException('Panel "'.$panel->id().'" describes a '.$target->value.' field that is '.get_debug_type($field).'.');
                 }

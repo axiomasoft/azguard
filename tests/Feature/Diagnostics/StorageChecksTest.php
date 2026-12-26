@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use AzGuard\Audit\AuditPlugin;
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Exceptions\Definitions\DefinitionException;
 use AzGuard\Panels\PanelBuilder;
@@ -72,6 +73,7 @@ it('storage.schema passes a matching state row and fails a different or unreadab
 it('storage.schema fails host key columns that cannot hold the host keys of the storage', function (): void {
     DoctorWorld::migrate();
     config(['azguard.ids.host_keys' => 'bigint']);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(StorageRegistry::class);
     $storage = app(StorageRegistry::class)->get('default');
@@ -116,6 +118,7 @@ it('audit.table passes a migrated journal and fails a missing journal; a panel w
 it('audit.table names the generator of a named storage and lists how a journal table differs from the audit schema', function (): void {
     DoctorWorld::withoutPasswordInMessages();
     config()->set('azguard.storages.ledger', ['connection' => null, 'table_prefix' => 'lgr_', 'host_keys' => null]);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(StorageRegistry::class);
     app(StorageSchema::class)->create('ledger');
@@ -144,6 +147,7 @@ it('storage.sqlite warns about an SQLite file outside WAL or without a busy time
         'database.connections.sqlfile' => ['driver' => 'sqlite', 'database' => $file, 'prefix' => '', 'foreign_key_constraints' => true, 'busy_timeout' => null, 'journal_mode' => null],
         'azguard.storages' => ['default' => [], 'file' => ['connection' => 'sqlfile']],
     ]);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(StorageRegistry::class);
     storagePanel();

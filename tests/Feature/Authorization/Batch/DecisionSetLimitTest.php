@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use AzGuard\Authorization\Internal\Authorizer;
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Exceptions\Authorization\DecisionSetTooLargeException;
 use AzGuard\Exceptions\Configuration\InvalidConfigurationException;
@@ -37,6 +38,7 @@ function limitRequests(array $users): array
 function limitEngine(int $limit): Authorizer
 {
     config()->set('azguard.decision_sets.max_subjects', $limit);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(Authorizer::class);
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use AzGuard\Catalog\Internal\CatalogCache;
 use AzGuard\Catalog\Internal\PanelCatalog;
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Context\AssignmentScopeDeclaration;
 use AzGuard\Context\AssignmentScopeMode;
@@ -134,6 +135,7 @@ it('consistency.reads passes primary reads and warns about default reads on a co
         'database.connections.replicated' => [...config('database.connections.testbench'), 'read' => ['database' => config('database.connections.testbench.database')], 'write' => []],
         'azguard.storages' => ['default' => [], 'replicated' => ['connection' => 'replicated']],
     ]);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(StorageRegistry::class);
     DoctorWorld::migrate('replicated');
@@ -183,6 +185,7 @@ it('catalog.build_id warns only for a production run without an explicit build i
 it('catalog.cached warns in production without a cache and for a panel whose catalog is not the cached one', function (): void {
     $path = sys_get_temp_dir().'/azguard-doctor-'.bin2hex(random_bytes(4)).'.php';
     config(['azguard.catalog.cache_path' => $path, 'azguard.catalog.build_id' => 'release-42']);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(CatalogCache::class);
     DoctorWorld::migrate();
@@ -233,6 +236,7 @@ it('panels.valid passes registered panels and fails a missing storage, a foreign
     expect(doctorKeys('panels.valid'))->toBe([]);
 
     config(['azguard.storages' => ['other' => []]]);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(StorageRegistry::class);
     $missing = DoctorWorld::only(DoctorWorld::run(), 'panels.valid');
@@ -297,6 +301,7 @@ it('panels.policies passes bound policy methods and fails a binding to a method 
 it('panels.policies of the folder source warns when the catalog cache records another discovery than the folders give', function (): void {
     $path = sys_get_temp_dir().'/azguard-doctor-'.bin2hex(random_bytes(4)).'.php';
     config(['azguard.catalog.cache_path' => $path, 'azguard.catalog.build_id' => 'release-42']);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(CatalogCache::class);
     DoctorWorld::migrate();

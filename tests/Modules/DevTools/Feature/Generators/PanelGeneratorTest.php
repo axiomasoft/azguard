@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Tests\Fixtures\Console\GeneratedApp;
 use Illuminate\Support\Facades\Artisan;
@@ -41,6 +42,7 @@ it('takes the subject model from the users provider of the application', functio
 
 it('puts the panel in the path and namespace of the scaffold configuration', function (): void {
     config()->set('azguard.scaffold', ['namespace' => 'Acme\Access', 'path' => 'src/Access']);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     Artisan::call('azguard:make:panel', ['panel' => 'Admin', '--model' => GENERATED_USER]);
 

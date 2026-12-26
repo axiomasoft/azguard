@@ -17,6 +17,7 @@ use AzGuard\Kernel\Identity\TenantRef;
 use AzGuard\Panels\Internal\PanelRegistry;
 use AzGuard\Panels\Panel;
 use AzGuard\Sources\Database\DatabaseSource;
+use AzGuard\Sources\Database\Internal\GrantRows;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Container\Container;
 use InvalidArgumentException;
@@ -123,8 +124,13 @@ final readonly class ScopedGrantManager implements GrantManager
         $json = base64_decode(strtr($cursor, '-_', '+/'), true);
         $value = is_string($json) ? json_decode($json, true) : null;
 
-        if (! is_array($value) || count($value) !== 2 || ! is_string($value[0] ?? null) || ! is_string($value[1] ?? null)
-            || preg_match('/\A(role|permission):([1-9][0-9]{0,18})\z/', $value[0], $parts) !== 1) {
+        if (! is_array($value) || count($value) !== 2 || ! is_string($value[0] ?? null) || ! is_string($value[1] ?? null)) {
+            throw new InvalidArgumentException('The cursor is not a cursor of a grant page.');
+        }
+
+        $parsed = GrantRows::parseGrantId($value[0]);
+
+        if ($parsed === null) {
             throw new InvalidArgumentException('The cursor is not a cursor of a grant page.');
         }
 
@@ -132,11 +138,7 @@ final readonly class ScopedGrantManager implements GrantManager
             throw new InvalidArgumentException('The cursor belongs to another panel, tenant, origin, filter or code build.');
         }
 
-        if ((string) (int) $parts[2] !== $parts[2]) {
-            throw new InvalidArgumentException('The cursor is not a cursor of a grant page.');
-        }
-
-        return [$parts[1] === 'role' ? 'role' : 'permission', (int) $parts[2]];
+        return $parsed;
     }
 
     private function digest(GrantFilter $filter): string

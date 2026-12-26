@@ -17,7 +17,6 @@ use AzGuard\Exceptions\Definitions\DefinitionException;
 use AzGuard\Exceptions\Definitions\DirectoryScanLimitException;
 use AzGuard\Kernel\Identity\AssignmentScopeRef;
 use AzGuard\Scopes\Contracts\AssignmentScopeAccessAdapter;
-use AzGuard\Scopes\Contracts\AssignmentScopeMembership;
 use AzGuard\Scopes\Contracts\ConfigurableAssignmentScopeDefinition;
 use AzGuard\Scopes\Internal\Query\EligibilityBuilder;
 use AzGuard\Support\ModelKey;
@@ -209,14 +208,7 @@ final readonly class QueryScopeDirectory implements AssignmentScopeDirectory
 
     private function adapter(string $type, LookupContext $lookup): ?AssignmentScopeAccessAdapter
     {
-        $declared = ScopeConfiguration::adapters($lookup->panel)[$type] ?? null;
-        $adapter = is_string($declared) ? $this->container->make($declared) : $declared;
-
-        if ($adapter !== null && ! $adapter instanceof AssignmentScopeAccessAdapter) {
-            throw new DefinitionException('Scope adapter resolver did not return '.AssignmentScopeAccessAdapter::class.'.');
-        }
-
-        return $adapter;
+        return ScopeConfiguration::resolveAdapter($lookup->panel, $type, $this->container);
     }
 
     /**
@@ -227,15 +219,13 @@ final readonly class QueryScopeDirectory implements AssignmentScopeDirectory
      */
     private function members(bool $assignment, string $type, array $records, LookupContext $lookup): array
     {
-        $declared = $assignment ? ScopeConfiguration::membership($lookup->panel) : null;
-
-        if ($declared === null || $lookup->subject === null) {
+        if (! $assignment || $lookup->subject === null) {
             return $records;
         }
-        $membership = is_string($declared) ? $this->container->make($declared) : $declared;
+        $membership = ScopeConfiguration::resolveMembership($lookup->panel, $this->container);
 
-        if (! $membership instanceof AssignmentScopeMembership) {
-            throw new DefinitionException('Scope membership resolver did not return '.AssignmentScopeMembership::class.'.');
+        if ($membership === null) {
+            return $records;
         }
         $subject = $lookup->subject;
 

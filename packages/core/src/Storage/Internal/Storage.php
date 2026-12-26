@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace AzGuard\Storage\Internal;
 
-use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Contracts\Storage\TransactionContextInitializer;
 use AzGuard\Exceptions\Configuration\InvalidConfigurationException;
 use AzGuard\Exceptions\Storage\StorageMismatchException;
@@ -63,6 +62,7 @@ final class Storage
      * @param  (?Closure(): Connection)|null  $connectionResolver
      * @param  TransactionContextInitializer|(Closure(): TransactionContextInitializer)|null  $transactionInitializer
      * @param  ?class-string  $connectionResolverClass
+     * @param  array<string, class-string>  $defaultModels
      */
     public function __construct(
         private readonly string $id,
@@ -72,6 +72,7 @@ final class Storage
         private readonly ?Closure $connectionResolver = null,
         private readonly TransactionContextInitializer|Closure|null $transactionInitializer = null,
         private readonly ?string $connectionResolverClass = null,
+        private readonly array $defaultModels = [],
     ) {
         if (preg_match('/\A[a-z][a-z0-9_-]{0,63}\z/', $id) !== 1
             || preg_match('/\A([a-z][a-z0-9_]{0,19})?\z/', $prefix) !== 1) {
@@ -249,7 +250,7 @@ final class Storage
             'permission' => [Permission::class, 'permissions'],
             default => throw new StorageMismatchException('Unknown storage model kind '.$kind.'.'),
         };
-        $class ??= app(AzGuardConfig::class)->defaultModels()[$kind];
+        $class ??= $this->defaultModels[$kind] ?? $base;
 
         if (! is_a($class, $base, true)) {
             throw new StorageMismatchException('Storage model '.$class.' must extend '.$base.'.');

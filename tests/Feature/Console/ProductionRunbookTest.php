@@ -7,6 +7,7 @@ use AzGuard\Authorization\Internal\Authorizer;
 use AzGuard\Authorization\Internal\Cache\PermissionSetCache;
 use AzGuard\Authorization\Internal\Cache\SignedEnvelope;
 use AzGuard\Catalog\Internal\CatalogCache;
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Contracts\Authorization\EvaluationContext;
 use AzGuard\Contracts\Sources\Volatility;
@@ -45,6 +46,7 @@ beforeEach(function (): void {
         'azguard.cache.namespace' => 'runbook-test-'.bin2hex(random_bytes(16)),
         'azguard.cache.signing_key' => random_bytes(32), 'azguard.cache.key_id' => 'old',
         'azguard.cache.previous_keys' => [], 'cache.stores.runbook' => ['driver' => 'array', 'serialize' => false]]);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(CatalogCache::class);
     $socket = getenv('RUNBOOK_REDIS_SOCKET');

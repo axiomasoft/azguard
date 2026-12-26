@@ -7,40 +7,23 @@ namespace AzGuard\Filament\Internal\Authorization;
 use AzGuard\Contracts\Panels\PanelAccess;
 use AzGuard\Contracts\Subjects\AzGuardSubject;
 use AzGuard\Exceptions\Authorization\VisibilityNotSupportedException;
-use AzGuard\Exceptions\Changes\UnknownPermissionException;
 use AzGuard\Exceptions\Configuration\InvalidConfigurationException;
 use AzGuard\Facades\AzGuard;
 use AzGuard\Filament\AzGuardPlugin;
-use AzGuard\Filament\Concerns\AuthorizesResource;
-use AzGuard\Filament\Internal\Reflection\ClassTraits;
-use AzGuard\Kernel\Decision\AccessRequest;
-use AzGuard\Kernel\Identity\PermissionKey;
 use AzGuard\Kernel\Identity\SubjectRef;
-use AzGuard\Laravel\Gate\GateBridge;
-use AzGuard\Panels\Reads;
 use AzGuard\Support\ModelKey;
-use BackedEnum;
 use Closure;
 use Filament\Facades\Filament;
 use Filament\Pages\Page;
 use Filament\Panel as FilamentPanel;
-use Filament\Resources\Pages\ManageRelatedRecords;
-use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Resources\Resource as FilamentResource;
 use Filament\Widgets\Widget;
 use Illuminate\Auth\Access\Response;
-use Illuminate\Contracts\Auth\Access\Gate;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\SoftDeletes;
-use Illuminate\Database\Eloquent\SoftDeletingScope;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Str;
 use Packman\Attributes\Internal;
 use Packman\Filament\Contracts\FilamentPanelPlugin;
-use ReflectionProperty;
-use Throwable;
 use UnitEnum;
 
 /**
@@ -195,7 +178,7 @@ final readonly class FilamentContext
      */
     public function before(?object $user, string $ability, array $arguments = []): ?bool
     {
-        return self::beforeForAbilities($this->enforced(), $this->abilitiesOverride ?? $this->plugin->getAbilities(), $ability, $arguments);
+        return FilamentGateAuthorizer::beforeForAbilities($this->enforced(), $this->abilitiesOverride ?? $this->plugin->getAbilities(), $ability, $arguments);
     }
 
     /**
@@ -205,7 +188,7 @@ final readonly class FilamentContext
      */
     public function resourceKey(string $resource, string|UnitEnum $action): string
     {
-        return $this->keys()->resource($resource, self::ability($action), $resource::getConfiguration($this->panel));
+        return $this->keys()->resource($resource, FilamentSurfaceInspector::ability($action), $resource::getConfiguration($this->panel));
     }
 
     /**
@@ -244,46 +227,7 @@ final readonly class FilamentContext
      */
     public function authorizeResource(string $resource, string|UnitEnum $action, ?Model $record, Closure $otherwise): Response
     {
-        if ($this->excludes('resources', $resource)) {
-            return $otherwise();
-        }
-
-        try {
-            if ($this->enforced() && ! in_array(self::ability($action), ['view', 'view_any'], true)
-                && $this->access()->definition()->settings()->reads() !== Reads::Primary) {
-                return self::refused('azguard.filament.primary');
-            }
-        } catch (Throwable $error) {
-            Log::warning('AzGuard: Filament authorization failed.', ['exception' => $error::class]);
-
-            return self::refused('gate_error');
-        }
-
-        if ($this->enforced() && $record !== null) {
-            try {
-                if (! is_a($record, $resource::getModel(), true) || $record->getKey() === null) {
-                    return self::refused('azguard.filament.resource');
-                }
-                $query = $record->newQuery();
-                $query->getQuery()->useWritePdo();
-
-                if (ClassTraits::has($record, SoftDeletes::class)
-                    && in_array(self::ability($action), ['restore', 'force_delete'], true)) {
-                    $query->withoutGlobalScope(SoftDeletingScope::class);
-                }
-                $record = $query->find($record->getKey());
-
-                if (! $record instanceof Model) {
-                    return self::refused('azguard.filament.resource');
-                }
-            } catch (Throwable $error) {
-                Log::warning('AzGuard: a Filament record could not be resolved.', ['exception' => $error::class]);
-
-                return self::refused('gate_error');
-            }
-        }
-
-        return $this->decide($this->resourceKey($resource, $action), $record, $otherwise);
+        return FilamentGateAuthorizer::authorizeResource($this, $resource, $action, $record, $otherwise);
     }
 
     /**
@@ -294,11 +238,7 @@ final readonly class FilamentContext
      */
     public function authorizePage(string $page, Closure $otherwise): Response
     {
-        if ($this->excludes('pages', $page)) {
-            return $otherwise();
-        }
-
-        return $this->decide($this->pageKey($page), null, $otherwise);
+        return FilamentGateAuthorizer::authorizePage($this, $page, $otherwise);
     }
 
     /**
@@ -309,11 +249,7 @@ final readonly class FilamentContext
      */
     public function authorizeWidget(string $widget, Closure $otherwise): Response
     {
-        if ($this->excludes('widgets', $widget)) {
-            return $otherwise();
-        }
-
-        return $this->decide($this->widgetKey($widget), null, $otherwise);
+        return FilamentGateAuthorizer::authorizeWidget($this, $widget, $otherwise);
     }
 
     /**
@@ -327,19 +263,7 @@ final readonly class FilamentContext
      */
     public function scopeVisibleQuery(string $resource, Builder $query): Builder
     {
-        if (! $this->enforced() || $this->excludes('resources', $resource)) {
-            return $query;
-        }
-        $key = $this->resourceKey($resource, 'view');
-        $access = $this->access();
-
-        if (! $access->catalog()->has($key)) {
-            Log::warning('AzGuard: a Filament resource is shown without its view permission.', ['panel' => $this->guardPanel(), 'permission' => $key]);
-
-            return $query->whereKey([]);
-        }
-
-        return $access->visibility()->visibleTo($access->definition(), $query, $this->subject($access), $key);
+        return FilamentGateAuthorizer::scopeVisibleQuery($this, $resource, $query);
     }
 
     /**
@@ -347,46 +271,12 @@ final readonly class FilamentContext
      */
     public static function beforeForPlugin(FilamentPanelPlugin $plugin, ?object $user, string $ability, array $arguments = []): ?bool
     {
-        return self::beforeForAbilities($plugin->isEnforced(), $plugin->getAbilities(), $ability, $arguments);
-    }
-
-    /**
-     * @param  list<string>  $abilities
-     * @param  array<mixed>  $arguments
-     */
-    private static function beforeForAbilities(bool $enforced, array $abilities, string $ability, array $arguments = []): ?bool
-    {
-        if (! $enforced || ! in_array(self::ability($ability), $abilities, true)) {
-            return null;
-        }
-        $model = $arguments[0] ?? null;
-        $model = match (true) {
-            $model instanceof Model => $model::class,
-            is_string($model) && is_subclass_of($model, Model::class) => $model,
-            default => null,
-        };
-        $gate = app(Gate::class);
-
-        if ($model === null || $gate->has($ability)) {
-            return null;
-        }
-        $policy = $gate->getPolicyFor($model);
-
-        if (! is_object($policy)) {
-            return false;
-        }
-
-        // A policy that does not define this ability must not fall through to Filament's allow.
-        $method = str_contains($ability, '-') ? Str::camel($ability) : $ability;
-
-        // Laravel only calls a policy's before hook when the ability itself is callable. Filament does not invoke
-        // that hook either when it falls back here, so a before method alone cannot own a missing ability.
-        return method_exists($policy, $method) ? null : false;
+        return FilamentGateAuthorizer::beforeForAbilities($plugin->isEnforced(), $plugin->getAbilities(), $ability, $arguments);
     }
 
     public static function refused(string $code): Response
     {
-        return Response::deny(code: $code)->withStatus(403);
+        return FilamentGateAuthorizer::refused($code);
     }
 
     public function access(): PanelAccess
@@ -415,83 +305,42 @@ final readonly class FilamentContext
      */
     public static function ability(string|UnitEnum $action): string
     {
-        $name = match (true) {
-            $action instanceof BackedEnum => (string) $action->value,
-            $action instanceof UnitEnum => $action->name,
-            default => $action,
-        };
-
-        return Str::snake($name);
+        return FilamentSurfaceInspector::ability($action);
     }
 
     /**
-     * The resource that authorizes the records of a Livewire component: the resource of a resource page, or the resource
-     * of a relation manager; null when it is not authorized by AzGuard.
-     *
      * @return class-string<FilamentResource>|null
      */
     public static function resourceOf(mixed $component): ?string
     {
-        $resource = match (true) {
-            $component instanceof RelationManager => self::relationResource($component::class),
-            $component instanceof ManageRelatedRecords => $component::getRelatedResource() ?? $component::getResource(),
-            $component instanceof ResourcePage => $component::getResource(),
-            default => null,
-        };
-
-        return $resource !== null && self::authorizes($resource) ? $resource : null;
+        return FilamentSurfaceInspector::resourceOf($component);
     }
 
     /**
-     * The resource whose permissions decide a relation manager: its related resource, or `$azguardResource`.
-     *
      * @param  class-string<RelationManager>  $relationManager
      * @return class-string<FilamentResource>|null
      */
     public static function relationResource(string $relationManager): ?string
     {
-        $resource = $relationManager::getRelatedResource();
-
-        if ($resource === null && property_exists($relationManager, 'azguardResource')) {
-            $resource = new ReflectionProperty($relationManager, 'azguardResource')->getValue();
-        }
-
-        return is_string($resource) && self::authorizes($resource) ? $resource : null;
+        return FilamentSurfaceInspector::relationResource($relationManager);
     }
 
     /**
-     * The resource and the record whose relation a relation manager or a related-records page changes; null when
-     * the component is neither or the owner has no record to decide on.
-     *
      * @return array{class-string<FilamentResource>, Model}|null
      */
     public static function ownerOf(mixed $component): ?array
     {
-        if ($component instanceof RelationManager) {
-            $page = $component->getPageClass();
-            $record = $component->getOwnerRecord();
-        } elseif ($component instanceof ManageRelatedRecords) {
-            $page = $component::class;
-            $record = $component->getRecord();
-        } else {
-            return null;
-        }
-        $resource = is_a($page, ResourcePage::class, true) ? $page::getResource() : null;
-
-        return is_string($resource) && is_subclass_of($resource, FilamentResource::class) ? [$resource, $record] : null;
+        return FilamentSurfaceInspector::ownerOf($component);
     }
 
     /**
-     * The ability of the owner resource that changing the relation of a manager needs: the one the manager declares with
-     * `protected static ?string $azguardRelationAbility`, otherwise `update`.
-     *
      * @param  class-string  $manager
      *
      * @throws InvalidConfigurationException when the declared ability is not snake_case
      */
     public static function relationAbility(string $manager): string
     {
-        return self::declaredRelationAbility($manager) ?? 'update';
+        return FilamentSurfaceInspector::relationAbility($manager);
     }
 
     /**
@@ -501,76 +350,20 @@ final readonly class FilamentContext
      */
     public static function declaredRelationAbility(string $manager): ?string
     {
-        if (! property_exists($manager, 'azguardRelationAbility')) {
-            return null;
-        }
-        $ability = new ReflectionProperty($manager, 'azguardRelationAbility')->getValue();
-
-        if ($ability === null) {
-            return null;
-        }
-
-        if (! is_string($ability) || preg_match('/\A[a-z][a-z0-9_]*\z/', $ability) !== 1) {
-            throw InvalidConfigurationException::failing('filament_relation_ability', $manager.' declares the relation ability "'.(is_string($ability) ? $ability : get_debug_type($ability))
-                .'", which is not snake_case (lowercase letters, digits and "_").');
-        }
-
-        return $ability;
+        return FilamentSurfaceInspector::declaredRelationAbility($manager);
     }
 
     /**
-     * Whether a resource class decides through AzGuard.
-     *
      * @phpstan-assert-if-true class-string<FilamentResource> $resource
      */
     public static function authorizes(string $resource): bool
     {
-        return is_subclass_of($resource, FilamentResource::class) && ClassTraits::has($resource, AuthorizesResource::class);
+        return FilamentSurfaceInspector::authorizes($resource);
     }
 
     private static function filament(): bool
     {
         return app()->bound('filament');
-    }
-
-    /**
-     * @param  Closure(): Response  $otherwise
-     */
-    private function decide(string $key, ?Model $record, Closure $otherwise): Response
-    {
-        $enforced = $this->enforced();
-        $guardPanel = null;
-
-        try {
-            $guardPanel = $this->plugin->getGuardPanel();
-
-            if ($guardPanel === null) {
-                return $enforced ? self::refused('gate_error') : $otherwise();
-            }
-
-            $access = AzGuard::panel($guardPanel);
-            $subject = $this->subject($access);
-
-            if ($subject === null) {
-                return $enforced ? self::refused('azguard.filament.subject') : $otherwise();
-            }
-
-            $request = AccessRequest::for($subject, PermissionKey::of($guardPanel, $key))->on(null, $record);
-            $user = Filament::auth()->user();
-
-            return GateBridge::toGateResult($access->decide($user === null ? $request : $request->withSubjectModel($user)));
-        } catch (UnknownPermissionException) {
-            if (! $enforced) {
-                return $otherwise();
-            }
-            Log::warning('AzGuard: a Filament permission has no definition.', ['panel' => $guardPanel, 'permission' => $key]);
-
-            return self::refused('azguard.filament.definition');
-        } catch (Throwable $error) {
-            Log::warning('AzGuard: Filament authorization failed.', ['panel' => $guardPanel, 'permission' => $key, 'exception' => $error::class]);
-
-            return self::refused('gate_error');
-        }
     }
 
     private function keys(): FilamentKeys

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use AzGuard\Authorization\Internal\Authorizer;
 use AzGuard\AzGuard;
+use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Contracts\Storage\TransactionContextInitializer;
 use AzGuard\Exceptions\Configuration\InvalidConfigurationException;
@@ -157,6 +158,7 @@ it('runs transaction initializer before lockPanel on every retry attempt and pre
         'table_prefix' => 'azg_',
         'host_keys' => 'string',
     ]);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(StorageRegistry::class);
 
@@ -241,6 +243,7 @@ it('passes non-null panel on single-panel reads and runs distinct initializer co
             'host_keys' => 'string',
         ],
     ]);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(StorageRegistry::class);
 
@@ -303,6 +306,7 @@ it('reuses a checked schema without opening a snapshot and still rejects an unkn
         'connection' => 'tenant_a',
         'transaction_initializer' => TestDynamicTransactionInitializer::class,
     ]);
+    app()->forgetInstance(AzGuardOptions::class);
     app()->forgetInstance(AzGuardConfig::class);
     app()->forgetInstance(StorageRegistry::class);
     app(StorageSchema::class)->create('default');
