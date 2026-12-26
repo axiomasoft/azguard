@@ -88,6 +88,11 @@ final class PermissionSetCache
         $this->maxStateEntries = AzGuardConfig::cacheMemoLimit($this->config, 'max_state_entries');
     }
 
+    public function config(): Repository
+    {
+        return $this->config;
+    }
+
     public function forgetPanel(string $panel): void
     {
         foreach ($this->panels as $key => $id) {
@@ -224,8 +229,19 @@ final class PermissionSetCache
         ?Repository $config = null,
         array $saltDimensions = [],
     ): string {
-        $contexts = array_map(static fn (AccessScope $scope): string => IdentityCodec::compose([$scope]), $scopes);
-        sort($contexts, SORT_STRING);
+        if (count($scopes) === 1) {
+            $only = $scopes[0];
+            $uniqueContexts = [$only->tenant->isGlobal() && $only->context->isGlobal()
+                ? '[1,["scope",null,null,null,null]]'
+                : IdentityCodec::compose([$only])];
+        } else {
+            $contexts = [];
+            foreach ($scopes as $scope) {
+                $contexts[] = IdentityCodec::compose([$scope]);
+            }
+            sort($contexts, SORT_STRING);
+            $uniqueContexts = array_values(array_unique($contexts));
+        }
         // ContributionKey (audits/2026-10-09-consistency-design.md, step 4): with the subject's revision the key names
         // what the contributions depend on (incarnation, epoch, revision) and never the panel version, so a write of
         // another subject keeps it. A state without a revision (an opaque source state) keys by its version.
@@ -237,7 +253,7 @@ final class PermissionSetCache
             default => ['code', $state->panel(), $state->buildId(), $state->fingerprint()],
         };
 
-        $saltDigest = self::digestSaltDimensions($saltDimensions);
+        $saltDigest = $saltDimensions === [] ? '' : self::digestSaltDimensions($saltDimensions);
 
         return 'azguard:sets:v2:'.IdentityCodec::digest([
             AzGuardConfig::cacheNamespace($config ?? app('config')),
@@ -245,7 +261,7 @@ final class PermissionSetCache
             $generation,
             $subject,
             $tenant,
-            array_values(array_unique($contexts)),
+            $uniqueContexts,
             $source,
             $readMode,
             $authority,

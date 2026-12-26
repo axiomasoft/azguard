@@ -64,6 +64,9 @@ final class Storage
     /** @var WeakMap<PDO, array<string, true>> */
     private WeakMap $verifiedReadPdos;
 
+    /** @var WeakMap<Connection, array<string, array{name: ?string, prefix: string, config: mixed, identity: string}>> */
+    private WeakMap $authorityIdentities;
+
     /** @var array<string, array{table: string, connections: list<mixed>}> */
     private array $validatedModels = [];
 
@@ -99,6 +102,52 @@ final class Storage
         /** @var WeakMap<PDO, array<string, true>> $verifiedReadPdos */
         $verifiedReadPdos = new WeakMap;
         $this->verifiedReadPdos = $verifiedReadPdos;
+
+        /** @var WeakMap<Connection, array<string, array{name: ?string, prefix: string, config: mixed, identity: string}>> $authorityIdentities */
+        $authorityIdentities = new WeakMap;
+        $this->authorityIdentities = $authorityIdentities;
+    }
+
+    /** @internal */
+    public function authorityIdentityFor(Connection $connection, Reads $reads, ?string $baselineIdentity): string
+    {
+        $key = $reads->value."\0".($baselineIdentity ?? '');
+        $name = $connection->getName();
+        $prefix = $connection->getTablePrefix();
+        $config = $connection->getConfig();
+        $cached = $this->authorityIdentities[$connection][$key] ?? null;
+
+        if ($cached !== null && $cached['name'] === $name && $cached['prefix'] === $prefix && $cached['config'] === $config) {
+            return $cached['identity'];
+        }
+
+        $connectionName = $name ?? $this->connectionName();
+        $routeConfig = array_intersect_key(
+            is_array($config) ? $config : [],
+            array_flip(['driver', 'database', 'host', 'port', 'unix_socket', 'read', 'write', 'search_path', 'schema', 'prefix']),
+        );
+        ksort($routeConfig, SORT_STRING);
+
+        $identity = [
+            $this->id,
+            $connectionName,
+            $this->prefix,
+            $this->hostKeys,
+            $reads->value,
+            $prefix,
+            json_encode($routeConfig, JSON_THROW_ON_ERROR),
+        ];
+
+        if ($baselineIdentity !== null) {
+            $identity[] = $baselineIdentity;
+        }
+
+        $digest = IdentityCodec::digest($identity);
+        $entries = $this->authorityIdentities[$connection] ?? [];
+        $entries[$key] = ['name' => $name, 'prefix' => $prefix, 'config' => $config, 'identity' => $digest];
+        $this->authorityIdentities[$connection] = $entries;
+
+        return $digest;
     }
 
     /** @internal */

@@ -217,23 +217,36 @@ final readonly class IdentityCodec
         $normalized = [];
 
         foreach ($parts as $index => $part) {
-            $nestedReferences = $references;
-            $reference = is_array($part) ? ReflectionReference::fromArrayElement($parts, $index)?->getId() : null;
+            if (is_string($part) || is_int($part) || is_bool($part) || $part === null) {
+                $normalized[] = $part;
 
-            if ($reference !== null) {
-                if (isset($references[$reference])) {
-                    throw new InvalidIdentityException('Cannot compose a recursive array into an identity key.');
-                }
-
-                $nestedReferences[$reference] = true;
+                continue;
             }
 
-            $normalized[] = match (true) {
-                is_object($part) => self::encode($part),
-                is_array($part) => self::normalize($part, $nestedReferences),
-                is_string($part), is_int($part), is_bool($part), $part === null => $part,
-                default => throw new InvalidIdentityException('Cannot compose a '.get_debug_type($part).' into an identity key.'),
-            };
+            if (is_object($part)) {
+                $normalized[] = self::encode($part);
+
+                continue;
+            }
+
+            if (is_array($part)) {
+                $nestedReferences = $references;
+                $reference = ReflectionReference::fromArrayElement($parts, $index)?->getId();
+
+                if ($reference !== null) {
+                    if (isset($references[$reference])) {
+                        throw new InvalidIdentityException('Cannot compose a recursive array into an identity key.');
+                    }
+
+                    $nestedReferences[$reference] = true;
+                }
+
+                $normalized[] = self::normalize($part, $nestedReferences);
+
+                continue;
+            }
+
+            throw new InvalidIdentityException('Cannot compose a '.get_debug_type($part).' into an identity key.');
         }
 
         return $normalized;

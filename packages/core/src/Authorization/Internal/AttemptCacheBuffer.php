@@ -105,7 +105,7 @@ final class AttemptCacheBuffer
             $frame->reads()->value,
             $authority,
             $frame->panel()->settings()->cacheGeneration(),
-            $frame->panel()->sourceContainer()->make('config'),
+            $this->cache?->config() ?? $frame->panel()->sourceContainer()->make('config'),
             $salt,
         );
     }
