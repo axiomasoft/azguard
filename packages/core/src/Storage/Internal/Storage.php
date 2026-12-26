@@ -32,6 +32,7 @@ use PDO;
 use ReflectionClass;
 use stdClass;
 use Throwable;
+use WeakMap;
 
 use function Illuminate\Support\enum_value;
 
@@ -59,6 +60,9 @@ final class Storage
 
     /** @var array<string, true> */
     private array $checkedConnections = [];
+
+    /** @var WeakMap<PDO, array<string, true>> */
+    private WeakMap $verifiedReadPdos;
 
     /**
      * @param  (?Closure(): Connection)|null  $connectionResolver
@@ -88,6 +92,24 @@ final class Storage
         if ($staticConnection === null && $connectionResolver === null) {
             throw InvalidConfigurationException::failing('storage', 'Storage requires a connection or connection resolver.');
         }
+
+        /** @var WeakMap<PDO, array<string, true>> $verifiedReadPdos */
+        $verifiedReadPdos = new WeakMap;
+        $this->verifiedReadPdos = $verifiedReadPdos;
+    }
+
+    /** @internal */
+    public function isReadPdoVerified(PDO $pdo, string $contextFingerprint): bool
+    {
+        return isset($this->verifiedReadPdos[$pdo][$contextFingerprint]);
+    }
+
+    /** @internal */
+    public function markReadPdoVerified(PDO $pdo, string $contextFingerprint): void
+    {
+        $entries = $this->verifiedReadPdos[$pdo] ?? [];
+        $entries[$contextFingerprint] = true;
+        $this->verifiedReadPdos[$pdo] = $entries;
     }
 
     public function isDynamic(): bool

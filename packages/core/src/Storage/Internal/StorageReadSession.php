@@ -42,6 +42,8 @@ final class StorageReadSession
 
     private bool $inSnapshot = false;
 
+    private ?string $cachedAuthorityIdentity = null;
+
     /** @param Closure(string, ?string): Model $models */
     public function __construct(
         private readonly Storage $storage,
@@ -230,6 +232,10 @@ final class StorageReadSession
     /** Stable route namespace; credentials are never retained in a cache entry. */
     public function authorityIdentity(): string
     {
+        if ($this->cachedAuthorityIdentity !== null) {
+            return $this->cachedAuthorityIdentity;
+        }
+
         $config = $this->sourceConnection->getConfig();
         $connectionName = $this->sourceConnection->getName() ?? $this->storage->connectionName();
         $routeConfig = array_intersect_key(
@@ -252,7 +258,7 @@ final class StorageReadSession
             $identity[] = $this->baselineIdentity;
         }
 
-        return IdentityCodec::digest($identity);
+        return $this->cachedAuthorityIdentity = IdentityCodec::digest($identity);
     }
 
     /** Request memo is also tied to the currently resolved physical handle. */
@@ -484,6 +490,15 @@ final class StorageReadSession
         if ($this->schemaChecked) {
             return;
         }
+
+        $contextFingerprint = $this->authorityIdentity().'|'.$this->contextIdentity();
+
+        if ($this->storage->isReadPdoVerified($this->pdo, $contextFingerprint)) {
+            $this->schemaChecked = true;
+
+            return;
+        }
+
         $expected = $this->storage->schema();
 
         try {
@@ -494,5 +509,6 @@ final class StorageReadSession
 
         StoredSchema::matches($this->storage->id(), $expected, $found);
         $this->schemaChecked = true;
+        $this->storage->markReadPdoVerified($this->pdo, $contextFingerprint);
     }
 }

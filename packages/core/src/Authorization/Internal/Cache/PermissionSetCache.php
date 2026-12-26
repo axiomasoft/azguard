@@ -61,6 +61,9 @@ final class PermissionSetCache
     /** @var array<string, string> */
     private array $panels = [];
 
+    /** @var array<string, int> */
+    private array $panelCounts = [];
+
     /** @var array<string, array{index: CompiledContributionIndex, builtAt: DateTimeImmutable, validUntil: ?DateTimeImmutable}> */
     private array $compiledIndexes = [];
 
@@ -90,6 +93,7 @@ final class PermissionSetCache
                 unset($this->sets[$key], $this->panels[$key]);
             }
         }
+        unset($this->panelCounts[$panel]);
         foreach ($this->states as $key => $state) {
             if ($state->panel() === $panel) {
                 unset($this->states[$key]);
@@ -101,6 +105,24 @@ final class PermissionSetCache
             }
         }
         unset($this->compiledPanelCounts[$panel]);
+    }
+
+    public function hasPanelEntries(string $panel): bool
+    {
+        return ($this->panelCounts[$panel] ?? 0) > 0;
+    }
+
+    public function canHit(Panel $panel, Volatility $volatility, bool $fenced): bool
+    {
+        if ($volatility === Volatility::Volatile) {
+            return false;
+        }
+
+        if ($this->hasPanelEntries($panel->id())) {
+            return true;
+        }
+
+        return $volatility === Volatility::Stable && $fenced && $panel->settings()->cacheStore() !== null;
     }
 
     public function hasValidSet(string $key, DateTimeImmutable $now): bool
@@ -318,6 +340,9 @@ final class PermissionSetCache
         }
 
         if ($entry === null || $entry['validUntil'] <= $now) {
+            if (isset($this->panels[$key])) {
+                $this->decrementPanelCount($this->panels[$key]);
+            }
             unset($this->sets[$key], $this->panels[$key]);
 
             return null;
@@ -539,13 +564,34 @@ final class PermissionSetCache
         if ($this->maxMemoEntries === 0) {
             return;
         }
-        unset($this->sets[$key], $this->panels[$key]);
+
+        if (isset($this->panels[$key])) {
+            $this->decrementPanelCount($this->panels[$key]);
+            unset($this->sets[$key], $this->panels[$key]);
+        }
         $this->sets[$key] = $entry;
         $this->panels[$key] = $panel;
+        $this->panelCounts[$panel] = ($this->panelCounts[$panel] ?? 0) + 1;
 
         if (count($this->sets) > $this->maxMemoEntries) {
             $oldest = array_key_first($this->sets);
+            $oldestPanel = $this->panels[$oldest] ?? null;
             unset($this->sets[$oldest], $this->panels[$oldest]);
+
+            if ($oldestPanel !== null) {
+                $this->decrementPanelCount($oldestPanel);
+            }
+        }
+    }
+
+    private function decrementPanelCount(string $panel): void
+    {
+        $remaining = ($this->panelCounts[$panel] ?? 1) - 1;
+
+        if ($remaining <= 0) {
+            unset($this->panelCounts[$panel]);
+        } else {
+            $this->panelCounts[$panel] = $remaining;
         }
     }
 }

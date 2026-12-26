@@ -358,14 +358,16 @@ final class ReadAttempt
             $state = $frame->state();
             $authority = $this->authorityOf($source);
             $batchDatabase = $source instanceof DatabaseSource && $this->batch->isActive();
+            $fenced = $source instanceof FencesReads || $source instanceof DynamicRoleSource;
+            $probed = $cache !== null && ! $batchDatabase && $cache->canHit($frame->panel(), $source->volatility(), $fenced);
 
-            if ($cache !== null && ! $batchDatabase) {
+            if ($probed) {
                 $state = $this->keyState($source, $request, $frame);
                 $context = $frame->withState($state);
                 $salt = $this->cacheBuffer->saltDimensions($context);
                 $lookupRevision = $source instanceof DynamicRoleSource ? (string) $source->catalogRevision($context) : null;
                 $key = $this->cacheBuffer->keyAt($state, $source, $authority, $request, $frame, $salt, $lookupRevision);
-                $items = $cache->get($key, $frame->panel(), $source->volatility(), $source instanceof FencesReads || $source instanceof DynamicRoleSource, $frame->now());
+                $items = $cache->get($key, $frame->panel(), $source->volatility(), $fenced, $frame->now());
             }
 
             if ($items !== null) {
@@ -386,11 +388,21 @@ final class ReadAttempt
             }
 
             if ($source instanceof DatabaseSource) {
+                $saltBefore = (! $probed && $cache !== null && ! $batchDatabase)
+                    ? $this->cacheBuffer->saltDimensions($frame)
+                    : null;
                 $items = $this->databaseItems($source, $request, $frame);
                 $observed = $this->states[$source->id()];
 
-                if (! $state instanceof StateToken || ! $state->equals($observed)) {
-                    $salt = null;
+                if ($probed) {
+                    if (! $state instanceof StateToken || ! $state->equals($observed)) {
+                        $salt = null;
+                    }
+                } elseif ($cache !== null && ! $batchDatabase) {
+                    $this->memoKeys[$source->id()] = IdentityCodec::digest([$this->stateKeys[$source->id()], $request->subject()]);
+                    $state = $observed;
+                    $saltAfter = $this->cacheBuffer->saltDimensions($frame->withState($observed));
+                    $salt = $saltBefore === $saltAfter ? $saltAfter : null;
                 }
             } elseif ($this->batch->isActive() && ($source instanceof BatchesGrants || $source instanceof BatchesRoleGrants)) {
                 $failure = $this->batch->failure($source->id());
