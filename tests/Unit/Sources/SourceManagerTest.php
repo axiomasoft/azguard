@@ -2,15 +2,19 @@
 
 declare(strict_types=1);
 
+use AzGuard\Attributes\AsSource;
 use AzGuard\Configuration\AzGuardOptions;
 use AzGuard\Configuration\Internal\AzGuardConfig;
+use AzGuard\Contracts\Sources\Source;
 use AzGuard\Exceptions\Configuration\InvalidConfigurationException;
 use AzGuard\Exceptions\Definitions\DefinitionException;
 use AzGuard\Exceptions\Definitions\UnknownSourceException;
+use AzGuard\Panels\Internal\PanelRegistry;
 use AzGuard\Sources\SourceManager;
 use AzGuard\Tests\Fixtures\Sources\LdapSource;
 use AzGuard\Tests\Fixtures\Sources\OtherLdapSource;
 use Illuminate\Config\Repository;
+use Illuminate\Container\Container;
 use Illuminate\Contracts\Foundation\Application;
 
 beforeEach(function (): void {
@@ -79,4 +83,69 @@ it('has no default source and reports an unknown name', function (): void {
 
     expect(fn () => $manager->getDefaultDriver())->toThrow(UnknownSourceException::class, 'no default source')
         ->and(fn () => $manager->make('nope', 'admin'))->toThrow(UnknownSourceException::class, '"nope"');
+});
+
+#[AsSource('octane_attr')]
+final readonly class OctaneScopedAttributeSource implements Source
+{
+    /** @param array<string, mixed> $config */
+    public function __construct(public OctaneSourceTag $tag, public array $config = []) {}
+
+    public function id(): string
+    {
+        return 'octane_attr';
+    }
+}
+
+final readonly class OctaneSourceTag
+{
+    public function __construct(public string $requestId) {}
+}
+
+it('resolves attributed and extended sources from the active Octane request sandbox without cross-request leakage', function (): void {
+    $root = app();
+    $root->instance(OctaneSourceTag::class, new OctaneSourceTag('boot'));
+    $panelRegistry = $root->make(PanelRegistry::class);
+
+    $manager = new SourceManager($root);
+    $manager->register(OctaneScopedAttributeSource::class);
+    $manager->extend('octane_ext', static function (Application $app, array $config): OctaneScopedAttributeSource {
+        return new OctaneScopedAttributeSource($app->make(OctaneSourceTag::class), ['app_id' => spl_object_id($app), ...$config]);
+    });
+
+    $sandboxA = clone $root;
+    $sandboxA->instance(PanelRegistry::class, $panelRegistry);
+    $sandboxA->instance(OctaneSourceTag::class, new OctaneSourceTag('request-a'));
+
+    $sandboxB = clone $root;
+    $sandboxB->instance(PanelRegistry::class, $panelRegistry);
+    $sandboxB->instance(OctaneSourceTag::class, new OctaneSourceTag('request-b'));
+
+    try {
+        Container::setInstance($sandboxA);
+        $attrA = $manager->make('octane_attr', 'admin');
+        $extA = $manager->make('octane_ext', 'admin');
+
+        expect($attrA)->toBeInstanceOf(OctaneScopedAttributeSource::class)
+            ->and($attrA->tag->requestId)->toBe('request-a')
+            ->and($extA)->toBeInstanceOf(OctaneScopedAttributeSource::class)
+            ->and($extA->tag->requestId)->toBe('request-a')
+            ->and($extA->config['app_id'])->toBe(spl_object_id($sandboxA));
+
+        Container::setInstance($sandboxB);
+        $attrB = $manager->make('octane_attr', 'admin');
+        $extB = $manager->make('octane_ext', 'admin');
+
+        expect($attrB)->toBeInstanceOf(OctaneScopedAttributeSource::class)
+            ->and($attrB->tag->requestId)->toBe('request-b')
+            ->and($extB)->toBeInstanceOf(OctaneScopedAttributeSource::class)
+            ->and($extB->tag->requestId)->toBe('request-b')
+            ->and($extB->config['app_id'])->toBe(spl_object_id($sandboxB));
+    } finally {
+        Container::setInstance($root);
+    }
+
+    $rootSource = $manager->make('octane_attr', 'admin');
+    expect($rootSource)->toBeInstanceOf(OctaneScopedAttributeSource::class)
+        ->and($rootSource->tag->requestId)->toBe('boot');
 });

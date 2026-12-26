@@ -120,7 +120,7 @@ final readonly class PanelSources
                     $name = $definition;
 
                     try {
-                        $source = $manager->make($name, $panel);
+                        $source = $manager->makeIn($container, $name, $panel);
                     } catch (UnknownSourceException) {
                         throw new UnknownSourceException(
                             'Panel "'.$panel.'" names the source '.json_encode($name).', which is not registered: attach a source object '
@@ -354,7 +354,7 @@ final readonly class PanelSources
         }
 
         $container->scoped($abstract, static function (Container $container) use ($name, $panel): Source {
-            $source = $container->make(SourceManager::class)->make($name, $panel);
+            $source = $container->make(SourceManager::class)->makeIn($container, $name, $panel);
 
             if ($source instanceof DatabaseSource) {
                 self::bindDatabase($source, $container);

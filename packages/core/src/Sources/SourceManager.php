@@ -9,8 +9,10 @@ use AzGuard\Configuration\Internal\AzGuardConfig;
 use AzGuard\Contracts\Sources\Source;
 use AzGuard\Exceptions\Definitions\DefinitionException;
 use AzGuard\Exceptions\Definitions\UnknownSourceException;
+use AzGuard\Panels\Internal\PanelRegistry;
 use AzGuard\Sources\Database\DatabaseSource;
 use Closure;
+use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\Manager;
 use Packman\Attributes\Api;
@@ -92,11 +94,23 @@ final class SourceManager extends Manager
      */
     public function make(string $name, string $panel): Source
     {
-        $config = $this->container->make(AzGuardConfig::class)->source($name);
+        return $this->makeIn(PanelRegistry::activeContainer($this->container), $name, $panel);
+    }
+
+    /**
+     * Builds a new instance of the named source using the given container directly.
+     *
+     * @throws UnknownSourceException when nothing is registered under the name
+     * @throws DefinitionException when the creator returns something that is not a source
+     */
+    #[Internal('resolves a named source from the active panel container')]
+    public function makeIn(Container $container, string $name, string $panel): Source
+    {
+        $config = $container->make(AzGuardConfig::class)->source($name);
 
         $created = match (true) {
-            isset($this->customCreators[$name]) => ($this->customCreators[$name])($this->application(), $config),
-            isset($this->attributes[$name]) => $this->container->make($this->attributes[$name], ['config' => $config]),
+            isset($this->customCreators[$name]) => ($this->customCreators[$name])($this->application($container), $config),
+            isset($this->attributes[$name]) => $container->make($this->attributes[$name], ['config' => $config]),
             default => throw new UnknownSourceException(
                 'No source is registered under the name "'.$name.'": add #[AsSource(\''.$name.'\')] or sources()->extend().',
             ),
@@ -154,14 +168,16 @@ final class SourceManager extends Manager
         }
     }
 
-    private function application(): Application
+    private function application(Container $container): Application
     {
-        $container = $this->container;
-
-        if (! $container instanceof Application) {
-            throw new DefinitionException('SourceManager needs the application container.');
+        if ($container instanceof Application) {
+            return $container;
         }
 
-        return $container;
+        if ($this->container instanceof Application) {
+            return $this->container;
+        }
+
+        throw new DefinitionException('SourceManager needs the application container.');
     }
 }
