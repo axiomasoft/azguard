@@ -27,7 +27,6 @@ use AzGuard\Kernel\Internal\PatternMatcher;
 use AzGuard\Panels\Internal\PanelRegistry;
 use AzGuard\Policies\Internal\PolicyDecider;
 use AzGuard\Roles\BaseRole;
-use AzGuard\Sources\Internal\PanelSources;
 use AzGuard\Tenancy\Internal\TenantMembershipRestriction;
 use Closure;
 use Illuminate\Contracts\Container\Container;
@@ -183,7 +182,7 @@ final readonly class AuthorityStage
             }
 
             if ($contributions === null) {
-                $sources = PanelSources::of($this->registry->recipe($frame->panel()->id()), $this->container, catalog: $catalog);
+                $sources = $this->registry->runtimeSources($frame->panel()->id(), $this->container, $catalog);
                 $contributions = [];
                 foreach ($sources->all() as ['source' => $source]) {
                     $component = $source::class;

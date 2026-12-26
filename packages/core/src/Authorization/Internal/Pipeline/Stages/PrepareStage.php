@@ -26,7 +26,6 @@ use AzGuard\Kernel\Identity\SubjectRef;
 use AzGuard\Kernel\Identity\TenantRef;
 use AzGuard\Panels\Internal\PanelRegistry;
 use AzGuard\Panels\Panel;
-use AzGuard\Sources\Internal\PanelSources;
 use DateTimeImmutable;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Database\Eloquent\Model;
@@ -163,7 +162,15 @@ final readonly class PrepareStage
 
     private function attempt(PanelCatalog $catalog, EvaluationFrame $frame, ?BatchInputs $batch, SubjectRef $subject, bool $publish = true): ReadAttempt
     {
-        $sources = PanelSources::of($this->registry->recipe($frame->panel()->id()), $this->container, catalog: $catalog)->all();
+        if ($batch !== null) {
+            $existing = $batch->existingAttempt($frame, $subject);
+
+            if ($existing !== null) {
+                return $existing;
+            }
+        }
+
+        $sources = $this->registry->runtimeSources($frame->panel()->id(), $this->container, $catalog)->all();
         $cache = $this->container->make(PermissionSetCache::class);
 
         return $batch === null ? new ReadAttempt($catalog, $sources, $frame, $cache, publish: $publish) : $batch->attempt($catalog, $sources, $frame, $cache, $subject);

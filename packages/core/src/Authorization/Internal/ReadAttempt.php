@@ -32,7 +32,6 @@ use AzGuard\Kernel\Identity\SubjectRef;
 use AzGuard\Kernel\Identity\TenantRef;
 use AzGuard\Kernel\Internal\Narrow;
 use AzGuard\Panels\Panel;
-use AzGuard\Roles\GrantedAutomatically;
 use AzGuard\Sources\Database\DatabaseSource;
 use AzGuard\Sources\Folder\FolderSource;
 use AzGuard\Sources\Internal\PanelSources;
@@ -217,8 +216,7 @@ final class ReadAttempt
             }
             $this->begin($source);
             // Automatic role predicates consume live subject/host data on every operation.
-            $liveAutomatic = $source instanceof EvaluatesAutomaticRoles && array_filter(array_column($this->static->roles(), 'class'),
-                static fn (string $class): bool => is_subclass_of($class, GrantedAutomatically::class)) !== [];
+            $liveAutomatic = $source instanceof EvaluatesAutomaticRoles && $this->static->hasAutomaticRoles();
             $cache = $this->cacheBuffer->active($this->transaction, $liveAutomatic);
             $items = $salt = $revision = null;
             $state = $frame->state();

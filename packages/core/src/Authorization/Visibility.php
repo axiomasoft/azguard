@@ -45,7 +45,6 @@ use AzGuard\Panels\Internal\PanelRegistry;
 use AzGuard\Panels\Panel;
 use AzGuard\Policies\Internal\NativeGateBinding;
 use AzGuard\Roles\BaseRole;
-use AzGuard\Sources\Internal\PanelSources;
 use AzGuard\Support\ModelKey;
 use AzGuard\Tenancy\TenantMode;
 use DateTimeImmutable;
@@ -104,7 +103,7 @@ final readonly class Visibility
     private function build(Panel $panel, Builder $query, Model|SubjectRef $subject, UnitEnum|string $permission, ?AccessScope $scope, DateTimeImmutable $now): Builder
     {
         [$request, $frame, $catalog] = $this->inputs($panel, $subject, $permission, $scope, $now);
-        $sourceRead = new ReadAttempt($catalog, PanelSources::of($this->container->make(PanelRegistry::class)->recipe($panel->id()), $this->container, catalog: $catalog)->all(), $frame, publish: false);
+        $sourceRead = new ReadAttempt($catalog, $this->container->make(PanelRegistry::class)->runtimeSources($panel->id(), $this->container, $catalog)->all(), $frame, publish: false);
 
         if (! $catalog->has($request->permission()) && $catalog->isDynamic()) {
             $catalog = $sourceRead->catalog();

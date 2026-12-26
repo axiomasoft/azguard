@@ -80,6 +80,15 @@ final class FolderSource implements ChecksHealth, DescribesSchema, EvaluatesAuto
     /** @var list<class-string<BaseRole>>|null */
     private ?array $roleClasses = null;
 
+    /** @var list<class-string<BaseRole>>|null */
+    private ?array $automaticRoleClasses = null;
+
+    /** @var list<string>|null */
+    private ?array $compiledGrantedToAll = null;
+
+    /** @var list<string>|null */
+    private ?array $collectedGrantedToAll = null;
+
     /** @var list<string>|null */
     private ?array $enumGrantedToAll = null;
 
@@ -191,6 +200,9 @@ final class FolderSource implements ChecksHealth, DescribesSchema, EvaluatesAuto
         $this->discovery = $discovery;
         $this->recipe = $recipe;
         $this->container = $container;
+        $this->automaticRoleClasses = null;
+        $this->compiledGrantedToAll = null;
+        $this->collectedGrantedToAll = null;
         $this->enumGrantedToAll = null;
     }
 
@@ -203,6 +215,31 @@ final class FolderSource implements ChecksHealth, DescribesSchema, EvaluatesAuto
     public function bindRoleClasses(array $classes): void
     {
         $this->roleClasses = $classes;
+        $this->automaticRoleClasses = null;
+    }
+
+    /**
+     * Binds precomputed granted-to-all permission names and automatic role classes from the compiled catalog.
+     *
+     * @param  list<string>  $grantedToAll
+     * @param  list<class-string<BaseRole>>  $automaticRoleClasses
+     */
+    #[Internal('compiler wiring')]
+    public function bindCompiled(array $grantedToAll, array $automaticRoleClasses): void
+    {
+        $this->compiledGrantedToAll = $grantedToAll;
+        $this->automaticRoleClasses = $automaticRoleClasses;
+    }
+
+    /**
+     * Returns the granted-to-all permission local names collected during `permissions()`, if already collected.
+     *
+     * @return list<string>|null
+     */
+    #[Internal('compiler wiring')]
+    public function collectedGrantedToAll(): ?array
+    {
+        return $this->collectedGrantedToAll;
     }
 
     public function permissions(Panel $panel, ?TenantRef $tenant = null): iterable
@@ -210,10 +247,15 @@ final class FolderSource implements ChecksHealth, DescribesSchema, EvaluatesAuto
         $discovery = $this->prepared($panel);
         $definitions = [];
         $known = [];
+        $granted = [];
 
         foreach ($discovery->definitions as $row) {
             $this->validateAutomaticGrant($row);
             $known[$row['case']['enum']] = true;
+
+            if ($row['granted_to_all']) {
+                $granted[] = $row['local'];
+            }
             $this->remember($definitions, AttributeReader::definition($row), $panel);
         }
 
@@ -224,9 +266,15 @@ final class FolderSource implements ChecksHealth, DescribesSchema, EvaluatesAuto
 
             foreach (AttributeReader::rows($enum, null) as $row) {
                 $this->validateAutomaticGrant($row);
+
+                if ($row['granted_to_all']) {
+                    $granted[] = $row['local'];
+                }
                 $this->remember($definitions, AttributeReader::definition($row), $panel);
             }
         }
+
+        $this->collectedGrantedToAll = array_values(array_unique($granted));
 
         return $definitions;
     }
@@ -252,6 +300,12 @@ final class FolderSource implements ChecksHealth, DescribesSchema, EvaluatesAuto
 
     public function roleGrants(SubjectRef $subject, array $scopes, EvaluationContext $context): iterable
     {
+        $automaticRoles = $this->automaticRoles();
+
+        if ($automaticRoles === []) {
+            return;
+        }
+
         $model = $context->subjectModel();
         $panel = $context->panel();
 
@@ -259,11 +313,7 @@ final class FolderSource implements ChecksHealth, DescribesSchema, EvaluatesAuto
             return;
         }
 
-        foreach (array_unique($this->resolvedRoleClasses()) as $class) {
-            if (! is_subclass_of($class, GrantedAutomatically::class)) {
-                continue;
-            }
-
+        foreach ($automaticRoles as $class) {
             $role = $this->container()->make($class);
 
             if (! $role instanceof BaseRole) {
@@ -290,10 +340,18 @@ final class FolderSource implements ChecksHealth, DescribesSchema, EvaluatesAuto
             return;
         }
 
-        $discovery = $this->prepared($panel);
-        $permissions = [...$discovery->grantedToAll, ...$this->enumGrantedToAll()];
+        $permissions = $this->compiledGrantedToAll;
 
-        foreach (array_unique($permissions) as $permission) {
+        if ($permissions === null) {
+            $discovery = $this->prepared($panel);
+            $permissions = array_values(array_unique([...$discovery->grantedToAll, ...$this->enumGrantedToAll()]));
+        }
+
+        if ($permissions === []) {
+            return;
+        }
+
+        foreach ($permissions as $permission) {
             foreach ($scopes as $scope) {
                 yield Grant::of(PermissionPattern::of($panel->id(), $permission), 'folder', $scope, origin: 'granted_to_all');
             }
@@ -307,10 +365,8 @@ final class FolderSource implements ChecksHealth, DescribesSchema, EvaluatesAuto
 
     public function contextsCovering(SubjectRef $subject, PermissionKey $key, string $contextType, EvaluationContext $context): ?AssignmentScopeSelection
     {
-        foreach ($this->resolvedRoleClasses() as $class) {
-            if (is_subclass_of($class, GrantedAutomatically::class)) {
-                return null;
-            }
+        if ($this->automaticRoles() !== []) {
+            return null;
         }
         $items = [];
         foreach ($this->grants($subject, [AccessScope::in($context->scope()->tenant)], $context) as $grant) {
@@ -328,13 +384,15 @@ final class FolderSource implements ChecksHealth, DescribesSchema, EvaluatesAuto
     {
         $items = iterator_to_array($this->grants($subject, [AccessScope::in($context->scope()->tenant)], $context), false);
         $selections = [$items === [] ? AssignmentScopeSelection::nowhere() : AssignmentScopeSelection::inEveryContext($items)];
+        $automaticRoles = $this->automaticRoles();
+
+        if ($automaticRoles === []) {
+            return $selections;
+        }
+
         $model = $context->subjectModel();
         $total = 0;
-        foreach (array_unique($this->resolvedRoleClasses()) as $class) {
-            if (! is_subclass_of($class, GrantedAutomatically::class)) {
-                continue;
-            }
-
+        foreach ($automaticRoles as $class) {
             if (! is_subclass_of($class, SelectsAutomaticRoleScopes::class)) {
                 return null;
             }
@@ -589,6 +647,23 @@ final class FolderSource implements ChecksHealth, DescribesSchema, EvaluatesAuto
     private function recipe(): PanelRecipe
     {
         return $this->recipe ?? throw new DefinitionException('The folder source has no panel recipe.');
+    }
+
+    /** @return list<class-string<BaseRole>> */
+    private function automaticRoles(): array
+    {
+        if ($this->automaticRoleClasses !== null) {
+            return $this->automaticRoleClasses;
+        }
+
+        $classes = [];
+        foreach ($this->resolvedRoleClasses() as $class) {
+            if (is_subclass_of($class, BaseRole::class) && is_subclass_of($class, GrantedAutomatically::class)) {
+                $classes[$class] = $class;
+            }
+        }
+
+        return $this->automaticRoleClasses = array_values($classes);
     }
 
     /** @return list<class-string> */

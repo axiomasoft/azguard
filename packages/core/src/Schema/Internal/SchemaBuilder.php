@@ -39,7 +39,6 @@ use AzGuard\Schema\PermissionSchema;
 use AzGuard\Schema\RoleSchema;
 use AzGuard\Schema\SubjectTypeSchema;
 use AzGuard\Schema\TenantTypeSchema;
-use AzGuard\Sources\Internal\PanelSources;
 use Closure;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Database\Eloquent\Model;
@@ -137,7 +136,7 @@ final readonly class SchemaBuilder
         }
         $definitions = [];
 
-        foreach (PanelSources::of($this->registry->recipe($panel->id()), $this->container)->with(ProvidesPermissions::class) as ['source' => $source]) {
+        foreach ($this->registry->runtimeSources($panel->id(), $this->container)->with(ProvidesPermissions::class) as ['source' => $source]) {
             if (! isset($dynamic[$source->id()])) {
                 continue;
             }

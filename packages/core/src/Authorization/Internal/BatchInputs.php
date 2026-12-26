@@ -216,12 +216,27 @@ final class BatchInputs
         return $resolved;
     }
 
+    public function existingAttempt(EvaluationFrame $frame, SubjectRef $subject): ?ReadAttempt
+    {
+        return $this->attempts[self::attemptKey($frame, $subject)] ?? null;
+    }
+
     /** @param list<Attached> $sources */
     public function attempt(PanelCatalog $catalog, array $sources, EvaluationFrame $frame, PermissionSetCache $cache, SubjectRef $subject): ReadAttempt
     {
-        $key = IdentityCodec::compose([$frame->panel()->id(), $subject, $frame->scope()->tenant, $frame->reads()->value]);
+        $key = self::attemptKey($frame, $subject);
 
         return $this->attempts[$key] ??= new ReadAttempt($catalog, $sources, $frame, $cache, shared: $this->sessions);
+    }
+
+    private static function attemptKey(EvaluationFrame $frame, SubjectRef $subject): string
+    {
+        $panel = $frame->panel()->id();
+        $type = $subject->type();
+        $id = $subject->id();
+        $tenant = $frame->scope()->tenant->key();
+
+        return strlen($panel).':'.$panel.'|'.strlen($type).':'.$type.'|'.strlen($id).':'.$id.'|'.strlen($tenant).':'.$tenant.'|'.$frame->reads()->value;
     }
 
     /** Actual role/contribution witnesses, populated after the grouped raw read. */
