@@ -11,6 +11,7 @@ use AzGuard\Laravel\Console\InvalidCommandInput;
 use AzGuard\Roles\Attributes\Role;
 use AzGuard\Roles\BaseRole;
 use Illuminate\Support\Str;
+use Override;
 use Packman\Attributes\Internal;
 use UnitEnum;
 
@@ -22,12 +23,14 @@ use UnitEnum;
 final class MakeRoleCommand extends MakeCommand
 {
     /** @var string */
+    #[Override]
     protected $signature = 'azguard:make:role
         {panel : The panel directory, such as Admin}
         {name : The role, such as Manager}
         {--force : Overwrite the file when it exists}';
 
     /** @var string */
+    #[Override]
     protected $description = 'Create a role of a panel with an explicit key';
 
     protected function plan(Layout $layout, StubStore $stubs): array

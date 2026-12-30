@@ -23,6 +23,7 @@ use AzGuard\Panels\Panel;
 use AzGuard\Policies\PolicyBinding;
 use AzGuard\Roles\BaseRole;
 use Illuminate\Support\Str;
+use Override;
 use Packman\Attributes\Internal;
 
 /**
@@ -32,6 +33,7 @@ use Packman\Attributes\Internal;
 final class MakeSourceCommand extends MakeCommand
 {
     /** @var string */
+    #[Override]
     protected $signature = 'azguard:make:source
         {name : The source, such as Ldap}
         {--panel= : Put it in this panel}
@@ -43,6 +45,7 @@ final class MakeSourceCommand extends MakeCommand
         {--force : Overwrite the file when it exists}';
 
     /** @var string */
+    #[Override]
     protected $description = 'Create a source of an AzGuard panel';
 
     protected function plan(Layout $layout, StubStore $stubs): array

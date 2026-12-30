@@ -10,6 +10,7 @@ use AzGuard\Contracts\Changes\ChangePipe;
 use AzGuard\DevTools\Internal\Scaffold\Layout;
 use AzGuard\DevTools\Internal\Scaffold\StubStore;
 use Closure;
+use Override;
 use Packman\Attributes\Internal;
 
 /**
@@ -19,6 +20,7 @@ use Packman\Attributes\Internal;
 final class MakePipeCommand extends MakeCommand
 {
     /** @var string */
+    #[Override]
     protected $signature = 'azguard:make:pipe
         {name : The pipe, such as RequireReason}
         {--panel= : Put it in this panel}
@@ -26,6 +28,7 @@ final class MakePipeCommand extends MakeCommand
         {--force : Overwrite the file when it exists}';
 
     /** @var string */
+    #[Override]
     protected $description = 'Create a change pipe of an AzGuard panel';
 
     protected function plan(Layout $layout, StubStore $stubs): array

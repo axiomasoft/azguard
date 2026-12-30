@@ -18,6 +18,7 @@ use AzGuard\Permissions\RequiresGrant;
 use AzGuard\Permissions\Resource;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
+use Override;
 use Packman\Attributes\Internal;
 
 /**
@@ -28,6 +29,7 @@ use Packman\Attributes\Internal;
 final class MakePermissionCommand extends MakeCommand
 {
     /** @var string */
+    #[Override]
     protected $signature = 'azguard:make:permission
         {panel : The panel directory, such as Admin}
         {group : The group of the permissions, such as Orders or Sales/Orders}
@@ -39,6 +41,7 @@ final class MakePermissionCommand extends MakeCommand
         {--force : Overwrite the files when they exist}';
 
     /** @var string */
+    #[Override]
     protected $description = 'Create the permission enum of a group of a panel, with its policy and abilities on request';
 
     protected function plan(Layout $layout, StubStore $stubs): array
@@ -46,7 +49,7 @@ final class MakePermissionCommand extends MakeCommand
         $panel = $layout->existingPanel($layout->panelName($this->stringArgument('panel')));
         $group = $layout->group($this->stringArgument('group'));
         $relative = implode('/', $group);
-        $name = Layout::nameOf($group[array_key_last($group)]);
+        $name = Layout::nameOf(array_last($group));
         $model = $this->modelOption();
         $policyOnly = $this->policyOnly();
         $custom = $this->customCases();
@@ -61,7 +64,7 @@ final class MakePermissionCommand extends MakeCommand
         $contents = $stubs->render('permission', [
             'namespace' => $permissions->namespace,
             'imports' => StubStore::imports([Describe::class, $policyOnly ? PolicyOnly::class : RequiresGrant::class, Resource::class, ...($model === null ? [] : [$model])]),
-            'label' => Str::headline($group[array_key_last($group)]),
+            'label' => Str::headline(array_last($group)),
             'model' => $model === null ? '' : ', model: '.substr($model, (int) strrpos($model, '\\') + 1).'::class',
             'class' => $enum,
             'authority' => $policyOnly ? '#[PolicyOnly]' : '#[RequiresGrant]',
@@ -91,7 +94,7 @@ final class MakePermissionCommand extends MakeCommand
 
         if ($this->option('abilities') === true) {
             $abilities = $panel->in($layout->folder('abilities').'/'.$relative);
-            $files[] = $this->generated($layout, $abilities->file($name.'Abilities'), $this->abilities($stubs, $abilities->namespace, $name.'Abilities', $permissions->fqcn($enum), $enum, $cases, Str::headline($group[array_key_last($group)])));
+            $files[] = $this->generated($layout, $abilities->file($name.'Abilities'), $this->abilities($stubs, $abilities->namespace, $name.'Abilities', $permissions->fqcn($enum), $enum, $cases, Str::headline(array_last($group))));
         }
 
         return $files;

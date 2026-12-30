@@ -11,6 +11,7 @@ use AzGuard\DevTools\Internal\Scaffold\StubStore;
 use AzGuard\Kernel\Decision\AccessRequest;
 use AzGuard\Kernel\Decision\RestrictionResult;
 use Illuminate\Support\Str;
+use Override;
 use Packman\Attributes\Internal;
 
 /**
@@ -20,6 +21,7 @@ use Packman\Attributes\Internal;
 final class MakeRestrictionCommand extends MakeCommand
 {
     /** @var string */
+    #[Override]
     protected $signature = 'azguard:make:restriction
         {name : The restriction, such as AccountLocked}
         {--panel= : Put it in this panel}
@@ -27,6 +29,7 @@ final class MakeRestrictionCommand extends MakeCommand
         {--force : Overwrite the file when it exists}';
 
     /** @var string */
+    #[Override]
     protected $description = 'Create a restriction of an AzGuard panel';
 
     protected function plan(Layout $layout, StubStore $stubs): array

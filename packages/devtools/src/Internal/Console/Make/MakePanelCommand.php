@@ -10,6 +10,7 @@ use AzGuard\Laravel\Console\InvalidCommandInput;
 use AzGuard\Panels\PanelBuilder;
 use AzGuard\Panels\PanelProvider;
 use AzGuard\Sources\Database\DatabaseSource;
+use Override;
 use Packman\Attributes\Internal;
 use Packman\DevTools\Scaffold\ProviderRegistration;
 
@@ -20,12 +21,14 @@ use Packman\DevTools\Scaffold\ProviderRegistration;
 final class MakePanelCommand extends MakeCommand
 {
     /** @var string */
+    #[Override]
     protected $signature = 'azguard:make:panel
         {panel : The panel directory, such as Admin}
         {--model= : The subject model of the panel; the model of the users provider by default}
         {--force : Overwrite the provider when it exists}';
 
     /** @var string */
+    #[Override]
     protected $description = 'Create the directory and provider of an AzGuard panel';
 
     private ?string $provider = null;

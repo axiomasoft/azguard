@@ -32,22 +32,22 @@ EXTERNAL = re.compile(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*@[0
 # review enforced outside this checker (for example, repository rules/CODEOWNERS).
 # Pin and permissions checks still apply to every snapshot.
 REVIEWED_WORKFLOWS = {
-    'bench.yml': 'c1bd1268656c7017c39a5114dc3d2c71e1de6fc8bbe97cf149baa3284d3acf00',
-    'code-style.yml': 'a2fb7e2cf182fc3258e538ece55a8d1f67499bf6dbac1cc2e4a1b41203b34e16',
+    'bench.yml': 'da4f2ddaa061eae21a1c394a0fc06bab8c1b6ca15f3095126be4b78337d4cd8e',
+    'code-style.yml': '7a169b06b80ecf8a631806d25cf3e2ca560b12e7e7b493b3b6ef890c86536cc6',
     'codeql.yml': 'b7881b273900bb77a2ff8408e289fa56d91db55fd6d4f6bd7d9636eba1ced119',
-    'compatibility.yml': 'd827c06e8231b3bdcd2e64b38e9afecd5c8d42826cb1378c24ff42dcaa63b921',
+    'compatibility.yml': '6b34562a3be505d8f1778ea79ef0fbd737d6db7c2ac5033329d67641c5f13e1e',
     'docs-deploy.yml': '15efe0198116c95ea5205fc336f8eef90139efc68e157b00d1259c1dece6d5bf',
     'docs.yml': '4ae6826bdb0d02c9df13a82b4865c85bc21811b0f296412c8f02018422ba22d6',
     'pr-check.yml': '23625feba2ba1d75d5f2babd9fde39ca0d275f126ce68ada9ce26ad2d6c5c463',
-    'release.yml': '99638c1aad69ae7e396ac71ddd5ca70a3f6b2af27c2b6974d226512faf7d8500',
+    'release.yml': '0ba779e7156c8d529e922e3e0a87bbcbdcc1262ace88347dd5be6b285e9f1c8d',
     'release-setup-probe.yml': '8786c2fc34a1e241e6f053e65361dfb5d4019d9769aa795d3adb8216dad6b6c2',
     'secret-scan.yml': '405d61d500751cb018bdb433d19fda6ef804ebce4f01e4052c1975646fd0c2b3',
-    'security.yml': 'b36cae65530e421a38bf49db7749276b69ed9a244a3416b05d7e973416ba3be9',
-    'split.yml': '726b6360ba6304b23b31c15cd0267288ee3ec4cee02de4a7f91cccc29ff55ea5',
-    'static-analysis.yml': '58bd2ffb16ed9641a1c11ac7af5d0c62da61e4a4a6fe93824912fcd734c81668',
-    'tests-nightly.yml': '36427bfa0b7cc684caa09b0e0541e751b452a028e0174dfbd13336cbec2030a7',
-    'tests.yml': 'e1b5be179f42e9ca960aa30924158d6ef42403bb61b88cc0c70b462f898294a9',
-    'workers.yml': '728fe39cc19883a7d97dc5ec927f61f41a1f69a7ba09be75623e9102926287f4',
+    'security.yml': '9ae6d334a07d21721355864a4db164a68c9912475194a2268dd794b200384235',
+    'split.yml': 'f0dea0b3979d45839de530b76ad97de820dc4e63516925a26d33dcb75a7128ab',
+    'static-analysis.yml': '958ecbe260d7d74a266640fe54dc921ded963f7bc35378a216cbc9fa0e5a8153',
+    'tests-nightly.yml': '85d8d52489d92443386f9a0781adc68077291f2e0f15b3e3bbf04eaae8232bd8',
+    'tests.yml': 'b4d72a000dbb88e721259177676b04b385e8b44db7eb6bdce1901c4d7d84cbaa',
+    'workers.yml': '0e996341b0d401f54093687306c9cbdda080a7a64fb7fcf396bdcce3d9658247',
     'zizmor.yml': '8ff0493fa73450bedaf12224a0824143f9e1efcc308bd19d10d11f8f98ec0d57',
 }
 # Set each digest only after independent review of the exact package workflow.

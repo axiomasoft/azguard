@@ -10,6 +10,7 @@ use AzGuard\DevTools\Internal\Scaffold\StubStore;
 use AzGuard\Panels\PanelBuilder;
 use AzGuard\Plugins\PluginContext;
 use Illuminate\Support\Str;
+use Override;
 use Packman\Attributes\Internal;
 
 /**
@@ -19,6 +20,7 @@ use Packman\Attributes\Internal;
 final class MakePluginCommand extends MakeCommand
 {
     /** @var string */
+    #[Override]
     protected $signature = 'azguard:make:plugin
         {name : The plugin, such as AuditTrail}
         {--panel= : Put it in this panel}
@@ -26,6 +28,7 @@ final class MakePluginCommand extends MakeCommand
         {--force : Overwrite the file when it exists}';
 
     /** @var string */
+    #[Override]
     protected $description = 'Create a plugin of an AzGuard panel';
 
     protected function plan(Layout $layout, StubStore $stubs): array
