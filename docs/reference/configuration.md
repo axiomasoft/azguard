@@ -54,6 +54,7 @@ A panel setting is resolved from these layers. The first layer that sets it wins
 | `storages.default.table_prefix` | `azg_` | Table prefix |
 | `storages.default.host_keys` | `null` | Key type of subjects and resources: `string`, `bigint`, `uuid` or `ulid`. `null` uses `ids.host_keys` |
 | `ids.host_keys` | `string` | Default key type for storages. `string` accepts every key type |
+| `schema.scope` | `central` | Packman migration scope for AzGuard storage tables (`central` or `tenant`). When set to `tenant`, core migrations are skipped by the central migrator and delegated to tenant schema provisioning; `azguard-audit` inherits this scope unless overridden via `azguard-audit.schema.scope` |
 | `sources.{name}` | — | Parameters of a named source (see [Sources](/advanced/sources)) |
 | `discovery.permissions` | `Permissions` | Folder name of the permissions, relative to a panel provider |
 | `discovery.policies` | `Policies` | Folder name of the policies, relative to a panel provider |

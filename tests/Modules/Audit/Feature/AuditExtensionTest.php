@@ -92,3 +92,20 @@ it('registers AzGuard Audit Packman plugin facets, schema ownership, schema sets
         ->and(static fn () => AuditOptions::fromArray(['retention_days' => 0], 'azguard-audit'))->toThrow(InvalidConfiguration::class)
         ->and(static fn () => AuditOptions::fromArray(['retention_days' => '30'], 'azguard-audit'))->toThrow(InvalidConfiguration::class);
 });
+
+it('inherits azguard.schema.scope and supports azguard-audit.schema.scope override', function (): void {
+    $provider = app(AuditSchemaSets::class);
+
+    expect($provider->sets()[0]->scope)->toBe(SchemaScope::Central);
+
+    config()->set('azguard.schema.scope', 'tenant');
+    expect($provider->sets()[0]->scope)->toBe(SchemaScope::Tenant);
+
+    config()->set('azguard-audit.schema.scope', 'central');
+    expect($provider->sets()[0]->scope)->toBe(SchemaScope::Central);
+
+    $parsed = AuditOptions::fromArray(['retention_days' => 30, 'schema' => ['scope' => 'tenant']], 'azguard-audit');
+    expect($parsed->schemaScope)->toBe(SchemaScope::Tenant)
+        ->and(static fn () => AuditOptions::fromArray(['schema' => ['scope' => 'dedicated']], 'azguard-audit'))->toThrow(InvalidConfiguration::class)
+        ->and(static fn () => AuditOptions::fromArray(['schema' => ['unknown' => true]], 'azguard-audit'))->toThrow(InvalidConfiguration::class);
+});

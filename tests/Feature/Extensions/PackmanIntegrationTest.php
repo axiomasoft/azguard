@@ -322,3 +322,51 @@ it('keeps a retained panel on its host when another application disables AzGuard
         Container::setInstance($first);
     }
 });
+
+it('configures AzGuardSchemaSets scope between central (default) and tenant', function (): void {
+    $defaultOptions = AzGuardOptions::fromArray([]);
+    $tenantOptions = AzGuardOptions::fromArray(['schema' => ['scope' => 'tenant']]);
+
+    expect($defaultOptions->schemaScope())->toBe(SchemaScope::Central)
+        ->and($tenantOptions->schemaScope())->toBe(SchemaScope::Tenant)
+        ->and(static fn (): AzGuardOptions => AzGuardOptions::fromArray(['schema' => ['scope' => 'dedicated']]))
+        ->toThrow(InvalidConfiguration::class);
+
+    $defaultSet = app(AzGuardSchemaSets::class)->sets()[0];
+    expect($defaultSet->scope)->toBe(SchemaScope::Central);
+
+    config()->set('azguard.schema.scope', 'tenant');
+    $tenantSet = app(AzGuardSchemaSets::class)->sets()[0];
+    expect($tenantSet->scope)->toBe(SchemaScope::Tenant);
+
+    $first = app();
+    $case = new class('tenant-scoped-azguard') extends TestCase
+    {
+        protected function getPackageProviders($app): array
+        {
+            return [AzGuardServiceProvider::class];
+        }
+
+        protected function defineEnvironment($app): void
+        {
+            $app['config']->set('azguard.schema.scope', 'tenant');
+        }
+    };
+
+    try {
+        $second = $case->createApplication();
+        $migrationPath = realpath(dirname(__DIR__, 3).'/packages/core/database/migrations');
+        $registeredPaths = array_map(
+            static fn (string $path): string => realpath($path) ?: $path,
+            $second->make('migrator')->paths(),
+        );
+        $set = $second->make(SchemaSets::class)->get('axiomasoft/azguard:azguard-storage');
+
+        expect($set->scope)->toBe(SchemaScope::Tenant)
+            ->and($registeredPaths)->not->toContain($migrationPath);
+    } finally {
+        Facade::clearResolvedInstances();
+        Facade::setFacadeApplication($first);
+        Container::setInstance($first);
+    }
+});

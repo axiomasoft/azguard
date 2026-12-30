@@ -34,6 +34,14 @@
                     "readonly": true,
                     "static": false,
                     "contracts": []
+                },
+                {
+                    "name": "schemaScope",
+                    "visibility": "public",
+                    "type": "?Packman\\Schema\\Enums\\SchemaScope",
+                    "readonly": true,
+                    "static": false,
+                    "contracts": []
                 }
             ],
             "methods": [
@@ -51,6 +59,14 @@
                             "variadic": false,
                             "hasDefault": true,
                             "default": "90"
+                        },
+                        {
+                            "name": "schemaScope",
+                            "type": "?Packman\\Schema\\Enums\\SchemaScope",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": true,
+                            "default": "NULL"
                         }
                     ],
                     "return": null,
@@ -556,6 +572,27 @@
             "constants": [],
             "properties": [],
             "methods": [
+                {
+                    "name": "__construct",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "config",
+                            "type": "?Illuminate\\Contracts\\Config\\Repository",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": true,
+                            "default": "NULL"
+                        }
+                    ],
+                    "return": null,
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
                 {
                     "name": "sets",
                     "visibility": "public",

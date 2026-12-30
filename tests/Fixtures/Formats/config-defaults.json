@@ -75,6 +75,9 @@
         "ids": {
             "host_keys": "string"
         },
+        "schema": {
+            "scope": "central"
+        },
         "sources": [],
         "discovery": {
             "permissions": "Permissions",

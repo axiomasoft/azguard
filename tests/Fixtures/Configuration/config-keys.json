@@ -35,6 +35,7 @@
     "scaffold.path",
     "schedule.enabled",
     "schedule.prune_expired",
+    "schema.scope",
     "sources",
     "storages.*.connection",
     "storages.*.connection_resolver",
