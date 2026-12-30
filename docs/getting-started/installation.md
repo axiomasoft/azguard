@@ -1,6 +1,6 @@
 # Installation
 
-For 2.0, use PHP 8.4 or 8.5 with Laravel 13. Other Laravel majors are unsupported.
+For 2.0, use PHP 8.5 or 8.6 with Laravel 13. Other Laravel majors are unsupported.
 The [compatibility policy](../reference/compatibility.md#supported-platforms) records the CI pairs and server lanes.
 
 AzGuard is not on Packagist yet. Until the first release, install it from a path or VCS repository as described in the

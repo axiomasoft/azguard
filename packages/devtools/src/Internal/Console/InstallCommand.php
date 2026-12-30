@@ -12,6 +12,7 @@ use AzGuard\Laravel\Console\InvalidCommandInput;
 use Illuminate\Console\Command;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Facades\App;
+use Override;
 use Packman\Attributes\Internal;
 use Packman\DevTools\Scaffold\ProviderRegistration;
 use ReflectionClass;
@@ -39,6 +40,7 @@ final class InstallCommand extends Command
     private const string ENV_KEY = 'AZGUARD_DB_CONNECTION';
 
     /** @var string */
+    #[Override]
     protected $signature = 'azguard:install
         {--migrate : Run the migrations of AzGuard}
         {--force : Overwrite the published configuration and the connection in .env}
@@ -47,6 +49,7 @@ final class InstallCommand extends Command
         {--panel= : Create the first panel with this name}';
 
     /** @var string */
+    #[Override]
     protected $description = 'Install AzGuard: publish the configuration, choose the storage, create the first panel, migrate and check';
 
     private Filesystem $files;

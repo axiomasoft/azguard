@@ -10,6 +10,7 @@ use AzGuard\DevTools\Internal\Scaffold\PolicyFile;
 use AzGuard\DevTools\Internal\Scaffold\StubStore;
 use AzGuard\Laravel\Console\InvalidCommandInput;
 use AzGuard\Permissions\PolicyOnly;
+use Override;
 use Packman\Attributes\Internal;
 use ReflectionEnum;
 use ReflectionEnumUnitCase;
@@ -23,6 +24,7 @@ use ReflectionEnumUnitCase;
 final class MakePolicyCommand extends MakeCommand
 {
     /** @var string */
+    #[Override]
     protected $signature = 'azguard:make:policy
         {panel : The panel directory, such as Admin}
         {group : The group of the policy, such as Orders or Sales/Orders}
@@ -30,6 +32,7 @@ final class MakePolicyCommand extends MakeCommand
         {--force : Overwrite the file when it exists}';
 
     /** @var string */
+    #[Override]
     protected $description = 'Create the policy of a group of a panel with #[Decides] for each permission';
 
     protected function plan(Layout $layout, StubStore $stubs): array
@@ -37,7 +40,7 @@ final class MakePolicyCommand extends MakeCommand
         $panel = $layout->existingPanel($layout->panelName($this->stringArgument('panel')));
         $group = $layout->group($this->stringArgument('group'));
         $relative = implode('/', $group);
-        $name = Layout::nameOf($group[array_key_last($group)]);
+        $name = Layout::nameOf(array_last($group));
         $place = $panel->in($layout->folder('policies').'/'.$relative);
         $class = $name.'Policy';
         $enum = $this->stringOption('enum');

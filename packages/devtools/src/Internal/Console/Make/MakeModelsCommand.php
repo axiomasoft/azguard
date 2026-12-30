@@ -13,6 +13,7 @@ use AzGuard\Storage\Models\PermissionGrant;
 use AzGuard\Storage\Models\RoleGrant;
 use AzGuard\Storage\StorageDescriptor;
 use Illuminate\Support\Str;
+use Override;
 use Packman\Attributes\Internal;
 
 /**
@@ -23,12 +24,14 @@ use Packman\Attributes\Internal;
 final class MakeModelsCommand extends MakeCommand
 {
     /** @var string */
+    #[Override]
     protected $signature = 'azguard:make:models
         {panel : The panel directory, such as Admin}
         {--storage=default : The storage whose tables get the columns}
         {--force : Overwrite the files when they exist}';
 
     /** @var string */
+    #[Override]
     protected $description = 'Create the grant models of a panel and the migration of their columns';
 
     protected function plan(Layout $layout, StubStore $stubs): array

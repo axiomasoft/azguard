@@ -4957,6 +4957,18 @@
                     "contracts": []
                 },
                 {
+                    "name": "schemaScope",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "Packman\\Schema\\Enums\\SchemaScope",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
+                {
                     "name": "source",
                     "visibility": "public",
                     "static": false,
@@ -24352,6 +24364,27 @@
             "constants": [],
             "properties": [],
             "methods": [
+                {
+                    "name": "__construct",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "config",
+                            "type": "?Illuminate\\Contracts\\Config\\Repository",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": true,
+                            "default": "NULL"
+                        }
+                    ],
+                    "return": null,
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
                 {
                     "name": "sets",
                     "visibility": "public",

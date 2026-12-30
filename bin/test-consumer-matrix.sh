@@ -5,7 +5,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 php -r '
-    foreach (["8.4-13","8.5-13"] as $pair)
+    foreach (["8.5-13","8.6-13"] as $pair)
         foreach (["lowest","latest"] as $policy)
             foreach (["core","core-only","relocated-audit"] as $composition) {
                 $id="$pair-$policy-$composition"; $dir=$argv[1]."/".$id; mkdir($dir);
@@ -16,13 +16,13 @@ php -r '
             }
 ' "$tmp"
 bash "$root/bin/consumer-matrix.sh" --verify="$tmp" >/dev/null
-php -r '$f=$argv[1]; $r=json_decode(file_get_contents($f),true,512,JSON_THROW_ON_ERROR); $r["version"]="2.0.0-rc.2"; file_put_contents($f,json_encode($r));' "$tmp/8.4-13-lowest-core/result.json"
+php -r '$f=$argv[1]; $r=json_decode(file_get_contents($f),true,512,JSON_THROW_ON_ERROR); $r["version"]="2.0.0-rc.2"; file_put_contents($f,json_encode($r));' "$tmp/8.5-13-lowest-core/result.json"
 if bash "$root/bin/consumer-matrix.sh" --verify="$tmp" >/dev/null 2>&1; then echo 'Mixed versions accepted' >&2; exit 1; fi
-php -r '$f=$argv[1]; $r=json_decode(file_get_contents($f),true,512,JSON_THROW_ON_ERROR); $r["version"]="2.0.0-rc.1"; file_put_contents($f,json_encode($r));' "$tmp/8.4-13-lowest-core/result.json"
-mv "$tmp/8.4-13-lowest-core/result.json" "$tmp/omitted.json"
+php -r '$f=$argv[1]; $r=json_decode(file_get_contents($f),true,512,JSON_THROW_ON_ERROR); $r["version"]="2.0.0-rc.1"; file_put_contents($f,json_encode($r));' "$tmp/8.5-13-lowest-core/result.json"
+mv "$tmp/8.5-13-lowest-core/result.json" "$tmp/omitted.json"
 if bash "$root/bin/consumer-matrix.sh" --verify="$tmp" >/dev/null 2>&1; then echo 'Omitted row accepted' >&2; exit 1; fi
-mv "$tmp/omitted.json" "$tmp/8.4-13-lowest-core/result.json"
-printf '%s\n' '{"repositories":[{"type":"path","url":"../package"}]}' > "$tmp/8.4-13-lowest-core/consumer-composer.json"
+mv "$tmp/omitted.json" "$tmp/8.5-13-lowest-core/result.json"
+printf '%s\n' '{"repositories":[{"type":"path","url":"../package"}]}' > "$tmp/8.5-13-lowest-core/consumer-composer.json"
 if bash "$root/bin/consumer-matrix.sh" --verify="$tmp" >/dev/null 2>&1; then echo 'Path repository accepted' >&2; exit 1; fi
 if bash "$root/bin/consumer-fixture.sh" --policy=unknown >/dev/null 2>&1; then echo 'Unknown policy accepted' >&2; exit 1; fi
 if bash "$root/bin/consumer-fixture.sh" --source=packagist --version=2.0.0 --with-filament >/dev/null 2>&1; then echo 'Unpublished Filament accepted from Packagist' >&2; exit 1; fi
@@ -46,7 +46,7 @@ exit 42
 SH
 chmod +x "$tmp/bin/curl" "$tmp/bin/composer"
 php_pair="$(php -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;')"
-case "$php_pair" in 8.4|8.5) php_pair="$php_pair-13" ;; *) echo "Unsupported test PHP: $php_pair" >&2; exit 1 ;; esac
+case "$php_pair" in 8.5|8.6) php_pair="$php_pair-13" ;; *) echo "Unsupported test PHP: $php_pair" >&2; exit 1 ;; esac
 # Exact-SHA snapshots must restore the export-ignored fixture from that commit.
 # A disposable repository and stub consumer exercise the actual matrix CLI
 # without installing dependencies or accessing the network.

@@ -8,6 +8,7 @@ use AzGuard\DevTools\Internal\Scaffold\StubStore;
 use AzGuard\Laravel\Console\CommandSupport;
 use Illuminate\Console\Command;
 use Illuminate\Filesystem\Filesystem;
+use Override;
 use Packman\Attributes\Internal;
 
 /**
@@ -20,10 +21,12 @@ final class StubsCommand extends Command
     use CommandSupport;
 
     /** @var string */
+    #[Override]
     protected $signature = 'azguard:stubs
         {--force : Overwrite the stubs that are already published}';
 
     /** @var string */
+    #[Override]
     protected $description = 'Publish the stubs of the AzGuard generators';
 
     public function handle(Filesystem $files): int

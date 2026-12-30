@@ -50,7 +50,7 @@ Or per panel: `$panel->cache(store: 'redis')`.
 "light" subject holds 1 role. The "heavy" subject holds 20 roles and 200 direct grants. Raw results:
 `tests/Benchmarks/results/`.
 
-Run on 2026-10-09: PHP 8.4.26, Laravel 13.35, SQLite in memory, OPcache off, Intel Xeon (8 vCPU), 300 samples
+Run on 2026-10-09 (historical baseline, 8.4.26), Laravel 13.35, SQLite in memory, OPcache off, Intel Xeon (8 vCPU), 300 samples
 per scenario (30 for the slow ones).
 
 | Scenario | Median | p95 | SQL per op |
