@@ -8,6 +8,7 @@ use AzGuard\Changes\Change;
 use AzGuard\Changes\ChangeEffect;
 use AzGuard\Changes\ChangeRecord;
 use AzGuard\Changes\ChangeResult;
+use AzGuard\Changes\ChangeStatus;
 use AzGuard\Contracts\Changes\ChangeParticipant;
 use AzGuard\Contracts\Changes\OwnedRowsWriter;
 use AzGuard\Events\AccessEvent;
@@ -21,6 +22,7 @@ use AzGuard\Tests\Fixtures\Crm\CrmWorld;
 use AzGuard\Tests\Fixtures\Events\EventWorld;
 use AzGuard\Tests\Support\AuditTable;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Carbon;
 
 function auditedPanel(array $pipes = [], bool $dynamic = false): Panel
 {
@@ -211,6 +213,22 @@ it('records a dynamic permission lifecycle and the grants a deletion removed in 
         ->and($rows[0]['subject_type'])->toBeNull()->and($rows[1]['subject_id'])->toBe('2')
         ->and($payload['removed_grants'])->toBe($deleted->removedGrantIds())->and($payload['permission'])->toBe('crm:campaigns.launch')
         ->and($grant->applied())->toBeTrue()->and(array_column($rows, 'event_id'))->toBe(array_map(fn ($event): string => $event->eventId, EventWorld::events()));
+});
+
+it('records renewal of an expired grant during sync once and writes nothing on repeat', function (): void {
+    Carbon::setTestNow('2026-10-06T12:00:00Z');
+    $panel = auditedPanel();
+    W::grant($panel, 'seller', 1, 5, until: new DateTimeImmutable('2026-10-06T12:05:00Z'));
+
+    Carbon::setTestNow('2026-10-06T13:00:00Z');
+    $sync = W::pipeline()->sync($panel, W::tenant(), W::user(1), 'role', [W::role('seller')], W::project(5));
+    $countAfterSync = count(EventWorld::auditRows());
+    $repeat = W::pipeline()->sync($panel, W::tenant(), W::user(1), 'role', [W::role('seller')], W::project(5));
+
+    expect($sync->status)->toBe(ChangeStatus::Applied)
+        ->and($repeat->status)->toBe(ChangeStatus::Unchanged)
+        ->and(array_column(EventWorld::auditRows(), 'type'))->toBe(['role.granted', 'role.grant_updated'])
+        ->and(count(EventWorld::auditRows()))->toBe($countAfterSync);
 });
 
 it('never leaves a journal write to an update of an existing storage root: nested children share one commit', function (): void {
