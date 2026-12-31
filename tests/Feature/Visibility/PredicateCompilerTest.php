@@ -429,3 +429,55 @@ it('rejects correlated whereHas with whereIn raw expression values', function ()
     expect(fn () => (new PredicateCompiler)->constrain($query, P::deny()))
         ->toThrow(DefinitionException::class);
 });
+
+it('rejects predicate values that would trigger lossy type coercion', function (P $predicate): void {
+    expect(fn () => (new PredicateCompiler)->constrain(PredicateResource::query(), $predicate))
+        ->toThrow(DefinitionException::class);
+})->with([
+    'int on varchar eq' => [P::eq('city', 0)],
+    'int on varchar in' => [P::in('city', [0])],
+    'mixed int on varchar in' => [P::in('city', ['Paris', 0])],
+    'bool on varchar eq' => [P::eq('city', true)],
+    'float on varchar eq' => [P::eq('city', 1.5)],
+    'trailing chars on int eq' => [P::eq('score', '10abc')],
+    'alpha on int eq' => [P::eq('score', 'abc')],
+    'mixed trailing chars on int in' => [P::in('score', [10, '20abc'])],
+    'overflow int string' => [P::eq('score', '9223372036854775808')],
+    'float on int gte' => [P::gte('score', 10.5)],
+    'bool on int eq' => [P::eq('score', true)],
+    'string on boolean eq' => [P::exists('project', P::eq('active', 'true'))],
+]);
+
+it('allows safe lossless predicate values across SQLite, MySQL, and PostgreSQL', function (): void {
+    expect(predicateIds(P::eq('score', '10')))->toBe([1])
+        ->and(predicateIds(P::in('score', ['10', '20'])))->toBe([1, 2])
+        ->and(predicateIds(P::eq('city', '0')))->toBe([])
+        ->and(predicateIds(P::exists('project', P::eq('active', true))))->toBe([1, 3]);
+
+    Schema::dropIfExists('predicate_decimals');
+    Schema::create('predicate_decimals', function (Blueprint $table): void {
+        $table->id();
+        $table->decimal('amount', 10, 2)->nullable();
+    });
+
+    try {
+        DB::table('predicate_decimals')->insert([
+            ['id' => 1, 'amount' => '10.00'],
+            ['id' => 2, 'amount' => '10.50'],
+            ['id' => 3, 'amount' => '25.00'],
+        ]);
+        $model = new class extends Model
+        {
+            protected $table = 'predicate_decimals';
+
+            public $timestamps = false;
+        };
+        $compiler = new PredicateCompiler;
+
+        expect($compiler->constrain($model->newQuery(), P::gte('amount', '10.50'))->orderBy('id')->pluck('id')->all())->toBe([2, 3])
+            ->and($compiler->constrain($model->newQuery(), P::eq('amount', 10))->orderBy('id')->pluck('id')->all())->toBe([1])
+            ->and(fn () => $compiler->constrain($model->newQuery(), P::eq('amount', '10.50abc')))->toThrow(DefinitionException::class);
+    } finally {
+        Schema::dropIfExists('predicate_decimals');
+    }
+});
