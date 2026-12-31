@@ -87,6 +87,7 @@ class AuthorizedExportCsv extends ExportCsv
         } elseif ($tenant !== null) {
             return [];
         }
+
         try {
             $subject = FilamentContext::identity($access->definition(), $user);
         } catch (Throwable $error) {
