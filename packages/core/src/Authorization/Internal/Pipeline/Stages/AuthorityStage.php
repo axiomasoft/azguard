@@ -14,6 +14,7 @@ use AzGuard\Catalog\Internal\RoleCompiler;
 use AzGuard\Catalog\PermissionDefinition;
 use AzGuard\Context\Internal\ContextIdentity;
 use AzGuard\Contracts\Authorization\GrantCondition;
+use AzGuard\Contracts\Scopes\AssignmentScopeEvaluator;
 use AzGuard\Contracts\Sources\Source;
 use AzGuard\Exceptions\Authorization\ConsistencyException;
 use AzGuard\Exceptions\Authorization\InvalidSourceContributionException;
@@ -425,6 +426,9 @@ final readonly class AuthorityStage
         $now = $frame->now();
         $conditions = $panel->grantConditions();
         $needsBranch = ! $frame->scope()->context->isGlobal() || $conditions !== [];
+        // Resolved on first use and shared by the contributions of this one walk, never across decisions.
+        $roles = $resolvedConditions = [];
+        $evaluator = null;
 
         foreach ($contributions as [$source, $item]) {
             $trace->qualifying($item);
@@ -440,7 +444,7 @@ final readonly class AuthorityStage
             if ($needsBranch) {
                 try {
                     $component = $source::class;
-                    $role = $roleDefinition === null ? null : $this->container->make($roleDefinition['class']);
+                    $role = $roleDefinition === null ? null : $roles[$roleDefinition['class']] ??= $this->container->make($roleDefinition['class']);
 
                     if ($role !== null && ! $role instanceof BaseRole) {
                         throw new RuntimeException('Role resolver did not return BaseRole.');
@@ -448,7 +452,7 @@ final readonly class AuthorityStage
                     $branch = $frame->forContribution($item, $role);
 
                     try {
-                        if (! $this->contributionEligible($request, $branch, $trace)) {
+                        if (! $this->contributionEligible($request, $branch, $trace, $evaluator)) {
                             $trace->record('contribution', 'scope_ineligible', $source::class);
 
                             continue;
@@ -459,9 +463,9 @@ final readonly class AuthorityStage
                         return [$frame, Decision::deny(DecisionReason::AssignmentScopeFilterError, $frame->state(), $frame->scope(), $source::class), 0];
                     }
                     $passes = true;
-                    foreach ($conditions as $declared) {
+                    foreach ($conditions as $n => $declared) {
                         $component = is_string($declared) ? $declared : $declared::class;
-                        $condition = is_string($declared) ? $this->container->make($declared) : $declared;
+                        $condition = $resolvedConditions[$n] ??= is_string($declared) ? $this->container->make($declared) : $declared;
                         $component = is_object($condition) ? $condition::class : $component;
 
                         if (! $condition instanceof GrantCondition) {
@@ -546,15 +550,17 @@ final readonly class AuthorityStage
      * The scope eligibility of one contribution: none for a global context; a context other than the one the boundary
      * verified is verified structurally here and must pass the common check first; then the evaluator answers for the
      * contribution's runtime.
+     *
+     * @param  ?AssignmentScopeEvaluator  $evaluator  the evaluator of the panel, resolved once per walk
      */
-    private function contributionEligible(AccessRequest $request, EvaluationFrame $branch, Trace $trace): bool
+    private function contributionEligible(AccessRequest $request, EvaluationFrame $branch, Trace $trace, ?AssignmentScopeEvaluator &$evaluator): bool
     {
         $context = $branch->scope()->context;
 
         if ($context->isGlobal()) {
             return true;
         }
-        $evaluator = ContextIdentity::evaluator($branch->panel(), $this->container);
+        $evaluator ??= ContextIdentity::evaluator($branch->panel(), $this->container);
 
         $resolved = $branch->assignmentScope;
 
