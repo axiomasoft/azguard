@@ -2,11 +2,17 @@
 
 declare(strict_types=1);
 
+use AzGuard\Contracts\Tenancy\TenantMembership;
 use AzGuard\Directories\Internal\ModelSubjectDirectory;
+use AzGuard\Kernel\Identity\SubjectRef;
+use AzGuard\Kernel\Identity\TenantRef;
+use AzGuard\Panels\PanelBuilder;
+use AzGuard\Tenancy\TenantPolicy;
 use AzGuard\Tests\Feature\Directories\Support\Lookups;
 use AzGuard\Tests\Feature\Directories\Support\Person;
 use AzGuard\Tests\Fixtures\Changes\ChangeWorld;
 use AzGuard\Tests\Fixtures\Crm\CrmWorld;
+use AzGuard\Tests\Fixtures\Crm\Models\Organization;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Schema;
@@ -38,7 +44,19 @@ afterEach(function (): void {
 });
 
 it('finds bound literal wildcard and escape characters without broadening or changing the term', function (string $term, array $ids): void {
-    $panel = CrmWorld::compile();
+    $membership = new class implements TenantMembership
+    {
+        public function isMember(SubjectRef $subject, TenantRef $tenant): bool
+        {
+            return $subject->type() === 'dir.person'
+                && $tenant->type() === 'crm.organization'
+                && $tenant->id() === '1'
+                && in_array($subject->id(), ['1', '2', '3', '4', '5', '6', '7'], true);
+        }
+    };
+    $panel = CrmWorld::compile(static fn (PanelBuilder $panel): PanelBuilder => $panel
+        ->for(model: Person::class)
+        ->tenants(TenantPolicy::required(Organization::class)->requireMembership($membership)));
     $lookup = Lookups::make($panel, target: null);
     $directory = new ModelSubjectDirectory([Person::class]);
 
