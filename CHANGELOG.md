@@ -59,6 +59,8 @@ covered by the [compatibility policy](docs/reference/compatibility.md) from the 
 - **core:** `PreventPrivilegeEscalation` also checks an update of a grant, unless the update only shortens it.
 - **core:** `PreventPrivilegeEscalation` refuses changes made while an authenticated user is not accepted by the
   panel, instead of treating them as actorless system work.
+- **core:** `PredicateCompiler` validates predicate values against the column type and rejects lossy or cross-type
+  coercion instead of binding incompatible values.
 - **core:** Permission-set cache reads verify a signed HMAC envelope before payload decoding and never deserialize
   cache-driver objects. Shared caching needs an explicit namespace and signing secret, bypasses unsupported stores and
   Redis connections with client-side serialization or compression, and `azguard:doctor` (`cache.integrity`) reports

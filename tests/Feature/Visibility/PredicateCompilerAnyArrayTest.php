@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use AzGuard\Authorization\Internal\Query\PredicateCompiler;
+use AzGuard\Exceptions\Definitions\DefinitionException;
 use AzGuard\Kernel\Decision\AccessPredicate as P;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
@@ -158,14 +159,13 @@ it('selects PG ANY only for compatible column and element types and retains wher
         expect($maxIntQuery->toSql())->toContain('= ANY(?::bigint[])')
             ->and($maxIntQuery->pluck('id')->all())->toBe([9223372036854775807]);
 
-        // Overflow integer string (> 64-bit signed max) falls back cleanly instead of emitting text[].
-        $overflowSql = $compiler->constrain($model->newQuery(), P::in('id', ['9223372036854775808']))->toSql();
-        expect($overflowSql)->not->toContain('ANY(?::text[])')
-            ->and($overflowSql)->not->toContain('ANY(?::bigint[])');
+        // Overflow integer string (> 64-bit signed max) is rejected instead of coercing or widening.
+        expect(fn () => $compiler->constrain($model->newQuery(), P::in('id', ['9223372036854775808'])))
+            ->toThrow(DefinitionException::class);
 
-        // Text/varchar column with integer elements retains whereIn instead of emitting bigint[].
-        $intOnVarcharSql = $compiler->constrain($model->newQuery(), P::in('tag', [1, 2]))->toSql();
-        expect($intOnVarcharSql)->not->toContain('ANY(?::bigint[])');
+        // Text/varchar column with integer elements is rejected instead of coercing across types.
+        expect(fn () => $compiler->constrain($model->newQuery(), P::in('tag', [1, 2])))
+            ->toThrow(DefinitionException::class);
 
         // Non-UUID jsonb column with UUID string retains whereIn instead of emitting uuid[].
         $uuidOnJsonbSql = $compiler->constrain($model->newQuery(), P::in('payload', ['00000000-0000-4000-8000-000000000001']))->toSql();
