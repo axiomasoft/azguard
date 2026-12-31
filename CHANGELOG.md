@@ -47,8 +47,16 @@ covered by the [compatibility policy](docs/reference/compatibility.md) from the 
 - **docs:** Security and trust model with enforcement locations and explicit limits for cache integrity, actor
   attribution, replica freshness and check/use atomicity, plus restore, key rotation and monitoring runbooks.
 
+### Fixed
+
+- **core:** A relation scope callback may call `where()` with two arguments.
+- **filament:** Editing a grant keeps its expiry when the application does not run in UTC.
+
 ### Security
 
+- **core, filament:** Panel admission, the recorded actor and the Filament package name the user through the panel's
+  `subjectResolver()`, as permission checks do.
+- **core:** `PreventPrivilegeEscalation` also checks an update of a grant, unless the update only shortens it.
 - **core:** Permission-set cache reads verify a signed HMAC envelope before payload decoding and never deserialize
   cache-driver objects. Shared caching needs an explicit namespace and signing secret, bypasses unsupported stores and
   Redis connections with client-side serialization or compression, and `azguard:doctor` (`cache.integrity`) reports
