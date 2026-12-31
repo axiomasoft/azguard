@@ -24,4 +24,4 @@ need of a design decision. Each was found by reading the code; none has a failin
 |---|---|---|
 | `packages/core/src/Authorization/Internal/Cache/PermissionSetCache.php`, `compiledIndex()` | Compiled indexes are evicted first in, first out, while permission sets and states are evicted by last use. | Move the entry to the end on a hit. |
 | `packages/core/src/Laravel/Gate/GateBridge.php` | A guest is denied with the code `gate_error`, which also names real failures. The code was kept for compatibility. | Introduce a separate code in a minor release and document it. |
-| `DEVELOPMENT.md` | The text names PHP 8.4 and Packman `v0.1.1`; Composer requires PHP 8.5 and CI pins a Packman commit. | Update the instructions. |
+| `DEVELOPMENT.md` | The PHP and Packman versions in the text are older than the Composer floor and the Packman commit CI pins. | Update the instructions. |
