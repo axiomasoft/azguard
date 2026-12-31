@@ -1,6 +1,6 @@
 # AzGuard — Development
 
-The monorepo uses a sibling Packman checkout for its Composer path repository. Before running Composer, clone Packman beside AzGuard with `git clone --branch v0.1.1 https://github.com/axiomasoft/packman.git ../packman`.
+The monorepo uses a sibling Packman checkout for its Composer path repository. Before running Composer, clone Packman beside AzGuard with `git clone --branch v0.1.2 https://github.com/axiomasoft/packman.git ../packman` (CI pins commit `909b7472e57af20eb65e85bbc7434a2c912655bb`).
 
 ## Layout
 
@@ -35,8 +35,8 @@ Mount or symlink the package directory into the app, then `composer update`.
 
 ## Development dependency lock
 
-The root `composer.lock` records the PHP 8.4 / Laravel 13 development graph.
-Use PHP 8.4 for locked commands and put it first on `PATH` for their child processes.
+The root `composer.lock` records the PHP 8.5 / Laravel 13 development graph.
+Use PHP 8.5 for locked commands and put it first on `PATH` for their child processes.
 Use `composer install` without updating the lock for locked CI, analysis,
 and release tooling; changes to that graph should be reviewed with
 the lock. This lock belongs to the monorepo and is excluded from archives; it
@@ -67,7 +67,7 @@ When unset, the test environment and SQLite defaults come from `phpunit.xml`;
 an explicit source SHA is checked against HEAD. A changed PHPUnit target default
 fails closed. Dirty state and paths are recorded and fail the worktree check;
 a dirty tree cannot produce a passed baseline. Coverage may use PATH PHP or
-`php8.4`, as in the coverage gate; its reported binary is separate from the
+`php8.4` fallback in `bin/coverage-driver.sh`, as in the coverage gate; its reported binary is separate from the
 PATH PHP used for the target probes. The selected coverage binary must also load
 the requested database driver and, for a Redis lane, the Redis extension; otherwise
 the coverage check fails even when the PATH PHP target probes pass.
