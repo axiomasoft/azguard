@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AzGuard\Changes\Internal;
 
 use AzGuard\Authorization\Internal\ModelSubjectResolver;
+use AzGuard\Exceptions\Definitions\DefinitionException;
 use AzGuard\Kernel\Identity\ActorRef;
 use AzGuard\Panels\Panel;
 use AzGuard\Support\ModelKey;
@@ -15,6 +16,7 @@ use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Database\Eloquent\Model;
 use Packman\Attributes\Internal;
+use Throwable;
 use WeakMap;
 
 /**
@@ -70,7 +72,27 @@ final class ActingActor
         if ($frames !== []) {
             ['actor' => $actor, 'model' => $model] = $frames[count($frames) - 1];
 
-            return [$model !== null && $panel->accepts($model) ? $this->identity($panel, $model) : $actor, null];
+            if ($model === null) {
+                return [$actor, null];
+            }
+
+            if ($panel->subjectResolver() !== null) {
+                try {
+                    $subject = $this->container->make(ModelSubjectResolver::class)->resolveSubject($panel, $model);
+                } catch (DefinitionException $error) {
+                    throw $error;
+                } catch (Throwable $error) {
+                    if ($panel->accepts($model)) {
+                        throw $error;
+                    }
+
+                    return [$actor, null];
+                }
+
+                return [$panel->accepts($subject) ? ActorRef::of($subject->type(), $subject->id()) : $actor, null];
+            }
+
+            return [$panel->accepts($model) ? ActorRef::of($model->getMorphClass(), ModelKey::of($model)) : $actor, null];
         }
 
         if ($this->container->bound('auth')) {
@@ -78,8 +100,28 @@ final class ActingActor
             foreach ($panel->guards() as $guard) {
                 $user = $auth->guard($guard)->user();
 
-                if ($user instanceof Model && $panel->accepts($user) && (is_int($user->getKey()) || is_string($user->getKey()))) {
-                    return [$this->identity($panel, $user), $user];
+                if (! $user instanceof Model) {
+                    continue;
+                }
+
+                if ($panel->subjectResolver() !== null) {
+                    try {
+                        $subject = $this->container->make(ModelSubjectResolver::class)->resolveSubject($panel, $user);
+                    } catch (DefinitionException $error) {
+                        throw $error;
+                    } catch (Throwable) {
+                        continue;
+                    }
+
+                    if ($panel->accepts($subject)) {
+                        return [ActorRef::of($subject->type(), $subject->id()), ModelSubjectResolver::given($panel, $user, $subject)];
+                    }
+
+                    continue;
+                }
+
+                if ($panel->accepts($user) && (is_int($user->getKey()) || is_string($user->getKey()))) {
+                    return [ActorRef::of($user->getMorphClass(), ModelKey::of($user)), $user];
                 }
             }
         }
@@ -89,17 +131,6 @@ final class ActingActor
         }
 
         return [null, null];
-    }
-
-    /** The subject identity the panel gives the model: its own resolver decides, as for a check of the same user. */
-    private function identity(Panel $panel, Model $model): ActorRef
-    {
-        if ($panel->subjectResolver() === null) {
-            return ActorRef::of($model->getMorphClass(), ModelKey::of($model));
-        }
-        $subject = $this->container->make(ModelSubjectResolver::class)->resolveSubject($panel, $model);
-
-        return ActorRef::of($subject->type(), $subject->id());
     }
 
     /** @return list<array{actor: ?ActorRef, model: ?Model}> */

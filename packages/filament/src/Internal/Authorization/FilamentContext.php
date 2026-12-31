@@ -28,6 +28,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Packman\Attributes\Internal;
 use Packman\Filament\Contracts\FilamentPanelPlugin;
+use Throwable;
 use UnitEnum;
 
 /**
@@ -299,7 +300,14 @@ final readonly class FilamentContext
         if (! $user instanceof Model || ! $user instanceof AzGuardSubject) {
             return null;
         }
-        $subject = self::identity($access->definition(), $user);
+
+        try {
+            $subject = self::identity($access->definition(), $user);
+        } catch (DefinitionException $error) {
+            throw $error;
+        } catch (Throwable) {
+            return null;
+        }
 
         return $access->definition()->accepts($subject) ? $subject : null;
     }
@@ -325,12 +333,31 @@ final readonly class FilamentContext
     /** The user as the actor of a panel: named like the subject where the panel accepts the user, as its change log does. */
     public static function actor(Panel $panel, Model $user): ActorRef
     {
-        if (! $panel->accepts($user)) {
-            return ActorRef::of($user->getMorphClass(), ModelKey::of($user));
-        }
-        $subject = self::identity($panel, $user);
+        if ($panel->subjectResolver() !== null) {
+            try {
+                $subject = self::identity($panel, $user);
+            } catch (DefinitionException $error) {
+                throw $error;
+            } catch (Throwable $error) {
+                if (! $panel->accepts($user)) {
+                    return ActorRef::of($user->getMorphClass(), ModelKey::of($user));
+                }
 
-        return ActorRef::of($subject->type(), $subject->id());
+                throw $error;
+            }
+
+            if ($panel->accepts($subject)) {
+                return ActorRef::of($subject->type(), $subject->id());
+            }
+
+            if (! $panel->accepts($user)) {
+                return ActorRef::of($user->getMorphClass(), ModelKey::of($user));
+            }
+
+            throw new DefinitionException('The subject resolved for panel "'.$panel->id().'" is not accepted by that panel.');
+        }
+
+        return ActorRef::of($user->getMorphClass(), ModelKey::of($user));
     }
 
     /**

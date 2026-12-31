@@ -94,8 +94,13 @@ final class ChecksPrepareCsvExport extends AuthorizedPrepareCsvExport
 
             // Authorization can query this PDO too; materialize only one bounded page at a time.
             $authorized = false;
-            (clone $query)->each(static function (Model $record) use ($subject, $panel, $user, $authority, $access, &$authorized): bool {
-                $request = AccessRequest::for($subject, PermissionKey::of($panel->id(), $authority['permission']))->on(null, $record)->withSubjectModel($user);
+            $hasResolver = $access->definition()->subjectResolver() !== null;
+            (clone $query)->each(static function (Model $record) use ($subject, $panel, $user, $authority, $access, $hasResolver, &$authorized): bool {
+                $request = AccessRequest::for($subject, PermissionKey::of($panel->id(), $authority['permission']))->on(null, $record);
+
+                if (! $hasResolver) {
+                    $request = $request->withSubjectModel($user);
+                }
                 $authorized = $access->decide($request)->allowed();
 
                 return ! $authorized;

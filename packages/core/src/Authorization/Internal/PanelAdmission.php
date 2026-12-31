@@ -57,8 +57,14 @@ final readonly class PanelAdmission
             return $scope;
         }
         [, $permission] = $this->authorizer->resolve($panel->subjectResolver() === null ? $subject : $ref, $entry, $panel->id());
+        $request = AccessRequest::for($ref, $permission)->inScope($scope);
+        $resolvedModel = $panel->subjectResolver() === null ? ($model ?? $subject) : $model;
 
-        return $this->authorizer->decide($panel, AccessRequest::for($ref, $permission)->withSubjectModel($model ?? $subject)->inScope($scope))->allowed() ? $scope : null;
+        if ($resolvedModel !== null) {
+            $request = $request->withSubjectModel($resolvedModel);
+        }
+
+        return $this->authorizer->decide($panel, $request)->allowed() ? $scope : null;
     }
 
     /**
