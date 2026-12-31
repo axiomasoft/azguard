@@ -325,6 +325,27 @@ it('refuses the edit of a row that changed after its form was filled and saves a
     expect(AzGuard::panel('admin')->grants()->find($id)?->until?->format('Y'))->toBe('2031');
 });
 
+it('keeps the expiry of a grant when the application does not run in UTC', function (): void {
+    GrantWorld::editor();
+    $id = GrantWorld::memberGrant(1);
+    $until = new DateTimeImmutable('2031-01-01T10:00:00Z');
+    AzGuard::panel('admin')->grants()->update($id, new GrantDetails($until));
+    $zone = date_default_timezone_get();
+    config(['app.timezone' => 'America/New_York']);
+    date_default_timezone_set('America/New_York');
+
+    try {
+        Livewire::test(ListRoleGrants::class)
+            ->mountAction(TestAction::make('edit')->table($id))
+            ->callMountedAction()
+            ->assertNotified('Saved');
+
+        expect(AzGuard::panel('admin')->grants()->find($id)?->until?->getTimestamp())->toBe($until->getTimestamp());
+    } finally {
+        date_default_timezone_set($zone);
+    }
+});
+
 it('keeps the fingerprint of the open form on the server, out of reach of the payload', function (): void {
     GrantWorld::editor();
     $id = GrantWorld::memberGrant(1);

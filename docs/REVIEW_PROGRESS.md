@@ -1,0 +1,617 @@
+# Review progress
+
+Systematic review of the production sources (`packages/*/src`, the autoload paths of the package manifests).
+Paths are relative to `packages/`. The order of QUEUED is the order of work; the number is how many files import the class.
+
+270 done, 0 queued, 309 skipped.
+
+## Decisions
+
+- The first pass reviewed the decision core; those files are DONE and are not read again.
+- A file is SKIPPED when it is an interface, an exception, an enum or has fewer than 3 branches; the test kit (`Testing/`) is not runtime code.
+- The escalation guard now also checks updates that extend a grant. It is a behaviour change of an opt-in security pipe, judged a bug fix because its purpose is to stop such grants.
+- Filament builds the subject and the actor through `FilamentContext::identity()` and `actor()` instead of the core `ModelSubjectResolver`: that class is internal to the core and `ApiManifestTest` lets the Filament package use only supported core types.
+- The two Filament fixes got a regression test each: one decides access for the wrong user, the other moves the end of a grant without notice.
+
+## DONE
+
+- `audit/src/AuditOptions.php`: no finding
+- `audit/src/AuditPlugin.php`: no finding
+- `audit/src/Diagnostics/AuditHealthCheck.php`: no finding
+- `audit/src/Internal/AuditSchema.php`: no finding
+- `audit/src/Internal/Checks/AuditTableExists.php`: no finding
+- `audit/src/Internal/Console/AuditMigrationCommand.php`: no finding
+- `audit/src/Internal/Console/AuditPruneCommand.php`: no finding
+- `audit/src/Internal/JournalPruner.php`: low finding in the backlog
+- `audit/src/Internal/JournalRow.php`: no finding
+- `audit/src/Schema/AuditSchemaSets.php`: no finding
+- `core/src/Authorization/Internal/AttemptCacheBuffer.php`: no finding
+- `core/src/Authorization/Internal/Authorizer.php`: no finding
+- `core/src/Authorization/Internal/BatchEvaluation.php`: no finding
+- `core/src/Authorization/Internal/BatchInputs.php`: no finding
+- `core/src/Authorization/Internal/BatchReadCoordinator.php`: no finding
+- `core/src/Authorization/Internal/Cache/PermissionSetCache.php`: no finding
+- `core/src/Authorization/Internal/Cache/SignedEnvelope.php`: finding in the backlog
+- `core/src/Authorization/Internal/ContributionQualifier.php`: finding in the backlog
+- `core/src/Authorization/Internal/DecisionTracePublisher.php`: no finding
+- `core/src/Authorization/Internal/EvaluationFrame.php`: no finding
+- `core/src/Authorization/Internal/ModelSubjectResolver.php`: no finding
+- `core/src/Authorization/Internal/PanelAdmission.php`: fixed in the core hardening pass
+- `core/src/Authorization/Internal/Pipeline/AccessPipeline.php`: no finding
+- `core/src/Authorization/Internal/Pipeline/Stages/AfterStage.php`: no finding
+- `core/src/Authorization/Internal/Pipeline/Stages/AuthorityStage.php`: fixed in the core hardening pass
+- `core/src/Authorization/Internal/Pipeline/Stages/BeforeStage.php`: no finding
+- `core/src/Authorization/Internal/Pipeline/Stages/BoundaryStage.php`: no finding
+- `core/src/Authorization/Internal/Pipeline/Stages/PrepareStage.php`: no finding
+- `core/src/Authorization/Internal/Pipeline/Stages/RestrictionStage.php`: no finding
+- `core/src/Authorization/Internal/Pipeline/Trace.php`: no finding
+- `core/src/Authorization/Internal/Query/PredicateBuilder.php`: no finding
+- `core/src/Authorization/Internal/Query/PredicateCompiler.php`: finding in the backlog
+- `core/src/Authorization/Internal/Query/PredicateSchemaCache.php`: no finding
+- `core/src/Authorization/Internal/Query/ResourceContextMapping.php`: no finding
+- `core/src/Authorization/Internal/ReadAttempt.php`: no finding
+- `core/src/Authorization/Internal/RecursionGuard.php`: no finding
+- `core/src/Authorization/Internal/SelectionCollector.php`: no finding
+- `core/src/Authorization/Internal/SubjectQualifier.php`: no finding
+- `core/src/Authorization/Visibility.php`: no finding
+- `core/src/AzGuard.php`: fixed with ActingActor
+- `core/src/AzGuardServiceProvider.php`: no finding
+- `core/src/Catalog/Internal/CatalogCache.php`: no finding
+- `core/src/Catalog/Internal/CatalogSnapshotCodec.php`: no finding
+- `core/src/Catalog/Internal/CodeRoleCatalog.php`: no finding
+- `core/src/Catalog/Internal/PanelCatalog.php`: no finding
+- `core/src/Catalog/Internal/PolicyBindingCompiler.php`: no finding
+- `core/src/Catalog/Internal/RoleCompiler.php`: no finding
+- `core/src/Changes/Change.php`: no finding
+- `core/src/Changes/ChangeResult.php`: no finding
+- `core/src/Changes/GrantFilter.php`: no finding
+- `core/src/Changes/Internal/ActingActor.php`: fixed
+- `core/src/Changes/Internal/ChangeEventPublisher.php`: no finding
+- `core/src/Changes/Internal/ChangeFrame.php`: no finding
+- `core/src/Changes/Internal/ChangePipeline.php`: backlog
+- `core/src/Changes/Internal/ChangeValidator.php`: no finding
+- `core/src/Changes/Internal/OnceTerminal.php`: no finding
+- `core/src/Changes/Internal/OperationRows.php`: no finding
+- `core/src/Changes/Internal/PanelManagers.php`: no finding
+- `core/src/Changes/Internal/RoleKeyMigration.php`: no finding
+- `core/src/Changes/Internal/ScopedGrantManager.php`: no finding
+- `core/src/Changes/PreventPrivilegeEscalation.php`: fixed
+- `core/src/Concerns/Internal/ScopedPanelAccess.php`: no finding
+- `core/src/Concerns/Subjects/HasAzGuard.php`: no finding
+- `core/src/Concerns/Subjects/SubjectAccess.php`: no finding
+- `core/src/Concerns/Subjects/SubjectPanels.php`: no finding
+- `core/src/Configuration/AzGuardOptions.php`: no finding
+- `core/src/Configuration/ConfigSections.php`: no finding
+- `core/src/Configuration/Internal/CacheSigningConfig.php`: no finding
+- `core/src/Configuration/Internal/OptionsCompiler.php`: no finding
+- `core/src/Context/Internal/ContextIdentity.php`: no finding
+- `core/src/Context/Internal/CurrentContext.php`: no finding
+- `core/src/Context/Internal/RequiredTenant.php`: no finding
+- `core/src/Context/Internal/WithinContext.php`: no finding
+- `core/src/Contracts/Sources/AssignmentScopeSelection.php`: no finding
+- `core/src/Contracts/Sources/SourceDescription.php`: no finding
+- `core/src/Diagnostics/AzGuardHealthCheck.php`: no finding
+- `core/src/Diagnostics/Doctor.php`: no finding
+- `core/src/Diagnostics/DoctorContext.php`: no finding
+- `core/src/Diagnostics/DoctorFinding.php`: no finding
+- `core/src/Diagnostics/Internal/Checks/CacheIntegrity.php`: no finding
+- `core/src/Diagnostics/Internal/Checks/CatalogBuildId.php`: no finding
+- `core/src/Diagnostics/Internal/Checks/CatalogCached.php`: no finding
+- `core/src/Diagnostics/Internal/Checks/CatalogCollisions.php`: no finding
+- `core/src/Diagnostics/Internal/Checks/ConfigValid.php`: no finding
+- `core/src/Diagnostics/Internal/Checks/ConsistencyReads.php`: no finding
+- `core/src/Diagnostics/Internal/Checks/DirectWrites.php`: no finding
+- `core/src/Diagnostics/Internal/Checks/DiscoveryCached.php`: no finding
+- `core/src/Diagnostics/Internal/Checks/GrantsDead.php`: no finding
+- `core/src/Diagnostics/Internal/Checks/MorphIdentity.php`: no finding
+- `core/src/Diagnostics/Internal/Checks/PanelsPolicies.php`: no finding
+- `core/src/Diagnostics/Internal/Checks/PanelsRelations.php`: no finding
+- `core/src/Diagnostics/Internal/Checks/PanelsSources.php`: no finding
+- `core/src/Diagnostics/Internal/Checks/PanelsValid.php`: no finding
+- `core/src/Diagnostics/Internal/Checks/PoliciesComplete.php`: no finding
+- `core/src/Diagnostics/Internal/Checks/RolesKeys.php`: no finding
+- `core/src/Diagnostics/Internal/Checks/RolesOrphaned.php`: no finding
+- `core/src/Diagnostics/Internal/Checks/RoutesChecks.php`: no finding
+- `core/src/Diagnostics/Internal/Checks/StorageMigrated.php`: no finding
+- `core/src/Diagnostics/Internal/Checks/StorageSchema.php`: no finding
+- `core/src/Diagnostics/Internal/Checks/StorageSqlite.php`: no finding
+- `core/src/Diagnostics/Internal/DoctorStorages.php`: no finding
+- `core/src/Diagnostics/PanelOverview.php`: no finding
+- `core/src/Directories/Internal/DirectoryResolver.php`: no finding
+- `core/src/Directories/Internal/ModelLookup.php`: no finding
+- `core/src/Directories/Internal/ModelSubjectDirectory.php`: no finding
+- `core/src/Directories/Internal/ModelTenantDirectory.php`: no finding
+- `core/src/Directories/Internal/PanelSubjectDirectory.php`: no finding
+- `core/src/Directories/PanelDirectories.php`: no finding
+- `core/src/Errors/AzGuardErrorCode.php`: no finding
+- `core/src/Errors/AzGuardProblemDefinitions.php`: no finding
+- `core/src/Events/Internal/EventObservers.php`: no finding
+- `core/src/Kernel/Decision/AccessPredicate.php`: no finding
+- `core/src/Kernel/Decision/CodeStateToken.php`: no finding
+- `core/src/Kernel/Decision/Decision.php`: no finding
+- `core/src/Kernel/Decision/DecisionSet.php`: no finding
+- `core/src/Kernel/Decision/Explanation.php`: no finding
+- `core/src/Kernel/Decision/Grant.php`: no finding
+- `core/src/Kernel/Decision/StateToken.php`: no finding
+- `core/src/Kernel/Grammar/PermissionGrammar.php`: no finding
+- `core/src/Kernel/Identity/AccessScope.php`: no finding
+- `core/src/Kernel/Identity/IdentityCodec.php`: no finding
+- `core/src/Kernel/Internal/Narrow.php`: no finding
+- `core/src/Kernel/Internal/PatternMatcher.php`: no finding
+- `core/src/Kernel/Permissions/PermissionSet.php`: no finding
+- `core/src/Laravel/Console/CommandSupport.php`: no finding
+- `core/src/Laravel/Gate/GateBridge.php`: fixed in the core hardening pass
+- `core/src/Laravel/Http/DecisionResponder.php`: no finding
+- `core/src/Laravel/Internal/About/AboutSection.php`: no finding
+- `core/src/Laravel/Internal/Console/Commands/CatalogListCommand.php`: no finding
+- `core/src/Laravel/Internal/Console/Commands/DoctorCommand.php`: no finding
+- `core/src/Laravel/Internal/Console/Commands/ExplainCommand.php`: no finding
+- `core/src/Laravel/Internal/Console/Commands/GrantsListCommand.php`: no finding
+- `core/src/Laravel/Internal/Console/Commands/GrantsPruneCommand.php`: no finding
+- `core/src/Laravel/Internal/Console/Commands/PanelsListCommand.php`: no finding
+- `core/src/Laravel/Internal/Console/Commands/PermissionsGrantCommand.php`: no finding
+- `core/src/Laravel/Internal/Console/Commands/PermissionsShowCommand.php`: no finding
+- `core/src/Laravel/Internal/Console/Commands/RolesGrantCommand.php`: no finding
+- `core/src/Laravel/Internal/Console/Commands/RolesListCommand.php`: no finding
+- `core/src/Laravel/Internal/Console/Commands/RolesRenameKeyCommand.php`: no finding
+- `core/src/Laravel/Internal/Console/Commands/SourcesListCommand.php`: no finding
+- `core/src/Laravel/Internal/Console/Commands/StorageMigrationCommand.php`: no finding
+- `core/src/Laravel/Internal/Console/GrantCommandSupport.php`: no finding
+- `core/src/Laravel/Internal/Http/Middleware/CheckPermission.php`: no finding
+- `core/src/Laravel/Internal/Http/Middleware/EnterPanel.php`: no finding
+- `core/src/Laravel/Internal/Http/PanelUser.php`: no finding
+- `core/src/Laravel/Internal/Http/RouteChecks.php`: no finding
+- `core/src/Laravel/Internal/Queue/PanelContext.php`: no finding
+- `core/src/Laravel/Registrars/AzGuardExtensionRegistrar.php`: no finding
+- `core/src/Laravel/Registrars/AzGuardLaravelRegistrar.php`: no finding
+- `core/src/Panels/AzGuardPanelProvider.php`: no finding
+- `core/src/Panels/Internal/CanonicalMetadata.php`: no finding
+- `core/src/Panels/Internal/ClosureSignatureValidator.php`: no finding
+- `core/src/Panels/Internal/CurrentPanel.php`: no finding
+- `core/src/Panels/Internal/LayerPrecedence.php`: no finding
+- `core/src/Panels/Internal/PanelCompiler.php`: no finding
+- `core/src/Panels/Internal/PanelFingerprint.php`: no finding
+- `core/src/Panels/Internal/PanelRecipe.php`: no finding
+- `core/src/Panels/Internal/PanelRegistry.php`: no finding
+- `core/src/Panels/Internal/PanelResolver.php`: no finding
+- `core/src/Panels/Internal/PluginRegistrar.php`: no finding
+- `core/src/Panels/Internal/ScopeDeclarationCompiler.php`: no finding
+- `core/src/Panels/Panel.php`: no finding
+- `core/src/Panels/PanelBuilder.php`: no finding
+- `core/src/Panels/PanelSettings.php`: no finding
+- `core/src/Policies/Internal/NativeGateBinding.php`: no finding
+- `core/src/Policies/Internal/PolicyAttributeReader.php`: no finding
+- `core/src/Policies/Internal/PolicyDecider.php`: no finding
+- `core/src/Policies/Internal/RuntimeInvoker.php`: fixed in the core hardening pass
+- `core/src/Policies/PolicyBinding.php`: no finding
+- `core/src/Roles/BaseRole.php`: no finding
+- `core/src/Schema/Field.php`: no finding
+- `core/src/Schema/FieldSchema.php`: no finding
+- `core/src/Schema/Internal/SchemaBuilder.php`: no finding
+- `core/src/Schema/PanelSchema.php`: no finding
+- `core/src/Sources/Database/DatabaseSource.php`: no finding
+- `core/src/Sources/Database/Internal/ActionWriter.php`: no finding
+- `core/src/Sources/Database/Internal/DatabaseAuthorityReader.php`: no finding
+- `core/src/Sources/Database/Internal/DatabaseGrantInventory.php`: no finding
+- `core/src/Sources/Database/Internal/GrantInspection.php`: no finding
+- `core/src/Sources/Database/Internal/GrantRows.php`: no finding
+- `core/src/Sources/Database/Internal/GrantWriter.php`: no finding
+- `core/src/Sources/Database/Internal/LockedReads.php`: no finding
+- `core/src/Sources/Database/Internal/StorageHealth.php`: no finding
+- `core/src/Sources/Folder/FolderSource.php`: no finding
+- `core/src/Sources/Folder/Internal/AttributeReader.php`: no finding
+- `core/src/Sources/Folder/Internal/DiscoverySnapshot.php`: no finding
+- `core/src/Sources/Folder/Internal/PanelDiscovery.php`: no finding
+- `core/src/Sources/Folder/Internal/PhpFileScanner.php`: no finding
+- `core/src/Sources/Internal/PanelSources.php`: no finding
+- `core/src/Sources/Relation/Internal/RelationBinding.php`: no finding
+- `core/src/Sources/Relation/Internal/RelationScopeQuery.php`: fixed
+- `core/src/Sources/Relation/RelationSource.php`: backlog
+- `core/src/Sources/SourceManager.php`: no finding
+- `core/src/Storage/Internal/Concerns/BelongsToStorage.php`: no finding
+- `core/src/Storage/Internal/Concerns/GrantIdentity.php`: no finding
+- `core/src/Storage/Internal/GrantFields.php`: backlog
+- `core/src/Storage/Internal/ModelBinding.php`: no finding
+- `core/src/Storage/Internal/Schema/HostKeyColumns.php`: no finding
+- `core/src/Storage/Internal/Storage.php`: no finding
+- `core/src/Storage/Internal/StorageMutation.php`: no finding
+- `core/src/Storage/Internal/StorageReadSession.php`: no finding
+- `core/src/Storage/Internal/StorageRegistry.php`: no finding
+- `core/src/Storage/Schema/IdentityColumns.php`: no finding
+- `core/src/Storage/Schema/StorageSchema.php`: no finding
+- `core/src/Support/ModelKey.php`: no finding
+- `core/src/Tenancy/Internal/TenantMembershipRestriction.php`: no finding
+- `core/src/Tenancy/ModelTenantDefinition.php`: no finding
+- `core/src/Tenancy/TenantPolicy.php`: no finding
+- `devtools/src/Internal/Console/InstallCommand.php`: no finding
+- `devtools/src/Internal/Console/Make/MakeCommand.php`: no finding
+- `devtools/src/Internal/Console/Make/MakeModelsCommand.php`: no finding
+- `devtools/src/Internal/Console/Make/MakePanelCommand.php`: no finding
+- `devtools/src/Internal/Console/Make/MakePermissionCommand.php`: no finding
+- `devtools/src/Internal/Console/Make/MakePolicyCommand.php`: no finding
+- `devtools/src/Internal/Console/Make/MakeSourceCommand.php`: no finding
+- `devtools/src/Internal/Scaffold/Layout.php`: no finding
+- `devtools/src/Internal/Scaffold/PolicyFile.php`: no finding
+- `devtools/src/Internal/Scaffold/StubStore.php`: no finding
+- `devtools/src/Internal/ScaffoldConfig.php`: no finding
+- `filament/src/Authorization/AzGuardFilamentSurfaceGate.php`: no finding
+- `filament/src/Authorization/FilamentGate.php`: no finding
+- `filament/src/AzGuardPlugin.php`: no finding
+- `filament/src/Configuration/AzGuardFilamentOptions.php`: no finding
+- `filament/src/Diagnostics/FilamentDefinitionsCheck.php`: no finding
+- `filament/src/Exports/AuthorizedExportCsv.php`: fixed: subjectResolver() honoured
+- `filament/src/FilamentTenantResolver.php`: no finding
+- `filament/src/Forms/SchemaFields.php`: no finding
+- `filament/src/Internal/Actions/ExplainAction.php`: no finding
+- `filament/src/Internal/Authorization/AuthorizesActions.php`: no finding
+- `filament/src/Internal/Authorization/FilamentContext.php`: fixed: subjectResolver() honoured
+- `filament/src/Internal/Authorization/FilamentGateAuthorizer.php`: no finding
+- `filament/src/Internal/Authorization/FilamentKeys.php`: no finding
+- `filament/src/Internal/Authorization/FilamentSurfaceInspector.php`: no finding
+- `filament/src/Internal/Authorization/RefusesEditableColumns.php`: no finding
+- `filament/src/Internal/Authorization/RefusesSurfaceBoot.php`: no finding
+- `filament/src/Internal/Authorization/RefusesSurfaceCalls.php`: no finding
+- `filament/src/Internal/Console/EnumMarks.php`: no finding
+- `filament/src/Internal/Console/FilamentGenerateCommand.php`: no finding
+- `filament/src/Internal/Editors/EditorInput.php`: no finding
+- `filament/src/Internal/Editors/GrantEditor.php`: fixed: the acting user is named by subjectResolver()
+- `filament/src/Internal/Editors/GrantRowPresenter.php`: no finding
+- `filament/src/Internal/Editors/GrantTableSchemas.php`: no finding
+- `filament/src/Internal/Editors/ListGrants.php`: fixed: expiry shifted on edit outside UTC
+- `filament/src/Internal/Editors/TargetSelector.php`: fixed: the acting user is named by subjectResolver()
+- `filament/src/Internal/Exports/AuthorizesExports.php`: no finding
+- `filament/src/Internal/Exports/ChecksPrepareCsvExport.php`: fixed: subjectResolver() honoured
+- `filament/src/Internal/Reflection/ClassTraits.php`: no finding
+- `filament/src/Internal/Support/RecordValue.php`: no finding
+- `filament/src/Laravel/Registrars/AzGuardFilamentConfigurationRegistrar.php`: no finding
+- `filament/src/Laravel/Registrars/AzGuardFilamentSecurityRegistrar.php`: no finding
+- `filament/src/Pages/DoctorPage.php`: no finding
+- `filament/src/Resources/PermissionResource/Pages/ListPermissions.php`: no finding
+- `filament/src/Resources/RoleResource.php`: no finding
+- `filament/src/Resources/RoleResource/Pages/ListRoles.php`: no finding
+- `filament/src/Sources/FilamentSource.php`: no finding
+- `scopes/src/BaseAssignmentScope.php`: no finding
+- `scopes/src/Diagnostics/ScopesHealthCheck.php`: no finding
+- `scopes/src/Internal/Checks/ScopeMembershipConfigured.php`: no finding
+- `scopes/src/Internal/Query/EligibilityBuilder.php`: no finding
+- `scopes/src/Internal/Query/FilterQuery.php`: no finding
+- `scopes/src/Internal/Query/ScopeVisibility.php`: no finding
+- `scopes/src/Internal/QueryScopeDirectory.php`: low finding in the backlog
+- `scopes/src/Internal/RoleBindings.php`: no finding
+- `scopes/src/Internal/ScopeConfiguration.php`: no finding
+- `scopes/src/Internal/ScopeEligibility.php`: low finding in the backlog
+- `scopes/src/Internal/ScopeEvaluator.php`: no finding
+- `scopes/src/Internal/ScopeMembershipRestriction.php`: no finding
+- `scopes/src/ModelAssignmentScopeDefinition.php`: no finding
+- `scopes/src/ScopesOptions.php`: no finding
+- `scopes/src/ScopesPlugin.php`: no finding
+
+## QUEUED
+
+Nothing.
+
+## SKIPPED
+
+### trivial: declaration, DTO or thin wrapper (fewer than 3 branches)
+
+- `audit/src/AuditServiceProvider.php`
+- `audit/src/Extensions/AuditExtensionPlugin.php`
+- `audit/src/Internal/JournalParticipant.php`
+- `audit/src/Laravel/Registrars/AuditExtensionRegistrar.php`
+- `core/src/Attributes/AsSource.php`
+- `core/src/Attributes/CheckPermission.php`
+- `core/src/Attributes/Internal/DescribesPermissionCheck.php`
+- `core/src/Attributes/SkipPermissionCheck.php`
+- `core/src/Authorization/Internal/Query/PredicateQuery.php`
+- `core/src/Authorization/Internal/Query/QueryGuard.php`
+- `core/src/Authorization/Internal/ReadSessions.php`
+- `core/src/AzGuardStorageRegistrar.php`
+- `core/src/Catalog/PermissionDefinition.php`
+- `core/src/Changes/ChangeContext.php`
+- `core/src/Changes/ChangeEffect.php`
+- `core/src/Changes/ChangeRecord.php`
+- `core/src/Changes/GrantDetails.php`
+- `core/src/Changes/GrantPage.php`
+- `core/src/Changes/GrantRecord.php`
+- `core/src/Changes/Internal/ScopedPermissionManager.php`
+- `core/src/Changes/PermissionDetails.php`
+- `core/src/Changes/PermissionRecord.php`
+- `core/src/Configuration/Internal/AzGuardConfig.php`
+- `core/src/Context/AssignmentScopeDeclaration.php`
+- `core/src/Context/AssignmentScopeDescription.php`
+- `core/src/Context/AssignmentScopeRuntime.php`
+- `core/src/Contracts/NullCacheKeySaltProvider.php`
+- `core/src/Contracts/Scopes/ResolvedAssignmentScope.php`
+- `core/src/Diagnostics/Internal/Checks/CacheStore.php`
+- `core/src/Diagnostics/Internal/Checks/DecisionFieldsInMeta.php`
+- `core/src/Diagnostics/Internal/Checks/ModelColumns.php`
+- `core/src/Diagnostics/Internal/Checks/PanelsPlugins.php`
+- `core/src/Diagnostics/Internal/Checks/TenantMembershipConfigured.php`
+- `core/src/Directories/AssignmentScopeOption.php`
+- `core/src/Directories/LookupContext.php`
+- `core/src/Directories/SubjectOption.php`
+- `core/src/Directories/TenantOption.php`
+- `core/src/Events/Access/AccessDecided.php`
+- `core/src/Events/Access/PanelStateTouched.php`
+- `core/src/Events/AccessEvent.php`
+- `core/src/Events/Changes/GrantExpired.php`
+- `core/src/Events/Changes/PermissionGrantUpdated.php`
+- `core/src/Events/Changes/PermissionGranted.php`
+- `core/src/Events/Changes/PermissionRevoked.php`
+- `core/src/Events/Changes/RoleGrantUpdated.php`
+- `core/src/Events/Changes/RoleGranted.php`
+- `core/src/Events/Changes/RoleRevoked.php`
+- `core/src/Events/Permissions/PermissionCreated.php`
+- `core/src/Events/Permissions/PermissionDeleted.php`
+- `core/src/Events/Permissions/PermissionUpdated.php`
+- `core/src/Extensions/AzGuardCorePlugin.php`
+- `core/src/Facades/AzGuard.php`
+- `core/src/Kernel/Decision/AccessRequest.php`
+- `core/src/Kernel/Decision/RestrictionResult.php`
+- `core/src/Kernel/Decision/RoleContribution.php`
+- `core/src/Kernel/Identity/ActorRef.php`
+- `core/src/Kernel/Identity/AnyAssignmentScope.php`
+- `core/src/Kernel/Identity/AssignmentScopeRef.php`
+- `core/src/Kernel/Identity/PermissionKey.php`
+- `core/src/Kernel/Identity/PermissionPattern.php`
+- `core/src/Kernel/Identity/RoleKey.php`
+- `core/src/Kernel/Identity/SubjectRef.php`
+- `core/src/Kernel/Identity/TenantRef.php`
+- `core/src/Laravel/Internal/Console/Commands/CatalogCacheCommand.php`
+- `core/src/Laravel/Internal/Console/Commands/CatalogClearCommand.php`
+- `core/src/Laravel/Internal/Console/Commands/PermissionsCreateCommand.php`
+- `core/src/Laravel/Internal/Console/Commands/PermissionsDeleteCommand.php`
+- `core/src/Laravel/Internal/Console/Commands/PermissionsRevokeCommand.php`
+- `core/src/Laravel/Internal/Console/Commands/RolesRevokeCommand.php`
+- `core/src/Laravel/Internal/Console/Commands/StateResetCommand.php`
+- `core/src/Laravel/Registrars/AzGuardConfigurationRegistrar.php`
+- `core/src/Laravel/Registrars/AzGuardRuntimeRegistrar.php`
+- `core/src/Panels/PanelProvider.php`
+- `core/src/Panels/SubjectDescriptor.php`
+- `core/src/Permissions/Describe.php`
+- `core/src/Permissions/GrantedToAll.php`
+- `core/src/Permissions/PolicyOnly.php`
+- `core/src/Permissions/RequiresGrant.php`
+- `core/src/Permissions/Resource.php`
+- `core/src/Plugins/PluginContext.php`
+- `core/src/Policies/Decides.php`
+- `core/src/Policies/PolicyFor.php`
+- `core/src/Roles/Attributes/FormerKeys.php`
+- `core/src/Roles/Attributes/NotGrantable.php`
+- `core/src/Roles/Attributes/Role.php`
+- `core/src/Roles/Attributes/SuperAdmin.php`
+- `core/src/Roles/SuperAdminRole.php`
+- `core/src/Schema/AssignmentScopeBindingSchema.php`
+- `core/src/Schema/AssignmentScopeTypeSchema.php`
+- `core/src/Schema/AzGuardSchemaSets.php`
+- `core/src/Schema/PermissionSchema.php`
+- `core/src/Schema/RoleSchema.php`
+- `core/src/Schema/SubjectTypeSchema.php`
+- `core/src/Schema/TenantTypeSchema.php`
+- `core/src/Schema/WriterSchema.php`
+- `core/src/Sources/Gate/GateSource.php`
+- `core/src/Sources/Relation/Internal/RelationPredicateQuery.php`
+- `core/src/Storage/Internal/AuthorityTransaction.php`
+- `core/src/Storage/Internal/Concerns/GuardsDirectWrites.php`
+- `core/src/Storage/Internal/PanelState.php`
+- `core/src/Storage/Internal/StorageTouched.php`
+- `core/src/Storage/Internal/StoredSchema.php`
+- `core/src/Storage/Internal/WriteGuardedBuilder.php`
+- `core/src/Storage/Models/Permission.php`
+- `core/src/Storage/Models/PermissionGrant.php`
+- `core/src/Storage/Models/RoleGrant.php`
+- `core/src/Storage/NullTransactionContextInitializer.php`
+- `core/src/Storage/StorageDescriptor.php`
+- `core/src/Tenancy/Internal/TenantIdentity.php`
+- `core/src/Tenancy/PackmanTenantResolver.php`
+- `devtools/src/DevToolsServiceProvider.php`
+- `devtools/src/Extensions/DevToolsExtensionPlugin.php`
+- `devtools/src/Internal/Console/Make/MakePipeCommand.php`
+- `devtools/src/Internal/Console/Make/MakePluginCommand.php`
+- `devtools/src/Internal/Console/Make/MakeRestrictionCommand.php`
+- `devtools/src/Internal/Console/Make/MakeRoleCommand.php`
+- `devtools/src/Internal/Console/StubsCommand.php`
+- `devtools/src/Internal/Scaffold/EnumSource.php`
+- `devtools/src/Laravel/Registrars/DevToolsExtensionRegistrar.php`
+- `filament/src/Attributes/ForFilament.php`
+- `filament/src/AzGuardFilamentServiceProvider.php`
+- `filament/src/Concerns/AuthorizesPage.php`
+- `filament/src/Concerns/AuthorizesRelationManager.php`
+- `filament/src/Concerns/AuthorizesResource.php`
+- `filament/src/Concerns/AuthorizesWidget.php`
+- `filament/src/Diagnostics/AzGuardFilamentHealthCheck.php`
+- `filament/src/Exports/AuthorizedPrepareCsvExport.php`
+- `filament/src/Extensions/AzGuardFilamentPlugin.php`
+- `filament/src/Internal/Authorization/FilamentKey.php`
+- `filament/src/Internal/Exports/RefusesUnverifiableDownload.php`
+- `filament/src/Laravel/Registrars/AzGuardFilamentExtensionRegistrar.php`
+- `filament/src/Pages/PanelsPage.php`
+- `filament/src/Resources/PermissionGrantResource.php`
+- `filament/src/Resources/PermissionGrantResource/Pages/ListPermissionGrants.php`
+- `filament/src/Resources/PermissionResource.php`
+- `filament/src/Resources/RoleGrantResource.php`
+- `filament/src/Resources/RoleGrantResource/Pages/ListRoleGrants.php`
+- `filament/src/Resources/RoleResource/Pages/ViewRole.php`
+- `scopes/src/AssignmentScopeSettings.php`
+- `scopes/src/ContextAware.php`
+- `scopes/src/Extensions/ScopesExtensionPlugin.php`
+- `scopes/src/Internal/Query/FilterGuard.php`
+- `scopes/src/Laravel/Registrars/ScopesExtensionRegistrar.php`
+- `scopes/src/ScopesServiceProvider.php`
+
+### enum
+
+- `core/src/Catalog/Internal/CacheState.php`
+- `core/src/Changes/ChangeStatus.php`
+- `core/src/Changes/ChangeType.php`
+- `core/src/Changes/EffectKind.php`
+- `core/src/Context/AssignmentScopeMode.php`
+- `core/src/Context/AssignmentScopePhase.php`
+- `core/src/Contracts/Sources/Volatility.php`
+- `core/src/Diagnostics/Severity.php`
+- `core/src/Events/EventType.php`
+- `core/src/Kernel/Decision/BeforeResult.php`
+- `core/src/Kernel/Decision/DecisionReason.php`
+- `core/src/Kernel/Decision/Effect.php`
+- `core/src/Kernel/Decision/FailureKind.php`
+- `core/src/Kernel/Decision/PermissionAuthority.php`
+- `core/src/Panels/Reads.php`
+- `core/src/Panels/StateRefresh.php`
+- `core/src/Schema/FieldTarget.php`
+- `core/src/Tenancy/TenantMode.php`
+- `filament/src/FilamentDefinitions.php`
+- `filament/src/Internal/Authorization/FilamentSurface.php`
+
+### interface
+
+- `core/src/Contracts/Authorization/AfterHook.php`
+- `core/src/Contracts/Authorization/BeforeHook.php`
+- `core/src/Contracts/Authorization/EvaluationContext.php`
+- `core/src/Contracts/Authorization/FiltersAccessQueries.php`
+- `core/src/Contracts/Authorization/GrantCondition.php`
+- `core/src/Contracts/Authorization/Restriction.php`
+- `core/src/Contracts/CacheKeySaltProvider.php`
+- `core/src/Contracts/Catalog/PermissionCatalog.php`
+- `core/src/Contracts/Changes/ChangeParticipant.php`
+- `core/src/Contracts/Changes/ChangePipe.php`
+- `core/src/Contracts/Changes/GrantManager.php`
+- `core/src/Contracts/Changes/OwnedRowsWriter.php`
+- `core/src/Contracts/Changes/PermissionManager.php`
+- `core/src/Contracts/Diagnostics/DoctorCheck.php`
+- `core/src/Contracts/Panels/PanelAccess.php`
+- `core/src/Contracts/Panels/PanelRegistry.php`
+- `core/src/Contracts/Plugins/Plugin.php`
+- `core/src/Contracts/Roles/RoleCatalog.php`
+- `core/src/Contracts/Scopes/AssignmentScopeDefinition.php`
+- `core/src/Contracts/Scopes/AssignmentScopeDirectory.php`
+- `core/src/Contracts/Scopes/AssignmentScopeEvaluator.php`
+- `core/src/Contracts/Scopes/AssignmentScopeResolver.php`
+- `core/src/Contracts/Scopes/DescribesAssignmentScope.php`
+- `core/src/Contracts/Scopes/MapsAssignmentScope.php`
+- `core/src/Contracts/Scopes/ProvidesAccessScope.php`
+- `core/src/Contracts/Scopes/ProvidesAssignmentScope.php`
+- `core/src/Contracts/Scopes/QueryableAssignmentScopeDefinition.php`
+- `core/src/Contracts/Scopes/QueryableAssignmentScopeEvaluator.php`
+- `core/src/Contracts/Scopes/ResourceScopeResolver.php`
+- `core/src/Contracts/Sources/BatchesGrants.php`
+- `core/src/Contracts/Sources/BatchesRoleGrants.php`
+- `core/src/Contracts/Sources/ChecksHealth.php`
+- `core/src/Contracts/Sources/DescribesSchema.php`
+- `core/src/Contracts/Sources/DynamicRoleSource.php`
+- `core/src/Contracts/Sources/EvaluatesAutomaticRoles.php`
+- `core/src/Contracts/Sources/FencesReads.php`
+- `core/src/Contracts/Sources/FiltersQueries.php`
+- `core/src/Contracts/Sources/PanelAwareSource.php`
+- `core/src/Contracts/Sources/ProvidesGrants.php`
+- `core/src/Contracts/Sources/ProvidesPermissions.php`
+- `core/src/Contracts/Sources/ProvidesPolicies.php`
+- `core/src/Contracts/Sources/ProvidesRoleGrants.php`
+- `core/src/Contracts/Sources/ProvidesRoles.php`
+- `core/src/Contracts/Sources/Source.php`
+- `core/src/Contracts/Sources/ValidatesCatalog.php`
+- `core/src/Contracts/Storage/TransactionContextInitializer.php`
+- `core/src/Contracts/Subjects/AzGuardSubject.php`
+- `core/src/Contracts/Subjects/SubjectDirectory.php`
+- `core/src/Contracts/Subjects/SubjectResolver.php`
+- `core/src/Contracts/Tenancy/HostTenantResolver.php`
+- `core/src/Contracts/Tenancy/MapsTenant.php`
+- `core/src/Contracts/Tenancy/TenantDirectory.php`
+- `core/src/Contracts/Tenancy/TenantMembership.php`
+- `core/src/Contracts/Tenancy/TenantResolver.php`
+- `core/src/Kernel/Internal/PrimaryReadContext.php`
+- `core/src/Roles/GrantedAutomatically.php`
+- `core/src/Roles/SelectsAutomaticRoleScopes.php`
+- `core/src/Storage/Contracts/ConnectionResolverInterface.php`
+- `core/src/Storage/Internal/AuthorityReadBaseline.php`
+- `filament/src/Contracts/FilamentFormExtension.php`
+- `scopes/src/Contracts/AssignmentScopeAccessAdapter.php`
+- `scopes/src/Contracts/AssignmentScopeFilter.php`
+- `scopes/src/Contracts/AssignmentScopeMembership.php`
+- `scopes/src/Contracts/ConfigurableAssignmentScopeDefinition.php`
+
+### exception class
+
+- `core/src/Exceptions/Authorization/AuthorizationEngineException.php`
+- `core/src/Exceptions/Authorization/ConsistencyException.php`
+- `core/src/Exceptions/Authorization/DecisionSetTooLargeException.php`
+- `core/src/Exceptions/Authorization/InvalidSourceContributionException.php`
+- `core/src/Exceptions/Authorization/RecursionDetectedException.php`
+- `core/src/Exceptions/Authorization/VisibilityNotSupportedException.php`
+- `core/src/Exceptions/AzGuardException.php`
+- `core/src/Exceptions/Changes/AssignmentScopeNotAcceptedException.php`
+- `core/src/Exceptions/Changes/AssignmentScopeRequiredException.php`
+- `core/src/Exceptions/Changes/ChangeCancelledException.php`
+- `core/src/Exceptions/Changes/ChangeException.php`
+- `core/src/Exceptions/Changes/InvalidChangeFieldsException.php`
+- `core/src/Exceptions/Changes/PanelNotWritableException.php`
+- `core/src/Exceptions/Changes/PermissionNotGrantableException.php`
+- `core/src/Exceptions/Changes/RoleNotGrantableException.php`
+- `core/src/Exceptions/Changes/StaleSelectionException.php`
+- `core/src/Exceptions/Changes/TenantMismatchException.php`
+- `core/src/Exceptions/Changes/TenantRequiredException.php`
+- `core/src/Exceptions/Changes/UnknownPermissionException.php`
+- `core/src/Exceptions/Changes/UnknownRoleException.php`
+- `core/src/Exceptions/Configuration/ConfigurationException.php`
+- `core/src/Exceptions/Configuration/InvalidConfigurationException.php`
+- `core/src/Exceptions/Configuration/MissingPermissionCheckException.php`
+- `core/src/Exceptions/Definitions/AmbiguousPanelException.php`
+- `core/src/Exceptions/Definitions/ConflictingPanelException.php`
+- `core/src/Exceptions/Definitions/DefaultPanelConflictException.php`
+- `core/src/Exceptions/Definitions/DefinitionException.php`
+- `core/src/Exceptions/Definitions/DirectoryScanLimitException.php`
+- `core/src/Exceptions/Definitions/DuplicatePanelException.php`
+- `core/src/Exceptions/Definitions/DuplicatePermissionException.php`
+- `core/src/Exceptions/Definitions/DuplicatePolicyBindingException.php`
+- `core/src/Exceptions/Definitions/DuplicateRoleException.php`
+- `core/src/Exceptions/Definitions/InvalidPolicyStructureException.php`
+- `core/src/Exceptions/Definitions/PanelNotResolvedException.php`
+- `core/src/Exceptions/Definitions/PrefixConflictException.php`
+- `core/src/Exceptions/Definitions/RegistryFrozenException.php`
+- `core/src/Exceptions/Definitions/SubjectNotAcceptedException.php`
+- `core/src/Exceptions/Definitions/UnknownPanelException.php`
+- `core/src/Exceptions/Definitions/UnknownSourceException.php`
+- `core/src/Exceptions/Definitions/WriterConflictException.php`
+- `core/src/Exceptions/Identity/InvalidAssignmentScopeException.php`
+- `core/src/Exceptions/Identity/InvalidIdentityException.php`
+- `core/src/Exceptions/Identity/InvalidPanelIdException.php`
+- `core/src/Exceptions/Identity/InvalidPermissionKeyException.php`
+- `core/src/Exceptions/Identity/InvalidRoleKeyException.php`
+- `core/src/Exceptions/Plugins/PluginConflictException.php`
+- `core/src/Exceptions/Plugins/PluginException.php`
+- `core/src/Exceptions/Storage/StorageException.php`
+- `core/src/Exceptions/Storage/StorageMismatchException.php`
+- `core/src/Exceptions/Storage/UnsupportedDirectWriteException.php`
+- `core/src/Laravel/Console/InvalidCommandInput.php`
+- `core/src/Laravel/Http/DecisionFailedException.php`
+
+### test kit shipped for consumers, not runtime code
+
+- `core/src/Testing/AzGuardFake.php`
+- `core/src/Testing/Contracts/AssignmentScopeEvaluatorContractTests.php`
+- `core/src/Testing/Contracts/AssignmentScopeResolverContractTests.php`
+- `core/src/Testing/Contracts/ChangeParticipantContractTests.php`
+- `core/src/Testing/Contracts/HookContractTests.php`
+- `core/src/Testing/Contracts/PluginContractTests.php`
+- `core/src/Testing/Contracts/RestrictionContractTests.php`
+- `core/src/Testing/Contracts/SourceContractTests.php`
+- `core/src/Testing/Contracts/SubjectResolverContractTests.php`
+- `core/src/Testing/FakeSource.php`
+- `core/src/Testing/FakeSubject.php`
+- `core/src/Testing/InteractsWithAzGuard.php`
+- `core/src/Testing/Internal/Contracts/CancellingPipe.php`
+- `core/src/Testing/Internal/Contracts/ContractContext.php`
+- `core/src/Testing/Internal/Contracts/ContractOtherPanel.php`
+- `core/src/Testing/Internal/Contracts/ContractPanel.php`
+- `core/src/Testing/Internal/Contracts/ContractPermission.php`
+- `core/src/Testing/Internal/Contracts/ContractWorld.php`
+- `core/src/Testing/Internal/Contracts/CountedRowsWriter.php`
+- `core/src/Testing/Internal/Contracts/EvaluatorSpy.php`
+- `core/src/Testing/Internal/Contracts/ObservedPipe.php`
+- `core/src/Testing/Internal/Contracts/ObservedPlugin.php`
+- `core/src/Testing/Internal/Contracts/OtherPermission.php`
+- `core/src/Testing/Internal/Contracts/WriteLog.php`
+- `core/src/Testing/Internal/FakeSubjectBuilder.php`
+- `core/src/Testing/Internal/RefreshDatabaseBaseline.php`
+- `core/src/Testing/RecordedChange.php`
+- `core/src/Testing/RecordedCheck.php`
+- `scopes/src/Testing/AssignmentScopeFilterContractTests.php`

@@ -2,12 +2,24 @@
 
 declare(strict_types=1);
 
+use AzGuard\Changes\Change;
+use AzGuard\Changes\ChangeResult;
 use AzGuard\Changes\ChangeStatus;
+use AzGuard\Changes\GrantDetails;
 use AzGuard\Changes\PreventPrivilegeEscalation;
+use AzGuard\Contracts\Subjects\SubjectResolver;
 use AzGuard\Exceptions\Changes\ChangeCancelledException;
+use AzGuard\Facades\AzGuard;
 use AzGuard\Kernel\Identity\ActorRef;
+use AzGuard\Kernel\Identity\SubjectRef;
+use AzGuard\Panels\PanelBuilder;
 use AzGuard\Tests\Fixtures\Changes\ChangeWorld as W;
+use AzGuard\Tests\Fixtures\Changes\FixedGuard;
 use AzGuard\Tests\Fixtures\Crm\CrmWorld;
+use AzGuard\Tests\Fixtures\Crm\Models\User;
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Auth;
 
 beforeEach(function (): void {
     CrmWorld::seed();
@@ -97,4 +109,82 @@ it('blocks actors who are not members of the target tenant and allows revocation
     $revoked = W::pipeline()->revoke($panel, W::tenant(1), W::user(1), W::role('seller'), W::project(1), actor: ActorRef::of('crm.user', 2));
 
     expect($revoked->status)->toBe(ChangeStatus::Applied);
+});
+
+it('checks an update that extends a grant like a new grant and lets one that shortens it proceed', function (): void {
+    $panel = W::panel([PreventPrivilegeEscalation::class]);
+    $until = CarbonImmutable::now('UTC')->addDay()->startOfSecond();
+    $granted = W::grant($panel, 'tenant-admin', 1, 1, until: $until->toDateTimeImmutable(), actor: ActorRef::system('seeder'));
+    $id = $granted->record?->id ?? '';
+    $update = static fn (?CarbonImmutable $to) => W::pipeline()->update($panel, W::tenant(1), 'manual', $id,
+        new GrantDetails(until: $to?->toDateTimeImmutable()), actor: ActorRef::of('crm.user', 2));
+
+    expect(fn () => $update(null))->toThrow(ChangeCancelledException::class, 'super-admin role')
+        ->and(fn () => $update($until->addDay()))->toThrow(ChangeCancelledException::class, 'super-admin role')
+        ->and($update($until->subHour())->status)->toBe(ChangeStatus::Applied);
+});
+
+it('checks the acting user under the identity the subject resolver of the panel gives', function (): void {
+    // User 3 holds the super-admin role tenant-admin; the panel says that the model of user 3 is the subject 1.
+    $panel = W::panel([PreventPrivilegeEscalation::class], static function (PanelBuilder $panel): void {
+        $panel->subjectResolver(new class implements SubjectResolver
+        {
+            public function resolve(mixed $value): SubjectRef
+            {
+                return $value instanceof SubjectRef ? $value : SubjectRef::of('crm.user', 1);
+            }
+
+            public function model(SubjectRef $reference): ?Model
+            {
+                return User::query()->find($reference->id());
+            }
+        });
+    });
+    $user = User::query()->findOrFail(3);
+
+    expect(fn () => AzGuard::actingAs($user, static fn () => W::grant($panel, 'tenant-admin', 2, 1)))
+        ->toThrow(ChangeCancelledException::class, 'super-admin role');
+
+    AzGuard::actingAs($user, static fn () => W::grant($panel, 'analyst', 2, 1));
+    expect(array_column(W::rows(), 'actor_id'))->toContain('1')->not->toContain('3');
+});
+
+it('resolves the guard-authenticated actor model through the panel subject resolver', function (): void {
+    FixedGuard::$user = null;
+    Auth::extend('crm-fixed-escalation', static fn (): FixedGuard => new FixedGuard);
+    config(['auth.guards.web' => ['driver' => 'crm-fixed-escalation']]);
+    Auth::forgetGuards();
+
+    $observedActorModel = null;
+    $panel = W::panel([
+        static function (Change $change, Closure $next) use (&$observedActorModel): ChangeResult {
+            $observedActorModel = $change->context()->actorModel;
+
+            return $next($change);
+        },
+        PreventPrivilegeEscalation::class,
+    ], static function (PanelBuilder $panel): void {
+        $panel->subjectResolver(new class implements SubjectResolver
+        {
+            public function resolve(mixed $value): SubjectRef
+            {
+                return $value instanceof SubjectRef ? $value : SubjectRef::of('crm.user', 1);
+            }
+
+            public function model(SubjectRef $reference): ?Model
+            {
+                return User::query()->find($reference->id());
+            }
+        });
+    });
+
+    try {
+        FixedGuard::$user = User::query()->findOrFail(3);
+
+        expect(fn () => W::grant($panel, 'tenant-admin', 2, 1))
+            ->toThrow(ChangeCancelledException::class, 'super-admin role')
+            ->and($observedActorModel?->getKey())->toBe(1);
+    } finally {
+        FixedGuard::$user = null;
+    }
 });

@@ -208,7 +208,11 @@ final class FilamentGateAuthorizer
             $request = AccessRequest::for($subject, PermissionKey::of($guardPanel, $key))->on(null, $record);
             $user = Filament::auth()->user();
 
-            return GateBridge::toGateResult($access->decide($user === null ? $request : $request->withSubjectModel($user)));
+            if ($user !== null && $access->definition()->subjectResolver() === null) {
+                $request = $request->withSubjectModel($user);
+            }
+
+            return GateBridge::toGateResult($access->decide($request));
         } catch (UnknownPermissionException) {
             if (! $enforced) {
                 return $otherwise();
