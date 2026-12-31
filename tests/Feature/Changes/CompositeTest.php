@@ -7,16 +7,22 @@ use AzGuard\Changes\ChangeResult;
 use AzGuard\Changes\ChangeStatus;
 use AzGuard\Changes\EffectKind;
 use AzGuard\Changes\GrantDetails;
+use AzGuard\Changes\PreventPrivilegeEscalation;
+use AzGuard\Events\Changes\PermissionGrantUpdated;
+use AzGuard\Events\Changes\RoleGrantUpdated;
 use AzGuard\Exceptions\Changes\ChangeCancelledException;
 use AzGuard\Exceptions\Changes\StaleSelectionException;
 use AzGuard\Exceptions\Changes\UnknownRoleException;
 use AzGuard\Exceptions\Configuration\InvalidConfigurationException;
+use AzGuard\Kernel\Identity\ActorRef;
 use AzGuard\Panels\PanelBuilder;
 use AzGuard\Tests\Fixtures\Changes\ChangeWorld as W;
 use AzGuard\Tests\Fixtures\Changes\Roles\SupportRole;
 use AzGuard\Tests\Fixtures\Crm\CrmWorld;
+use AzGuard\Tests\Fixtures\Crm\Guards\Crm\Permissions\Clients\ClientPermission;
 use AzGuard\Tests\Fixtures\Crm\Models\Project;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Event;
 
 beforeEach(function (): void {
     CrmWorld::seed();
@@ -130,4 +136,78 @@ it('keeps an update to expiry and fields and makes a no-op update Unchanged', fu
 it('makes a role of another kind of sync input an invalid configuration', function (): void {
     expect(fn () => W::pipeline()->sync($this->panel, W::tenant(), W::user(1), 'role', [W::permission('clients.view')], W::project()))
         ->toThrow(InvalidConfigurationException::class);
+});
+
+it('renews expired role and permission grants during sync while leaving active grants untouched and revoking unwanted expired ones', function (): void {
+    $now = new DateTimeImmutable('2026-10-06T12:00:00Z');
+    Carbon::setTestNow($now);
+    $future = new DateTimeImmutable('2026-10-07T12:00:00Z');
+    $expired = new DateTimeImmutable('2026-10-06T12:05:00Z');
+
+    // User 1 on project 5 (after clearing beforeEach seller): expired seller (renewed), exact-boundary analyst (revoked), future tenant-admin (untouched).
+    W::revoke($this->panel, 'seller', 1, 5);
+    W::grant($this->panel, 'seller', 1, 5, until: $expired);
+    W::grant($this->panel, 'analyst', 1, 5, until: new DateTimeImmutable('2026-10-06T13:00:00Z'));
+    W::grant($this->panel, 'tenant-admin', 1, 5, until: new DateTimeImmutable('2026-10-08T12:00:00Z'));
+    W::pipeline()->grant($this->panel, W::tenant(), W::user(1), W::permission('clients.view'), W::project(5), until: $expired);
+    W::pipeline()->grant($this->panel, W::tenant(), W::user(1), W::permission('clients.update'), W::project(5), until: $future);
+
+    Carbon::setTestNow('2026-10-06T13:00:00Z');
+    $activeRoleBefore = array_values(array_filter(W::rows(), static fn (array $row): bool => $row['role'] === 'tenant-admin' && $row['subject_id'] === '1' && $row['context_key'] === 'crm.project:5'))[0];
+
+    $events = [];
+    Event::listen(RoleGrantUpdated::class, static function (RoleGrantUpdated $event) use (&$events): void {
+        $events[] = $event->role->key();
+    });
+    Event::listen(PermissionGrantUpdated::class, static function (PermissionGrantUpdated $event) use (&$events): void {
+        $events[] = $event->permission->local();
+    });
+
+    $roleSync = W::pipeline()->sync($this->panel, W::tenant(), W::user(1), 'role', [W::role('seller'), W::role('tenant-admin')], W::project(5), until: $future);
+    expect($roleSync->status)->toBe(ChangeStatus::Applied)
+        ->and(array_map(static fn ($effect): array => [$effect->kind, $effect->after?->role?->key() ?? $effect->before?->role?->key()], $roleSync->effects))
+        ->toBe([[EffectKind::Deleted, 'analyst'], [EffectKind::Updated, 'seller']])
+        ->and($events)->toBe(['seller'])
+        ->and(array_values(array_filter(W::rows(), static fn (array $row): bool => $row['id'] === $activeRoleBefore['id']))[0])->toBe($activeRoleBefore)
+        ->and(CrmWorld::decide($this->panel, 1, ClientPermission::Update, user: 1)->allowed())->toBeTrue();
+
+    // Repeat sync with the same expiry is Unchanged with no new events or version bump.
+    $versionAfterRoleSync = W::version();
+    $roleRepeat = W::pipeline()->sync($this->panel, W::tenant(), W::user(1), 'role', [W::role('seller'), W::role('tenant-admin')], W::project(5), until: $future);
+    expect($roleRepeat->status)->toBe(ChangeStatus::Unchanged)
+        ->and($roleRepeat->effects)->toBe([])
+        ->and(W::version())->toBe($versionAfterRoleSync)
+        ->and($events)->toBe(['seller']);
+
+    // Exact-boundary expired grant is also renewed when requested in sync.
+    W::grant($this->panel, 'analyst', 1, 5, until: new DateTimeImmutable('2026-10-06T13:00:01Z'));
+    Carbon::setTestNow('2026-10-06T13:00:01Z');
+    $boundarySync = W::pipeline()->sync($this->panel, W::tenant(), W::user(1), 'role', [W::role('seller'), W::role('tenant-admin'), W::role('analyst')], W::project(5));
+    expect($boundarySync->status)->toBe(ChangeStatus::Applied)
+        ->and(array_map(static fn ($effect): array => [$effect->kind, $effect->after?->role?->key(), $effect->after?->until], $boundarySync->effects))
+        ->toBe([[EffectKind::Updated, 'analyst', null]]);
+
+    // Expired permission grant is renewed with default null (no expiry); active permission stays untouched.
+    $permSync = W::pipeline()->sync($this->panel, W::tenant(), W::user(1), 'permission', [W::permission('clients.view'), W::permission('clients.update')], W::project(5));
+    expect($permSync->status)->toBe(ChangeStatus::Applied)
+        ->and(array_map(static fn ($effect): array => [$effect->kind, $effect->after?->permission?->local(), $effect->after?->until], $permSync->effects))
+        ->toBe([[EffectKind::Updated, 'clients.view', null]])
+        ->and($events)->toBe(['seller', 'analyst', 'clients.view']);
+
+    $versionAfterPermSync = W::version();
+    $permRepeat = W::pipeline()->sync($this->panel, W::tenant(), W::user(1), 'permission', [W::permission('clients.view'), W::permission('clients.update')], W::project(5));
+    expect($permRepeat->status)->toBe(ChangeStatus::Unchanged)
+        ->and($permRepeat->effects)->toBe([])
+        ->and(W::version())->toBe($versionAfterPermSync)
+        ->and($events)->toBe(['seller', 'analyst', 'clients.view']);
+});
+
+it('blocks a non-super-admin actor from renewing an expired super-admin role via sync', function (): void {
+    Carbon::setTestNow('2026-10-06T12:00:00Z');
+    $panel = W::panel([PreventPrivilegeEscalation::class]);
+    W::grant($panel, 'tenant-admin', 1, 5, until: new DateTimeImmutable('2026-10-06T12:05:00Z'), actor: ActorRef::system('seeder'));
+
+    Carbon::setTestNow('2026-10-06T13:00:00Z');
+    expect(fn () => W::pipeline()->sync($panel, W::tenant(), W::user(1), 'role', [W::role('tenant-admin')], W::project(5), actor: ActorRef::of('crm.user', 2)))
+        ->toThrow(ChangeCancelledException::class, 'super-admin role');
 });

@@ -50,6 +50,8 @@ covered by the [compatibility policy](docs/reference/compatibility.md) from the 
 ### Fixed
 
 - **core:** A relation scope callback may call `where()` with two arguments.
+- **core:** `ChangePipeline::sync()` renews expired grants with the requested expiry instead of treating them as
+  active.
 - **filament:** Editing a grant keeps its expiry when the application does not run in UTC.
 
 ### Security
