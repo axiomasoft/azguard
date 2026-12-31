@@ -50,6 +50,22 @@ it('rejects authenticated envelopes with invalid semantic fields', function (str
     ['validUntilUTC', '2026-10-31T13:00:01.000000Z'],
 ]);
 
+it('distinguishes an authentic future-issued envelope from a forged one', function (): void {
+    $now = new DateTimeImmutable('2026-10-31T12:00:00Z');
+    $future = $now->modify('+1 second');
+    $signer = SignedEnvelope::fromConfig(envelopeConfig());
+    $raw = $signer->encode('key', 'payload', $future, $future->modify('+60 seconds'));
+    expect($raw)->toBeString()
+        ->and($signer->inspect($raw, 'key', $now))->toBe(['status' => 'future'])
+        ->and($signer->decode($raw, 'key', $now))->toBeNull()
+        ->and($signer->inspect($raw, 'key', $future)['status'])->toBe('valid');
+
+    $forged = json_decode($raw, true, flags: JSON_THROW_ON_ERROR);
+    $forged['macHex'] = str_repeat('0', 64);
+    expect($signer->inspect(json_encode($forged, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), 'key', $now))
+        ->toBe(['status' => 'invalid']);
+});
+
 it('rejects expired signed data and accepts a valid replay until its exact boundary', function (): void {
     $now = new DateTimeImmutable('2026-10-31T12:00:00.123456Z');
     $signer = SignedEnvelope::fromConfig(envelopeConfig());

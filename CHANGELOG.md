@@ -6,6 +6,10 @@ version) are documented here. Format: [Keep a Changelog](https://keepachangelog.
 
 ## [Unreleased]
 
+- Hardened cache envelope inspection so authentic future-issued envelopes miss without evicting the entry while forged or expired envelopes are still removed.
+- Switched `PermissionSetCache::compiledIndex()` to LRU eviction on hits.
+- Deduplicated ignored role contribution notices per request and panel and allowed compiled-index memoization in the presence of stale role keys.
+- Matched permission coverage before running scope evaluators and grant conditions in `AuthorityStage::qualify()` (during access decisions) and `Visibility::build()`, keeping `isSuperAdmin()` fail-closed on condition errors.
 - Added `PackmanTenantResolver` for hosts that already selected a scope. Panel access checks the scope against the panel's tenant policy and recognizes Packman's central keys `global` and `system`.
 
 The first release line: **2.0.0-rc.1**, then **2.0.0**. Requires PHP 8.3–8.5 and Laravel 13; the Filament package

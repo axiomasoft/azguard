@@ -9,17 +9,12 @@ None open. The `subjectResolver()` findings of the Filament package were fixed o
 
 ## Needs a design decision
 
-| Where | Issue | Options |
-|---|---|---|
-| `packages/core/src/Authorization/Internal/Pipeline/Stages/AuthorityStage.php`, `walk()` | In a non-global scope the evaluator and grant conditions run for every contribution, also for those that do not cover the permission. An evaluator that queries makes this N+1. | Match the permission first. This changes behaviour: an evaluator error on an unrelated grant denies today and would then be skipped. Traces change too. |
-| `packages/core/src/Authorization/Internal/ContributionQualifier.php`, `qualify()` | A former, unknown or non-grantable role key logs a notice on every decision and keeps the compiled index out of the memo. One stale row makes every check of that subject slower and noisy. | Log once per request and role key, and allow the memo. Existing tests pin one notice per read. |
-| `packages/core/src/Authorization/Internal/Cache/SignedEnvelope.php`, `decode()` | `issued > now` rejects an envelope, and `PermissionSetCache::get()` then deletes it. `now` is fixed when the decision starts, so a concurrent request or a host with a slower clock can evict a fresh, valid entry. The result stays correct; only the cache hit is lost. | Allow a small skew, or treat a correctly signed future envelope as a miss without deleting it. |
+None open.
 
 ## Low
 
 | Where | Issue | Suggested fix |
 |---|---|---|
-| `packages/core/src/Authorization/Internal/Cache/PermissionSetCache.php`, `compiledIndex()` | Compiled indexes are evicted first in, first out, while permission sets and states are evicted by last use. | Move the entry to the end on a hit. |
 | `packages/core/src/Laravel/Gate/GateBridge.php` | A guest is denied with the code `gate_error`, which also names real failures. The code was kept for compatibility. | Introduce a separate code in a minor release and document it. |
 | `DEVELOPMENT.md` | The PHP and Packman versions in the text are older than the Composer floor and the Packman commit CI pins. | Update the instructions. |
 | `packages/core/src/Sources/Relation/RelationSource.php`, `roleGrants()` | Every scope is resolved with its own query and the source has no batch capability, so a decision set over many scopes is N+1. | Add the batch read capability. |

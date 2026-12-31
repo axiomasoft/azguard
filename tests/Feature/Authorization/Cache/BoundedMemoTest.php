@@ -66,6 +66,33 @@ it('promotes hits and evicts only the least recently used set and state', functi
         ->and($cache->get('a', $panel, Volatility::Request, false, $now))->toHaveCount(1);
 });
 
+it('promotes compiled index hits and evicts only the least recently used entry', function (): void {
+    config(['azguard.cache.max_memo_entries' => 2]);
+    $cache = new PermissionSetCache(app('cache'));
+    $now = Carbon::now()->toDateTimeImmutable();
+    $make = static fn (int $count): array => [
+        'super_admin' => false,
+        'exact_grants' => [],
+        'exact_orders' => [],
+        'wildcard_grants' => [],
+        'wildcard_orders' => [],
+        'role_exact' => [],
+        'role_wildcards' => [],
+        'built_at' => $now,
+        'valid_until' => $now->modify('+60 seconds'),
+        'count' => $count,
+    ];
+    $cache->rememberCompiledIndex('a', $make(1), 'admin', $now, $now->modify('+60 seconds'));
+    $cache->rememberCompiledIndex('b', $make(2), 'admin', $now, $now->modify('+60 seconds'));
+
+    expect($cache->compiledIndex('a', $now)['count'] ?? null)->toBe(1);
+    $cache->rememberCompiledIndex('c', $make(3), 'admin', $now, $now->modify('+60 seconds'));
+
+    expect($cache->compiledIndex('b', $now))->toBeNull()
+        ->and($cache->compiledIndex('a', $now)['count'] ?? null)->toBe(1)
+        ->and($cache->compiledIndex('c', $now)['count'] ?? null)->toBe(3);
+});
+
 it('recomputes an evicted state and observes a revoke without discarding unrelated sets', function (): void {
     config(['azguard.cache.max_state_entries' => 1]);
     $source = new FencedCacheSource(direct: [AuthorizationWorld::grant()]);

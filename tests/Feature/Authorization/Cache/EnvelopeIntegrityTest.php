@@ -292,6 +292,26 @@ it('rejects signed object-valued decision fields outside the factory plain-data 
         ->and(EnvelopeWakeupSentinel::$woken)->toBeFalse();
 })->with([new stdClass, new DateTimeImmutable('2026-10-31T12:00:00Z'), new EnvelopeWakeupSentinel]);
 
+it('misses without evicting an authentic future-issued envelope and evicts a forged one', function (): void {
+    [, $panel] = AuthorizationWorld::compile(new CacheSource, fn (PanelBuilder $panel) => $panel->cache('array', 60));
+    $now = Carbon::now('UTC')->toDateTimeImmutable();
+    $future = $now->modify('+1 second');
+    $store = app('cache')->store('array');
+    (new PermissionSetCache(app('cache')))->put('future-entry', $panel, Volatility::Stable, true, [AuthorizationWorld::grant()], $future);
+    $raw = $store->get('future-entry');
+    expect($raw)->toBeString();
+
+    expect((new PermissionSetCache(app('cache')))->get('future-entry', $panel, Volatility::Stable, true, $now))->toBeNull()
+        ->and($store->get('future-entry'))->toBe($raw)
+        ->and((new PermissionSetCache(app('cache')))->get('future-entry', $panel, Volatility::Stable, true, $future))->toHaveCount(1);
+
+    $forged = json_decode($raw, true, flags: JSON_THROW_ON_ERROR);
+    $forged['macHex'] = str_repeat('0', 64);
+    $store->put('future-entry', json_encode($forged, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), 60);
+    expect((new PermissionSetCache(app('cache')))->get('future-entry', $panel, Volatility::Stable, true, $now))->toBeNull()
+        ->and($store->get('future-entry'))->toBeNull();
+});
+
 final class EnvelopeWakeupSentinel
 {
     public static bool $woken = false;

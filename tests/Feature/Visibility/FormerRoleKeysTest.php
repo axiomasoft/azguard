@@ -34,5 +34,9 @@ it('rejects and consistently diagnoses former and unknown role keys without redi
     expect($explanation->decision()->allowed())->toBeFalse()
         ->and(collect($explanation->steps())->contains(fn (array $step): bool => $step['result'] === $reason))->toBeTrue()
         ->and($visibility->visibleTo($panel, VisibilityProject::query(), W::subject(), 'orders.view')->count())->toBe(0);
+    Log::shouldHaveReceived('notice')->once()->with('AzGuard ignored role contribution.', Mockery::on(fn (array $data): bool => $data['component'] === VisibilitySource::class && $data['reason'] === $reason && $data['role'] === 'admin:'.$key && $data['current_key'] === $current));
+
+    app()->forgetScopedInstances();
+    expect($visibility->visibleTo($panel, VisibilityProject::query(), W::subject(), 'orders.view')->count())->toBe(0);
     Log::shouldHaveReceived('notice')->twice()->with('AzGuard ignored role contribution.', Mockery::on(fn (array $data): bool => $data['component'] === VisibilitySource::class && $data['reason'] === $reason && $data['role'] === 'admin:'.$key && $data['current_key'] === $current));
 })->with([['old-role', 'former_role_key', 'renamed'], ['missing', 'unknown_role', null]]);
