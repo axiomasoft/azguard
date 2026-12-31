@@ -3,12 +3,13 @@
 Systematic review of the production sources (`packages/*/src`, the autoload paths of the package manifests).
 Paths are relative to `packages/`. The order of QUEUED is the order of work; the number is how many files import the class.
 
-55 done, 215 queued, 309 skipped.
+98 done, 172 queued, 309 skipped.
 
 ## Decisions
 
 - The first pass reviewed the decision core; those files are DONE and are not read again.
 - A file is SKIPPED when it is an interface, an exception, an enum or has fewer than 3 branches; the test kit (`Testing/`) is not runtime code.
+- The escalation guard now also checks updates that extend a grant. It is a behaviour change of an opt-in security pipe, judged a bug fix because its purpose is to stop such grants.
 
 ## DONE
 
@@ -41,23 +42,66 @@ Paths are relative to `packages/`. The order of QUEUED is the order of work; the
 - `core/src/Authorization/Internal/SelectionCollector.php`: no finding
 - `core/src/Authorization/Internal/SubjectQualifier.php`: no finding
 - `core/src/Authorization/Visibility.php`: no finding
+- `core/src/AzGuard.php`: fixed with ActingActor
+- `core/src/Changes/Change.php`: no finding
+- `core/src/Changes/ChangeResult.php`: no finding
+- `core/src/Changes/GrantFilter.php`: no finding
+- `core/src/Changes/Internal/ActingActor.php`: fixed
+- `core/src/Changes/Internal/ChangeEventPublisher.php`: no finding
+- `core/src/Changes/Internal/ChangeFrame.php`: no finding
+- `core/src/Changes/Internal/ChangePipeline.php`: backlog
+- `core/src/Changes/Internal/ChangeValidator.php`: no finding
+- `core/src/Changes/Internal/OnceTerminal.php`: no finding
+- `core/src/Changes/Internal/OperationRows.php`: no finding
+- `core/src/Changes/Internal/PanelManagers.php`: no finding
+- `core/src/Changes/Internal/RoleKeyMigration.php`: no finding
+- `core/src/Changes/Internal/ScopedGrantManager.php`: no finding
+- `core/src/Changes/PreventPrivilegeEscalation.php`: fixed
+- `core/src/Concerns/Subjects/SubjectAccess.php`: no finding
 - `core/src/Configuration/Internal/CacheSigningConfig.php`: no finding
 - `core/src/Context/Internal/ContextIdentity.php`: no finding
 - `core/src/Kernel/Decision/Grant.php`: no finding
 - `core/src/Kernel/Decision/StateToken.php`: no finding
 - `core/src/Kernel/Grammar/PermissionGrammar.php`: no finding
 - `core/src/Kernel/Identity/IdentityCodec.php`: no finding
+- `core/src/Kernel/Internal/Narrow.php`: no finding
 - `core/src/Kernel/Internal/PatternMatcher.php`: no finding
 - `core/src/Laravel/Gate/GateBridge.php`: fixed in the core hardening pass
 - `core/src/Laravel/Internal/Http/Middleware/CheckPermission.php`: no finding
 - `core/src/Laravel/Internal/Http/Middleware/EnterPanel.php`: no finding
 - `core/src/Laravel/Internal/Http/RouteChecks.php`: no finding
 - `core/src/Panels/AzGuardPanelProvider.php`: no finding
+- `core/src/Panels/Internal/CurrentPanel.php`: no finding
+- `core/src/Panels/Internal/PanelCompiler.php`: no finding
+- `core/src/Panels/Internal/PanelFingerprint.php`: no finding
+- `core/src/Panels/Internal/PanelRegistry.php`: no finding
+- `core/src/Panels/Internal/PanelResolver.php`: no finding
+- `core/src/Panels/Panel.php`: no finding
+- `core/src/Panels/PanelSettings.php`: no finding
 - `core/src/Policies/Internal/PolicyDecider.php`: no finding
 - `core/src/Policies/Internal/RuntimeInvoker.php`: fixed in the core hardening pass
+- `core/src/Sources/Database/DatabaseSource.php`: no finding
+- `core/src/Sources/Database/Internal/ActionWriter.php`: no finding
 - `core/src/Sources/Database/Internal/DatabaseAuthorityReader.php`: no finding
+- `core/src/Sources/Database/Internal/DatabaseGrantInventory.php`: no finding
+- `core/src/Sources/Database/Internal/GrantInspection.php`: no finding
+- `core/src/Sources/Database/Internal/GrantRows.php`: no finding
+- `core/src/Sources/Database/Internal/GrantWriter.php`: no finding
+- `core/src/Sources/Database/Internal/LockedReads.php`: no finding
+- `core/src/Sources/Database/Internal/StorageHealth.php`: no finding
+- `core/src/Sources/Folder/FolderSource.php`: no finding
+- `core/src/Sources/Folder/Internal/AttributeReader.php`: no finding
+- `core/src/Sources/Folder/Internal/DiscoverySnapshot.php`: no finding
+- `core/src/Sources/Folder/Internal/PanelDiscovery.php`: no finding
+- `core/src/Sources/Folder/Internal/PhpFileScanner.php`: no finding
+- `core/src/Sources/Internal/PanelSources.php`: no finding
+- `core/src/Sources/Relation/Internal/RelationBinding.php`: no finding
+- `core/src/Sources/Relation/Internal/RelationScopeQuery.php`: fixed
+- `core/src/Sources/Relation/RelationSource.php`: backlog
+- `core/src/Sources/SourceManager.php`: no finding
 - `core/src/Storage/Internal/Concerns/BelongsToStorage.php`: no finding
 - `core/src/Storage/Internal/Concerns/GrantIdentity.php`: no finding
+- `core/src/Storage/Internal/GrantFields.php`: backlog
 - `core/src/Storage/Internal/ModelBinding.php`: no finding
 - `core/src/Storage/Internal/Schema/HostKeyColumns.php`: no finding
 - `core/src/Storage/Internal/Storage.php`: no finding
@@ -70,60 +114,19 @@ Paths are relative to `packages/`. The order of QUEUED is the order of work; the
 
 ## QUEUED
 
-- `core/src/Storage/Internal/GrantFields.php` (3)
 - `core/src/Storage/Schema/StorageSchema.php` (0)
-- `core/src/Sources/Database/DatabaseSource.php` (31)
-- `core/src/Sources/Internal/PanelSources.php` (11)
-- `core/src/Sources/SourceManager.php` (8)
-- `core/src/Sources/Database/Internal/LockedReads.php` (4)
-- `core/src/Sources/Folder/FolderSource.php` (4)
-- `core/src/Sources/Folder/Internal/DiscoverySnapshot.php` (4)
-- `core/src/Sources/Database/Internal/StorageHealth.php` (3)
-- `core/src/Sources/Folder/Internal/PanelDiscovery.php` (3)
-- `core/src/Sources/Database/Internal/GrantRows.php` (2)
-- `core/src/Sources/Relation/RelationSource.php` (2)
-- `core/src/Sources/Database/Internal/ActionWriter.php` (1)
-- `core/src/Sources/Database/Internal/DatabaseGrantInventory.php` (1)
-- `core/src/Sources/Database/Internal/GrantWriter.php` (1)
-- `core/src/Sources/Folder/Internal/AttributeReader.php` (1)
-- `core/src/Sources/Relation/Internal/RelationBinding.php` (1)
-- `core/src/Sources/Relation/Internal/RelationScopeQuery.php` (1)
-- `core/src/Sources/Database/Internal/GrantInspection.php` (0)
-- `core/src/Sources/Folder/Internal/PhpFileScanner.php` (0)
-- `core/src/Changes/ChangeResult.php` (30)
-- `core/src/Changes/Change.php` (14)
-- `core/src/Changes/GrantFilter.php` (9)
-- `core/src/Changes/Internal/ChangePipeline.php` (5)
-- `core/src/Changes/Internal/ActingActor.php` (3)
-- `core/src/Changes/Internal/ChangeFrame.php` (1)
-- `core/src/Changes/Internal/PanelManagers.php` (1)
-- `core/src/Changes/Internal/RoleKeyMigration.php` (1)
-- `core/src/Changes/Internal/ChangeEventPublisher.php` (0)
-- `core/src/Changes/Internal/ChangeValidator.php` (0)
-- `core/src/Changes/Internal/OnceTerminal.php` (0)
-- `core/src/Changes/Internal/OperationRows.php` (0)
-- `core/src/Changes/Internal/ScopedGrantManager.php` (0)
-- `core/src/Changes/PreventPrivilegeEscalation.php` (0)
 - `core/src/Kernel/Identity/AccessScope.php` (54)
-- `core/src/Kernel/Internal/Narrow.php` (26)
 - `core/src/Kernel/Decision/Decision.php` (22)
 - `core/src/Kernel/Decision/CodeStateToken.php` (21)
 - `core/src/Kernel/Permissions/PermissionSet.php` (6)
 - `core/src/Kernel/Decision/AccessPredicate.php` (5)
 - `core/src/Kernel/Decision/Explanation.php` (5)
 - `core/src/Kernel/Decision/DecisionSet.php` (4)
-- `core/src/Panels/Panel.php` (99)
-- `core/src/Panels/Internal/PanelRegistry.php` (48)
 - `core/src/Panels/PanelBuilder.php` (23)
-- `core/src/Panels/Internal/PanelResolver.php` (19)
 - `core/src/Panels/Internal/PanelRecipe.php` (7)
-- `core/src/Panels/Internal/CurrentPanel.php` (4)
-- `core/src/Panels/Internal/PanelCompiler.php` (4)
 - `core/src/Panels/Internal/CanonicalMetadata.php` (2)
-- `core/src/Panels/PanelSettings.php` (2)
 - `core/src/Panels/Internal/ClosureSignatureValidator.php` (0)
 - `core/src/Panels/Internal/LayerPrecedence.php` (0)
-- `core/src/Panels/Internal/PanelFingerprint.php` (0)
 - `core/src/Panels/Internal/PluginRegistrar.php` (0)
 - `core/src/Panels/Internal/ScopeDeclarationCompiler.php` (0)
 - `core/src/Laravel/Internal/Console/GrantCommandSupport.php` (15)
@@ -147,11 +150,9 @@ Paths are relative to `packages/`. The order of QUEUED is the order of work; the
 - `core/src/Laravel/Registrars/AzGuardExtensionRegistrar.php` (1)
 - `core/src/Laravel/Registrars/AzGuardLaravelRegistrar.php` (1)
 - `core/src/Laravel/Http/DecisionResponder.php` (0)
-- `core/src/Concerns/Subjects/SubjectAccess.php` (7)
 - `core/src/Concerns/Internal/ScopedPanelAccess.php` (1)
 - `core/src/Concerns/Subjects/SubjectPanels.php` (1)
 - `core/src/Concerns/Subjects/HasAzGuard.php` (0)
-- `core/src/AzGuard.php` (13)
 - `core/src/Policies/PolicyBinding.php` (10)
 - `core/src/Policies/Internal/PolicyAttributeReader.php` (3)
 - `core/src/Policies/Internal/NativeGateBinding.php` (2)
