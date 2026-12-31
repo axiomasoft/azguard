@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace AzGuard\Changes\Internal;
 
+use AzGuard\Authorization\Internal\ModelSubjectResolver;
 use AzGuard\Kernel\Identity\ActorRef;
 use AzGuard\Panels\Panel;
+use AzGuard\Support\ModelKey;
 use Closure;
 use Fiber;
 use Illuminate\Contracts\Auth\Factory as AuthFactory;
@@ -25,10 +27,10 @@ use WeakMap;
 #[Internal]
 final class ActingActor
 {
-    /** @var list<array{actor: ?ActorRef}> */
+    /** @var list<array{actor: ?ActorRef, model: ?Model}> */
     private array $stack = [];
 
-    /** @var WeakMap<object, list<array{actor: ?ActorRef}>> */
+    /** @var WeakMap<object, list<array{actor: ?ActorRef, model: ?Model}>> */
     private WeakMap $fibers;
 
     public function __construct(private readonly Container $container)
@@ -40,12 +42,13 @@ final class ActingActor
      * @template T
      *
      * @param  Closure(): T  $work
+     * @param  ?Model  $model  the model `$actor` was taken from, so a panel with its own subject identity names it that way
      * @return T
      */
-    public function run(?ActorRef $actor, Closure $work): mixed
+    public function run(?ActorRef $actor, Closure $work, ?Model $model = null): mixed
     {
         $stack = $this->frames();
-        $this->store([...$stack, ['actor' => $actor]]);
+        $this->store([...$stack, ['actor' => $actor, 'model' => $model]]);
 
         try {
             return $work();
@@ -65,7 +68,9 @@ final class ActingActor
         $frames = $this->frames();
 
         if ($frames !== []) {
-            return [$frames[count($frames) - 1]['actor'], null];
+            ['actor' => $actor, 'model' => $model] = $frames[count($frames) - 1];
+
+            return [$model !== null && $panel->accepts($model) ? $this->identity($panel, $model) : $actor, null];
         }
 
         if ($this->container->bound('auth')) {
@@ -74,7 +79,7 @@ final class ActingActor
                 $user = $auth->guard($guard)->user();
 
                 if ($user instanceof Model && $panel->accepts($user) && (is_int($user->getKey()) || is_string($user->getKey()))) {
-                    return [ActorRef::of($user->getMorphClass(), $user->getKey()), $user];
+                    return [$this->identity($panel, $user), $user];
                 }
             }
         }
@@ -86,7 +91,18 @@ final class ActingActor
         return [null, null];
     }
 
-    /** @return list<array{actor: ?ActorRef}> */
+    /** The subject identity the panel gives the model: its own resolver decides, as for a check of the same user. */
+    private function identity(Panel $panel, Model $model): ActorRef
+    {
+        if ($panel->subjectResolver() === null) {
+            return ActorRef::of($model->getMorphClass(), ModelKey::of($model));
+        }
+        $subject = $this->container->make(ModelSubjectResolver::class)->resolveSubject($panel, $model);
+
+        return ActorRef::of($subject->type(), $subject->id());
+    }
+
+    /** @return list<array{actor: ?ActorRef, model: ?Model}> */
     private function frames(): array
     {
         $fiber = Fiber::getCurrent();
@@ -94,7 +110,7 @@ final class ActingActor
         return $fiber === null ? $this->stack : ($this->fibers[$fiber] ?? []);
     }
 
-    /** @param list<array{actor: ?ActorRef}> $frames */
+    /** @param list<array{actor: ?ActorRef, model: ?Model}> $frames */
     private function store(array $frames): void
     {
         $fiber = Fiber::getCurrent();
