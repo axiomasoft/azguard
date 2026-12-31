@@ -6,18 +6,29 @@ use AzGuard\Changes\Change;
 use AzGuard\Changes\ChangeResult;
 use AzGuard\Changes\ChangeStatus;
 use AzGuard\Changes\GrantDetails;
+use AzGuard\Changes\Internal\ActingActor;
 use AzGuard\Changes\PreventPrivilegeEscalation;
 use AzGuard\Contracts\Subjects\SubjectResolver;
 use AzGuard\Exceptions\Changes\ChangeCancelledException;
 use AzGuard\Facades\AzGuard;
 use AzGuard\Kernel\Identity\ActorRef;
+use AzGuard\Kernel\Identity\AssignmentScopeRef;
+use AzGuard\Kernel\Identity\RoleKey;
 use AzGuard\Kernel\Identity\SubjectRef;
+use AzGuard\Kernel\Identity\TenantRef;
+use AzGuard\Panels\Internal\PanelRegistry;
 use AzGuard\Panels\PanelBuilder;
+use AzGuard\Panels\PanelProvider;
+use AzGuard\Roles\BaseRole;
+use AzGuard\Sources\Database\DatabaseSource;
 use AzGuard\Tests\Fixtures\Changes\ChangeWorld as W;
 use AzGuard\Tests\Fixtures\Changes\FixedGuard;
 use AzGuard\Tests\Fixtures\Crm\CrmWorld;
+use AzGuard\Tests\Fixtures\Crm\Models\Organization;
 use AzGuard\Tests\Fixtures\Crm\Models\User;
 use Carbon\CarbonImmutable;
+use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
 
@@ -188,3 +199,241 @@ it('resolves the guard-authenticated actor model through the panel subject resol
         FixedGuard::$user = null;
     }
 });
+
+/**
+ * Runs a callback with `app()->runningInConsole()` forced to the given value.
+ *
+ * @template T
+ *
+ * @param  Closure(): T  $callback
+ * @return T
+ */
+function withRunningInConsole(bool $running, Closure $callback): mixed
+{
+    $app = app();
+    $property = new ReflectionProperty($app, 'isRunningInConsole');
+    $previous = $property->getValue($app);
+    $property->setValue($app, $running);
+
+    try {
+        return $callback();
+    } finally {
+        $property->setValue($app, $previous);
+    }
+}
+
+it('blocks an authenticated user not accepted by the panel from bypassing escalation checks', function (bool $inConsole): void {
+    FixedGuard::$user = null;
+    Auth::extend('crm-fixed-unaccepted', static fn (): FixedGuard => new FixedGuard);
+    config(['auth.guards.web' => ['driver' => 'crm-fixed-unaccepted']]);
+    Auth::forgetGuards();
+
+    $panel = W::panel([PreventPrivilegeEscalation::class]);
+    $until = CarbonImmutable::now('UTC')->addDay()->startOfSecond();
+    $existing = W::grant($panel, 'tenant-admin', 1, 1, until: $until->toDateTimeImmutable(), actor: ActorRef::system('seeder'));
+    $grantId = $existing->record?->id ?? '';
+    $version = W::version();
+
+    try {
+        FixedGuard::$user = Organization::query()->findOrFail(1);
+
+        withRunningInConsole($inConsole, function () use ($panel, $grantId, $until, $version): void {
+            expect(fn () => W::grant($panel, 'tenant-admin', 1, 1))
+                ->toThrow(ChangeCancelledException::class, 'not an accepted subject')
+                ->and(fn () => W::pipeline()->update($panel, W::tenant(1), 'manual', $grantId,
+                    new GrantDetails(until: $until->addDay()->toDateTimeImmutable())))
+                ->toThrow(ChangeCancelledException::class, 'not an accepted subject')
+                ->and(W::version())->toBe($version);
+        });
+    } finally {
+        FixedGuard::$user = null;
+    }
+})->with(['web request' => false, 'console flag set' => true]);
+
+it('blocks a non-Model authenticatable or a user rejected by subjectResolver', function (string $case): void {
+    $guard = new class implements Guard
+    {
+        public static Model|Authenticatable|null $user = null;
+
+        public function check(): bool
+        {
+            return self::$user !== null;
+        }
+
+        public function guest(): bool
+        {
+            return self::$user === null;
+        }
+
+        /** @return mixed */
+        public function user()
+        {
+            return self::$user;
+        }
+
+        public function id(): mixed
+        {
+            return self::$user?->getAuthIdentifier();
+        }
+
+        /** @param array<string, mixed> $credentials */
+        public function validate(array $credentials = []): bool
+        {
+            return false;
+        }
+
+        public function hasUser(): bool
+        {
+            return self::$user !== null;
+        }
+
+        public function setUser(Authenticatable $user): static
+        {
+            return $this;
+        }
+    };
+    $guard::$user = null;
+    Auth::extend('crm-any-auth', static fn (): Guard => $guard);
+    config(['auth.guards.web' => ['driver' => 'crm-any-auth']]);
+    Auth::forgetGuards();
+
+    $panel = W::panel([PreventPrivilegeEscalation::class], $case === 'rejected-resolver'
+        ? static function (PanelBuilder $panel): void {
+            $panel->subjectResolver(new class implements SubjectResolver
+            {
+                public function resolve(mixed $value): SubjectRef
+                {
+                    if ($value instanceof SubjectRef) {
+                        return $value;
+                    }
+
+                    throw new RuntimeException('Rejected by resolver.');
+                }
+
+                public function model(SubjectRef $reference): ?Model
+                {
+                    return User::query()->find($reference->id());
+                }
+            });
+        }
+        : null);
+
+    $nonModel = new class implements Authenticatable
+    {
+        public function getAuthIdentifierName(): string
+        {
+            return 'id';
+        }
+
+        public function getAuthIdentifier(): int
+        {
+            return 99;
+        }
+
+        public function getAuthPasswordName(): string
+        {
+            return 'password';
+        }
+
+        public function getAuthPassword(): string
+        {
+            return '';
+        }
+
+        public function getRememberToken(): ?string
+        {
+            return null;
+        }
+
+        public function setRememberToken($value): void {}
+
+        public function getRememberTokenName(): string
+        {
+            return '';
+        }
+    };
+
+    try {
+        $guard::$user = $case === 'non-model' ? $nonModel : User::query()->findOrFail(1);
+
+        withRunningInConsole(false, function () use ($panel): void {
+            expect(fn () => W::grant($panel, 'tenant-admin', 1, 1))
+                ->toThrow(ChangeCancelledException::class, 'not an accepted subject');
+        });
+    } finally {
+        $guard::$user = null;
+    }
+})->with(['non-model', 'rejected-resolver']);
+
+it('blocks an unaccepted authenticated user on the default guard when the panel declares no guard', function (): void {
+    FixedGuard::$user = null;
+    Auth::extend('crm-fixed-default', static fn (): FixedGuard => new FixedGuard);
+    config(['auth.guards.web' => ['driver' => 'crm-fixed-default'], 'auth.defaults.guard' => 'web']);
+    Auth::forgetGuards();
+
+    $registry = new PanelRegistry(app());
+    $registry->register(GuardlessEscalationPanel::class);
+    $registry->freeze();
+    app()->instance(PanelRegistry::class, $registry);
+    app()->forgetScopedInstances();
+    $panel = $registry->get('guardless');
+
+    try {
+        FixedGuard::$user = Organization::query()->findOrFail(1);
+
+        withRunningInConsole(false, function () use ($panel): void {
+            expect(fn () => W::pipeline()->grant($panel, TenantRef::global(), W::user(1), RoleKey::of('guardless', 'guardless-admin'), AssignmentScopeRef::global()))
+                ->toThrow(ChangeCancelledException::class, 'not an accepted subject');
+        });
+    } finally {
+        FixedGuard::$user = null;
+    }
+});
+
+it('keeps console, queue, explicit system actor, and explicit null actor working when no user is authenticated', function (): void {
+    FixedGuard::$user = null;
+    Auth::extend('crm-fixed-guest', static fn (): FixedGuard => new FixedGuard);
+    config(['auth.guards.web' => ['driver' => 'crm-fixed-guest']]);
+    Auth::forgetGuards();
+
+    $panel = W::panel([PreventPrivilegeEscalation::class]);
+
+    expect(W::grant($panel, 'tenant-admin', 1, 1)->status)->toBe(ChangeStatus::Applied)
+        ->and(withRunningInConsole(false, static fn () => W::grant($panel, 'tenant-admin', 1, 1))->status)->toBe(ChangeStatus::Unchanged)
+        ->and(AzGuard::actingAs('seeder', static fn () => W::grant($panel, 'tenant-admin', 3, 1))->status)->toBe(ChangeStatus::Unchanged)
+        ->and(app(ActingActor::class)->run(null, static fn () => W::grant($panel, 'tenant-admin', 2, 2))->status)->toBe(ChangeStatus::Applied);
+});
+
+final class GuardlessAdminRole extends BaseRole
+{
+    public function key(): string
+    {
+        return 'guardless-admin';
+    }
+
+    public function superAdmin(): bool
+    {
+        return true;
+    }
+
+    public function permissions(): array
+    {
+        return [];
+    }
+}
+
+final class GuardlessEscalationPanel extends PanelProvider
+{
+    public static function getId(): string
+    {
+        return 'guardless';
+    }
+
+    public function panel(PanelBuilder $panel): PanelBuilder
+    {
+        return $panel->for(User::class)
+            ->roles([GuardlessAdminRole::class])
+            ->permissions([DatabaseSource::make()])
+            ->changing([PreventPrivilegeEscalation::class]);
+    }
+}
