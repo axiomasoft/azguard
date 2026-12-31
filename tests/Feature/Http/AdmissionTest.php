@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use AzGuard\Authorization\Internal\Authorizer;
 use AzGuard\Contracts\Authorization\EvaluationContext;
+use AzGuard\Contracts\Subjects\SubjectResolver;
 use AzGuard\Kernel\Decision\AccessRequest;
 use AzGuard\Kernel\Decision\BeforeResult;
 use AzGuard\Kernel\Identity\PermissionKey;
@@ -22,6 +23,7 @@ use AzGuard\Tests\Fixtures\Http\EntryPermission;
 use AzGuard\Tests\Fixtures\Http\HttpMemberRole;
 use AzGuard\Tests\Fixtures\Http\HttpWorld;
 use AzGuard\Tests\Fixtures\Http\TraceMiddleware;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Route;
@@ -108,6 +110,36 @@ it('refuses a role holder who is not a member of the tenant', function (): void 
     HttpWorld::member(4);
     HttpWorld::actingAs(4);
     $this->getJson('/crm', ['X-Tenant' => '1'])->assertOk();
+});
+
+it('admits the identity the subject resolver of the panel maps the user to, never the raw model identity', function (): void {
+    // User 1 holds a stored role and user 4 holds none; the resolver swaps the two identities.
+    $resolver = new class implements SubjectResolver
+    {
+        public function resolve(mixed $value): SubjectRef
+        {
+            return $value instanceof User && in_array($value->getKey(), [1, 4], true)
+                ? SubjectRef::of('crm.user', $value->getKey() === 1 ? 4 : 1)
+                : throw new InvalidArgumentException('Unsupported principal.');
+        }
+
+        public function model(SubjectRef $reference): ?Model
+        {
+            return User::query()->find($reference->id());
+        }
+    };
+    HttpWorld::panel(static fn (PanelBuilder $panel) => $panel->subjectResolver($resolver));
+    HttpWorld::member(4);
+
+    HttpWorld::actingAs(1);
+    $this->getJson('/crm', ['X-Tenant' => '1'])->assertForbidden();
+
+    HttpWorld::actingAs(4);
+    $this->getJson('/crm', ['X-Tenant' => '1'])->assertOk();
+
+    // A principal the resolver refuses is not admitted.
+    HttpWorld::actingAs(2);
+    $this->getJson('/crm', ['X-Tenant' => '1'])->assertForbidden();
 });
 
 it('refuses a model the panel does not accept and sends a guest to authentication', function (): void {
