@@ -62,7 +62,7 @@ final readonly class GateBridge
 
             // A guest is an ordinary denial, not an evaluation error: any anonymous request could flood the log.
             if ($user === null) {
-                return Response::deny(code: 'gate_error');
+                return Response::deny(code: 'unauthenticated');
             }
 
             if ($subject === null) {

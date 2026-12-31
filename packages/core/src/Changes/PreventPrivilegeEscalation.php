@@ -120,8 +120,9 @@ final readonly class PreventPrivilegeEscalation implements ChangePipe
                 continue;
             }
 
-            if ($change->permission !== null && $catalog->isDynamic()) {
-                $change->cancel('Non-super-admin actors cannot grant wildcard permission "'.$pattern.'" in dynamic panel "'.$panel->id().'".');
+            if ($catalog->isDynamic()) {
+                $target = $change->role !== null ? 'role "'.$change->role->key().'" with wildcard pattern' : 'wildcard permission';
+                $change->cancel('Non-super-admin actors cannot grant '.$target.' "'.$pattern.'" in dynamic panel "'.$panel->id().'".');
             }
 
             $matched = false;

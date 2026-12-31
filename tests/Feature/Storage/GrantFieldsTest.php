@@ -15,9 +15,11 @@ use AzGuard\Storage\Internal\StorageRegistry;
 use AzGuard\Storage\Models\PermissionGrant;
 use AzGuard\Storage\Schema\StorageSchema;
 use AzGuard\Tests\Fixtures\Storage\AdminRoleGrant;
+use AzGuard\Tests\Fixtures\Storage\Department;
 use AzGuard\Tests\Fixtures\Storage\SchemaAssertions;
 use AzGuard\Tests\Fixtures\Storage\Weekday;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
 
 beforeEach(function (): void {
@@ -103,4 +105,77 @@ it('parses default models without coupling configuration to storage inheritance'
     expect(AzGuardConfig::fromRepository(config())->defaultModels()['role_grant'])->toBe(AdminRoleGrant::class);
     config()->set('azguard.defaults.models.role_grant', 'MissingModel');
     expect(fn () => AzGuardConfig::fromRepository(config()))->toThrow(InvalidConfigurationException::class);
+});
+
+it('validates model grant fields with exact ModelKey matching without driver coercion', function (): void {
+    $fields = GrantFields::for($this->storage, FieldTarget::RoleGrant, AdminRoleGrant::class);
+    expect($fields->validate(['department_id' => 7])['department_id'])->toBe(7)
+        ->and($fields->validate(['department_id' => '7'])['department_id'])->toBe('7');
+
+    foreach (['7abc', '07', ' 7', 8, 7.0, true, ['7']] as $bad) {
+        expect(fn () => $fields->validate(['department_id' => $bad]))->toThrow(InvalidChangeFieldsException::class);
+    }
+
+    $optional = GrantFields::for($this->storage, FieldTarget::PermissionGrant, PermissionGrant::class, [
+        Field::model('department_id', Department::class)->inMeta(),
+    ]);
+    expect($optional->validate(['department_id' => null]))->toBe(['department_id' => null]);
+
+    $schema = $this->storage->connection()->getSchemaBuilder();
+    $schema->dropIfExists('string_key_tags');
+    $schema->create('string_key_tags', function (Blueprint $table): void {
+        $table->string('id')->primary();
+    });
+    $this->storage->connection()->table('string_key_tags')->insert(['id' => 'abc']);
+
+    try {
+        $stringModel = new class extends Model
+        {
+            protected $table = 'string_key_tags';
+
+            protected $keyType = 'string';
+
+            public $incrementing = false;
+
+            public $timestamps = false;
+        };
+        $stringFields = GrantFields::for($this->storage, FieldTarget::PermissionGrant, PermissionGrant::class, [
+            Field::model('tag_id', $stringModel::class)->inMeta(),
+        ]);
+
+        expect($stringFields->validate(['tag_id' => 'abc']))->toBe(['tag_id' => 'abc'])
+            ->and(fn () => $stringFields->validate(['tag_id' => 'ABC']))->toThrow(InvalidChangeFieldsException::class);
+    } finally {
+        $schema->dropIfExists('string_key_tags');
+    }
+});
+
+it('canonicalizes decisionValues consistently with stored', function (): void {
+    $fields = GrantFields::for($this->storage, FieldTarget::RoleGrant, AdminRoleGrant::class, [
+        Field::int('floor'),
+        Field::bool('enabled'),
+        Field::date('starts'),
+    ], ['department_id', 'floor', 'enabled', 'starts', 'weekdays']);
+
+    $model = $this->storage->model('role_grant', AdminRoleGrant::class);
+    $model->setRawAttributes([
+        'department_id' => '7',
+        'floor' => '42',
+        'enabled' => '1',
+        'starts' => '2026-10-01 09:00:00',
+        'meta' => json_encode(['weekdays' => [1, 5]]),
+    ], true);
+
+    $expected = [
+        'department_id' => 7,
+        'floor' => 42,
+        'enabled' => true,
+        'starts' => '2026-10-01T09:00:00+00:00',
+        'weekdays' => [1, 5],
+    ];
+    $sorted = $expected;
+    ksort($sorted, SORT_STRING);
+
+    expect($fields->decisionValues($model))->toBe($expected)
+        ->and($fields->stored($model))->toBe($sorted);
 });

@@ -23,7 +23,9 @@ use AzGuard\Roles\BaseRole;
 use AzGuard\Sources\Database\DatabaseSource;
 use AzGuard\Tests\Fixtures\Changes\ChangeWorld as W;
 use AzGuard\Tests\Fixtures\Changes\FixedGuard;
+use AzGuard\Tests\Fixtures\Changes\Roles\RootRole;
 use AzGuard\Tests\Fixtures\Crm\CrmWorld;
+use AzGuard\Tests\Fixtures\Crm\Guards\Crm\Scopes\ProjectScope;
 use AzGuard\Tests\Fixtures\Crm\Models\Organization;
 use AzGuard\Tests\Fixtures\Crm\Models\User;
 use Carbon\CarbonImmutable;
@@ -75,6 +77,31 @@ it('blocks non-super-admin actors from granting wildcard permissions in a dynami
     expect(fn () => W::pipeline()->grant($panel, W::tenant(1), W::user(2), W::permission('clients.*'), W::project(1), actor: ActorRef::of('crm.user', 1)))
         ->toThrow(ChangeCancelledException::class, 'dynamic panel')
         ->and(W::version())->toBe($version);
+});
+
+it('blocks non-super-admin actors from granting a role with wildcard patterns in a dynamic panel', function (): void {
+    $dynamicPanel = CrmWorld::compile(static function (PanelBuilder $panel): void {
+        $panel->roles([RootRole::class, DynamicWildcardRole::class])
+            ->changing([PreventPrivilegeEscalation::class]);
+    }, [CrmWorld::database()->dynamicPermissions()]);
+    $version = W::version();
+
+    // User 1 holds seller (all current static clients.* permissions) on project 1, not super-admin.
+    expect(fn () => W::grant($dynamicPanel, 'clients-wildcard', 2, 1, actor: ActorRef::of('crm.user', 1)))
+        ->toThrow(ChangeCancelledException::class, 'dynamic panel')
+        ->and(W::version())->toBe($version);
+
+    // Super-admin (user 3) can grant the wildcard role on a dynamic panel.
+    expect(W::grant($dynamicPanel, 'clients-wildcard', 2, 1, actor: ActorRef::of('crm.user', 3))->status)
+        ->toBe(ChangeStatus::Applied);
+
+    // Non-super-admin can still grant a wildcard role on a static panel when holding all matching permissions.
+    $staticPanel = CrmWorld::compile(static function (PanelBuilder $panel): void {
+        $panel->roles([RootRole::class, DynamicWildcardRole::class])
+            ->changing([PreventPrivilegeEscalation::class]);
+    });
+    expect(W::grant($staticPanel, 'clients-wildcard', 1, 1, actor: ActorRef::of('crm.user', 3))->status)->toBe(ChangeStatus::Applied);
+    expect(W::grant($staticPanel, 'clients-wildcard', 2, 1, actor: ActorRef::of('crm.user', 1))->status)->toBe(ChangeStatus::Unchanged);
 });
 
 it('allows non-super-admin actors to grant roles and permissions they already hold in the same scope', function (): void {
@@ -403,6 +430,24 @@ it('keeps console, queue, explicit system actor, and explicit null actor working
         ->and(AzGuard::actingAs('seeder', static fn () => W::grant($panel, 'tenant-admin', 3, 1))->status)->toBe(ChangeStatus::Unchanged)
         ->and(app(ActingActor::class)->run(null, static fn () => W::grant($panel, 'tenant-admin', 2, 2))->status)->toBe(ChangeStatus::Applied);
 });
+
+final class DynamicWildcardRole extends BaseRole
+{
+    public function key(): string
+    {
+        return 'clients-wildcard';
+    }
+
+    public function permissions(): array
+    {
+        return ['clients.*'];
+    }
+
+    public function scopes(): array
+    {
+        return [ProjectScope::make()];
+    }
+}
 
 final class GuardlessAdminRole extends BaseRole
 {

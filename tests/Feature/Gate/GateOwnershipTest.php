@@ -23,6 +23,7 @@ use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Log;
 
 beforeEach(fn () => GateWorld::seed());
 afterEach(function (): void {
@@ -71,8 +72,13 @@ it('uses the model ability index including class arguments and denies ambiguous 
 
 it('denies explicit owned names for guests and unacceptable subject types while foreign abilities abstain', function (): void {
     GateWorld::compile(new GeneratedSource(direct: [AuthorizationWorld::grant()]));
-    expect(app(GateBridge::class)(null, 'admin:orders.view'))->not->toBeNull()
+    Log::spy();
+    $guest = app(GateBridge::class)(null, 'admin:orders.view');
+    expect($guest)->not->toBeNull()
+        ->and($guest->denied())->toBeTrue()
+        ->and($guest->code())->toBe('unauthenticated')
         ->and(app(GateBridge::class)(null, 'native.word'))->toBeNull();
+    Log::shouldNotHaveReceived('warning');
     $outsider = new GateRecord;
     $outsider->setAttribute('id', 1);
     expect(app(GateBridge::class)($outsider, 'admin:orders.view')->denied())->toBeTrue()
