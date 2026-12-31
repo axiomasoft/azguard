@@ -10096,6 +10096,55 @@
             ]
         },
         {
+            "name": "AzGuard\\Contracts\\Tenancy\\BatchesTenantMembership",
+            "publication": "spi-implement",
+            "since": "1.0",
+            "kind": "interface",
+            "final": false,
+            "abstract": false,
+            "readonly": false,
+            "parent": null,
+            "interfaces": [
+                "AzGuard\\Contracts\\Tenancy\\TenantMembership"
+            ],
+            "namedArguments": true,
+            "contracts": [],
+            "constants": [],
+            "properties": [],
+            "methods": [
+                {
+                    "name": "members",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "subjects",
+                            "type": "array",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        },
+                        {
+                            "name": "tenant",
+                            "type": "AzGuard\\Kernel\\Identity\\TenantRef",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "array",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": [
+                        "@param list<SubjectRef> $subjects",
+                        "@return array<string, bool>"
+                    ]
+                }
+            ]
+        },
+        {
             "name": "AzGuard\\Contracts\\Tenancy\\HostTenantResolver",
             "publication": "spi-implement",
             "since": "1.0",
@@ -27085,6 +27134,7 @@
             "readonly": false,
             "parent": null,
             "interfaces": [
+                "AzGuard\\Contracts\\Sources\\BatchesRoleGrants",
                 "AzGuard\\Contracts\\Sources\\DescribesSchema",
                 "AzGuard\\Contracts\\Sources\\FiltersQueries",
                 "AzGuard\\Contracts\\Sources\\PanelAwareSource",
@@ -27286,6 +27336,44 @@
                     "contracts": [
                         "@param list<AccessScope> $scopes",
                         "@return list<RoleContribution>"
+                    ]
+                },
+                {
+                    "name": "roleGrantsMany",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "subjects",
+                            "type": "array",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        },
+                        {
+                            "name": "scopes",
+                            "type": "array",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        },
+                        {
+                            "name": "context",
+                            "type": "AzGuard\\Contracts\\Authorization\\EvaluationContext",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "array",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": [
+                        "@param list<SubjectRef> $subjects",
+                        "@param list<AccessScope> $scopes",
+                        "@return array<string, list<RoleContribution>>"
                     ]
                 },
                 {

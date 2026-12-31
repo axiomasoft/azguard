@@ -529,6 +529,55 @@
             ]
         },
         {
+            "name": "AzGuard\\Scopes\\Contracts\\BatchesAssignmentScopeMembership",
+            "publication": "spi-implement",
+            "since": "1.0",
+            "kind": "interface",
+            "final": false,
+            "abstract": false,
+            "readonly": false,
+            "parent": null,
+            "interfaces": [
+                "AzGuard\\Scopes\\Contracts\\AssignmentScopeMembership"
+            ],
+            "namedArguments": true,
+            "contracts": [],
+            "constants": [],
+            "properties": [],
+            "methods": [
+                {
+                    "name": "members",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "subject",
+                            "type": "AzGuard\\Kernel\\Identity\\SubjectRef",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        },
+                        {
+                            "name": "contexts",
+                            "type": "array",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "array",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": [
+                        "@param list<AssignmentScopeRef> $contexts",
+                        "@return array<string, bool>"
+                    ]
+                }
+            ]
+        },
+        {
             "name": "AzGuard\\Scopes\\Contracts\\ConfigurableAssignmentScopeDefinition",
             "publication": "spi-implement",
             "since": "1.0",

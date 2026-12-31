@@ -267,3 +267,19 @@ it('narrows pruning to one tenant with --panel and --tenant while preserving oth
         ->and(Artisan::output())->toContain('Panel crm: 1 journal row(s)')
         ->and(CrmWorld::storage()->table('audit_log')->pluck('tenant_key')->all())->toBe(['crm.organization:2']);
 });
+
+it('prunes rows sharing identical occurred_at across batches using the time index without a temp sort', function (): void {
+    auditPruneRows(JournalPruner::BATCH + 5);
+    $plan = [];
+    $connection = CrmWorld::storage()->connection();
+    $connection->listen(static function (QueryExecuted $query) use ($connection, &$plan): void {
+        if ($plan === [] && str_starts_with(strtolower($query->sql), 'select') && str_contains($query->sql, 'order by')) {
+            $plan = array_map(static fn (object $row): string => (string) ($row->detail ?? ''), $connection->select('EXPLAIN QUERY PLAN '.$query->sql, $query->bindings));
+        }
+    });
+
+    expect(JournalPruner::prune('crm', AzGuard::storage(), new DateTimeImmutable('2026-10-01T00:00:00Z')))->toBe(JournalPruner::BATCH + 5)
+        ->and($plan)->not->toBe([])
+        ->and(implode(' ', $plan))->toContain('al_time')
+        ->and(implode(' ', $plan))->not->toContain('TEMP B-TREE');
+});

@@ -10,9 +10,11 @@ use AzGuard\Directories\Internal\DirectoryResolver;
 use AzGuard\Exceptions\Definitions\DefinitionException;
 use AzGuard\Exceptions\Definitions\DirectoryScanLimitException;
 use AzGuard\Kernel\Identity\AssignmentScopeRef;
+use AzGuard\Kernel\Identity\SubjectRef;
 use AzGuard\Kernel\Identity\TenantRef;
 use AzGuard\Panels\Panel;
 use AzGuard\Panels\PanelBuilder;
+use AzGuard\Scopes\Contracts\BatchesAssignmentScopeMembership;
 use AzGuard\Scopes\Internal\QueryScopeDirectory;
 use AzGuard\Scopes\Internal\ScopeEvaluator;
 use AzGuard\Scopes\ModelAssignmentScopeDefinition;
@@ -264,4 +266,37 @@ it('rejects search columns ending with a newline', function (): void {
     $scopeSearch = new ReflectionMethod(QueryScopeDirectory::class, 'searchColumns');
 
     expect(fn () => $scopeSearch->invoke(null, $newlineModel))->toThrow(DefinitionException::class);
+});
+
+it('uses BatchesAssignmentScopeMembership once per chunk when checking scope membership', function (): void {
+    $batchCalls = [];
+    $singleCalls = 0;
+    $membership = new class($batchCalls, $singleCalls) implements BatchesAssignmentScopeMembership
+    {
+        /** @param list<list<string>> $batchCalls */
+        public function __construct(public array &$batchCalls, public int &$singleCalls) {}
+
+        public function isMember(SubjectRef $subject, AssignmentScopeRef $context): bool
+        {
+            $this->singleCalls++;
+
+            return false;
+        }
+
+        public function members(SubjectRef $subject, array $contexts): array
+        {
+            $this->batchCalls[] = array_map(static fn (AssignmentScopeRef $c): string => $c->id() ?? '', $contexts);
+
+            return [
+                'crm.project:1' => true,
+                'crm.project:5' => true,
+            ];
+        }
+    };
+
+    $panel = World::compile(fn (PanelBuilder $p) => $p->options(new ScopesOptions(membership: $membership)));
+
+    expect(ids(projects($panel, target: 1, role: AnalystRole::class)))->toBe(['1', '5'])
+        ->and($batchCalls)->toBe([['1', '2', '5']])
+        ->and($singleCalls)->toBe(0);
 });

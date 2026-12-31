@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use AzGuard\Context\AssignmentScopePhase;
+use AzGuard\Contracts\Tenancy\BatchesTenantMembership;
 use AzGuard\Contracts\Tenancy\TenantMembership;
 use AzGuard\Directories\Internal\DirectoryResolver;
 use AzGuard\Directories\Internal\ModelLookup;
@@ -249,4 +250,53 @@ it('paginates across non-member rows to fill the requested limit while honoring 
 
     expect($bounded->search('', $lookupTenantA, 2))->toBe([])
         ->and($checked)->toBe(['1', '2', '3', '4']);
+});
+
+it('uses BatchesTenantMembership once per chunk with strict boolean checks', function (): void {
+    Person::query()->delete();
+    for ($id = 1; $id <= 5; $id++) {
+        Person::query()->insert(['id' => $id, 'name' => 'Person '.$id, 'email' => 'p'.$id.'@example.test']);
+    }
+
+    $batchCalls = [];
+    $singleCalls = 0;
+    $membership = new class($batchCalls, $singleCalls) implements BatchesTenantMembership
+    {
+        /** @param list<list<string>> $batchCalls */
+        public function __construct(public array &$batchCalls, public int &$singleCalls) {}
+
+        public function isMember(SubjectRef $subject, TenantRef $tenant): bool
+        {
+            $this->singleCalls++;
+
+            return false;
+        }
+
+        public function members(array $subjects, TenantRef $tenant): array
+        {
+            $ids = array_map(static fn (SubjectRef $s): string => $s->id(), $subjects);
+            $this->batchCalls[] = $ids;
+
+            return [
+                'dir.person:1' => false,
+                'dir.person:2' => true,
+                // Non-boolean truthy value must not pass strict === true check.
+                'dir.person:3' => 1,
+                'dir.person:4' => true,
+                'dir.person:5' => true,
+            ];
+        }
+    };
+
+    $panel = people(fn (PanelBuilder $p): PanelBuilder => $p->tenants(
+        TenantPolicy::required(Organization::class)->requireMembership($membership),
+    ));
+    $lookup = Lookups::make($panel, tenant: 1, target: null);
+    $directory = new ModelSubjectDirectory([Person::class], app(), chunk: 3, maxScan: 10);
+
+    $results = $directory->search('', $lookup, 2);
+
+    expect(array_map(fn ($o) => $o->subject->id(), $results))->toBe(['2', '4'])
+        ->and($batchCalls)->toBe([['1', '2', '3'], ['4', '5']])
+        ->and($singleCalls)->toBe(0);
 });

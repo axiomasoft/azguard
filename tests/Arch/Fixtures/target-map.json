@@ -11876,6 +11876,38 @@
             "phase": "\u2014",
             "reason": "PDO-scoped WeakMap cache of table column types for PredicateCompiler",
             "used_by": null
+        },
+        {
+            "current": null,
+            "current_path": null,
+            "kind": "interface",
+            "lines": 27,
+            "current_marker": null,
+            "owner": "core",
+            "target": "AzGuard\\Contracts\\Tenancy\\BatchesTenantMembership",
+            "target_path": "packages/core/src/Contracts/Tenancy/BatchesTenantMembership.php",
+            "marker": "Spi(Implement)",
+            "enum": null,
+            "action": "new",
+            "phase": "\u2014",
+            "reason": "opt-in batched tenant membership SPI for directory candidate scanning",
+            "used_by": null
+        },
+        {
+            "current": null,
+            "current_path": null,
+            "kind": "interface",
+            "lines": 27,
+            "current_marker": null,
+            "owner": "scopes",
+            "target": "AzGuard\\Scopes\\Contracts\\BatchesAssignmentScopeMembership",
+            "target_path": "packages/scopes/src/Contracts/BatchesAssignmentScopeMembership.php",
+            "marker": "Spi(Implement)",
+            "enum": null,
+            "action": "new",
+            "phase": "\u2014",
+            "reason": "opt-in batched assignment-scope membership SPI for directory candidate scanning",
+            "used_by": null
         }
     ]
 }

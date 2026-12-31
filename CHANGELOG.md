@@ -6,6 +6,10 @@ version) are documented here. Format: [Keep a Changelog](https://keepachangelog.
 
 ## [Unreleased]
 
+- Implemented `BatchesRoleGrants` on `RelationSource` to load role grants across multiple subjects and scopes in one batched read.
+- Grouped compatible `Access`-phase checks in `ScopeEligibility::allowsMany()` so each access adapter receives one batched call per runtime group.
+- Added optional `BatchesTenantMembership` and `BatchesAssignmentScopeMembership` SPI contracts and wired per-chunk batching into `ModelSubjectDirectory::search()` and `QueryScopeDirectory::members()`.
+- Ordered `JournalPruner::batch()` queries by `occurred_at, id` to align with the `al_time` index across SQLite, MySQL, and PostgreSQL.
 - Validated `model` grant fields strictly via `ModelKey::canHold()` and `ModelKey::find()` instead of `Rule::exists`, preventing database type and collation coercion on grant writes.
 - Canonicalized `GrantFields::decisionValues()` consistently with `GrantFields::stored()`.
 - Extended `PreventPrivilegeEscalation` to block non-super-admin actors from granting roles with wildcard permission patterns on dynamic panels.

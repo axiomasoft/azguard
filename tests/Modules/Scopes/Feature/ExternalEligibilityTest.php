@@ -4,18 +4,23 @@ declare(strict_types=1);
 
 use AzGuard\Context\AssignmentScopePhase;
 use AzGuard\Context\AssignmentScopeRuntime;
+use AzGuard\Contracts\Scopes\ResolvedAssignmentScope;
 use AzGuard\Kernel\Decision\DecisionReason;
 use AzGuard\Kernel\Decision\Grant;
 use AzGuard\Kernel\Identity\AccessScope;
 use AzGuard\Kernel\Identity\ActorRef;
 use AzGuard\Kernel\Identity\AssignmentScopeRef;
 use AzGuard\Kernel\Identity\PermissionPattern;
+use AzGuard\Kernel\Identity\SubjectRef;
 use AzGuard\Panels\PanelBuilder;
+use AzGuard\Scopes\Contracts\AssignmentScopeAccessAdapter;
+use AzGuard\Scopes\Internal\ScopeEligibility;
 use AzGuard\Scopes\ScopesPlugin;
 use AzGuard\Tests\Fixtures\Authorization\GeneratedSource;
 use AzGuard\Tests\Modules\Scopes\Fixtures\EligibilityExternalAdapter;
 use AzGuard\Tests\Modules\Scopes\Fixtures\ScopeWorld;
 use AzGuard\Tests\Modules\Scopes\Fixtures\StoreScope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
 
 afterEach(fn () => Relation::morphMap([], false));
@@ -99,4 +104,69 @@ it('skips external scope eligibility for contributions that do not cover the req
         ->and($batch->get(0)->allowed())->toBeTrue()
         ->and(array_map(static fn (AssignmentScopeRuntime $r): ?string => $r->grant instanceof Grant ? $r->grant->pattern->local() : null, $adapter->observed))
         ->toBe([null, 'orders.view', null, 'orders.view']);
+});
+
+it('groups compatible access checks into one adapter allowsMany call per runtime group', function (): void {
+    $calls = [];
+    $adapter = new class($calls) implements AssignmentScopeAccessAdapter
+    {
+        /** @param list<array{subject: string, grant: ?int, refs: list<string>}> $calls */
+        public function __construct(public array &$calls) {}
+
+        public function allows(AssignmentScopeRef $ref, AssignmentScopeRuntime $runtime): bool
+        {
+            throw new RuntimeException('allowsMany should be used');
+        }
+
+        public function allowsMany(array $refs, AssignmentScopeRuntime $runtime): array
+        {
+            $this->calls[] = [
+                'subject' => $runtime->subject->key(),
+                'grant' => $runtime->grant === null ? null : spl_object_id($runtime->grant),
+                'refs' => array_map(static fn (AssignmentScopeRef $r): string => $r->key(), $refs),
+            ];
+            $out = [];
+            foreach ($refs as $ref) {
+                $out[$ref->key()] = in_array($ref->id(), ['1', '3', '5'], true);
+            }
+
+            return $out;
+        }
+
+        public function constrain(Builder $contextQuery, AssignmentScopeRuntime $runtime): Builder
+        {
+            return $contextQuery;
+        }
+    };
+
+    $definition = new StoreScope;
+    [, $panel] = ScopeWorld::compile(new GeneratedSource, definition: $definition, configure: fn (PanelBuilder $p) => $p->plugins([ScopesPlugin::inherit($definition)->accessAdapter('store', $adapter)]));
+    $now = new DateTimeImmutable('2026-10-05T12:00:00Z');
+    $subject1 = SubjectRef::of('user', 1);
+    $subject2 = SubjectRef::of('user', 2);
+    $grantA = ScopeWorld::grant(ScopeWorld::scope(context: 1));
+    $grantB = ScopeWorld::grant(ScopeWorld::scope(context: 2));
+
+    $checks = [];
+    foreach ([1, 2, 3, 4, 5] as $id) {
+        $scope = ScopeWorld::scope(context: $id);
+        $runtime = new AssignmentScopeRuntime($panel, $scope, $subject1, null, null, null, null, null, $now, AssignmentScopePhase::Access);
+        $checks[] = [$runtime, new ResolvedAssignmentScope($scope->context, $scope->tenant)];
+    }
+    // Distinct subject stays in its own group.
+    $scope1 = ScopeWorld::scope(context: 1);
+    $checks[] = [new AssignmentScopeRuntime($panel, $scope1, $subject2, null, null, null, null, null, $now, AssignmentScopePhase::Access), new ResolvedAssignmentScope($scope1->context, $scope1->tenant)];
+    // Distinct grants stay in separate groups.
+    $checks[] = [new AssignmentScopeRuntime($panel, $scope1, $subject1, null, null, $grantA, null, null, $now, AssignmentScopePhase::Access), new ResolvedAssignmentScope($scope1->context, $scope1->tenant)];
+    $scope2 = ScopeWorld::scope(context: 2);
+    $checks[] = [new AssignmentScopeRuntime($panel, $scope2, $subject1, null, null, $grantB, null, null, $now, AssignmentScopePhase::Access), new ResolvedAssignmentScope($scope2->context, $scope2->tenant)];
+
+    $answers = (new ScopeEligibility(app()))->allowsMany($checks);
+
+    expect($answers)->toBe([true, false, true, false, true, true, true, false])
+        ->and($calls)->toHaveCount(4)
+        ->and($calls[0]['refs'])->toBe(['store:1', 'store:2', 'store:3', 'store:4', 'store:5'])
+        ->and($calls[1]['subject'])->toBe('user:2')
+        ->and($calls[2]['grant'])->toBe(spl_object_id($grantA))
+        ->and($calls[3]['grant'])->toBe(spl_object_id($grantB));
 });
