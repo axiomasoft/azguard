@@ -6,11 +6,15 @@ namespace AzGuard\Filament\Internal\Authorization;
 
 use AzGuard\Contracts\Panels\PanelAccess;
 use AzGuard\Contracts\Subjects\AzGuardSubject;
+use AzGuard\Contracts\Subjects\SubjectResolver;
 use AzGuard\Exceptions\Authorization\VisibilityNotSupportedException;
 use AzGuard\Exceptions\Configuration\InvalidConfigurationException;
+use AzGuard\Exceptions\Definitions\DefinitionException;
 use AzGuard\Facades\AzGuard;
 use AzGuard\Filament\AzGuardPlugin;
+use AzGuard\Kernel\Identity\ActorRef;
 use AzGuard\Kernel\Identity\SubjectRef;
+use AzGuard\Panels\Panel;
 use AzGuard\Support\ModelKey;
 use Closure;
 use Filament\Facades\Filament;
@@ -295,9 +299,38 @@ final readonly class FilamentContext
         if (! $user instanceof Model || ! $user instanceof AzGuardSubject) {
             return null;
         }
-        $subject = SubjectRef::of($user->getMorphClass(), ModelKey::of($user));
+        $subject = self::identity($access->definition(), $user);
 
         return $access->definition()->accepts($subject) ? $subject : null;
+    }
+
+    /**
+     * The subject a panel sees in a user: its own `subjectResolver()` decides, otherwise the morph alias and the key.
+     *
+     * @throws DefinitionException when the declared resolver is not a `SubjectResolver`
+     */
+    public static function identity(Panel $panel, Model $user): SubjectRef
+    {
+        $declared = $panel->subjectResolver();
+
+        if ($declared === null) {
+            return SubjectRef::of($user->getMorphClass(), ModelKey::of($user));
+        }
+        $resolver = is_string($declared) ? app($declared) : $declared;
+
+        return $resolver instanceof SubjectResolver ? $resolver->resolve($user)
+            : throw new DefinitionException('The subject resolver of panel "'.$panel->id().'" must implement '.SubjectResolver::class.'.');
+    }
+
+    /** The user as the actor of a panel: named like the subject where the panel accepts the user, as its change log does. */
+    public static function actor(Panel $panel, Model $user): ActorRef
+    {
+        if (! $panel->accepts($user)) {
+            return ActorRef::of($user->getMorphClass(), ModelKey::of($user));
+        }
+        $subject = self::identity($panel, $user);
+
+        return ActorRef::of($subject->type(), $subject->id());
     }
 
     /**

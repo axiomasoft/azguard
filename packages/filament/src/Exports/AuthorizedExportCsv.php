@@ -7,9 +7,9 @@ namespace AzGuard\Filament\Exports;
 use AnourValar\EloquentSerialize\Facades\EloquentSerializeFacade;
 use AzGuard\Contracts\Subjects\AzGuardSubject;
 use AzGuard\Facades\AzGuard;
+use AzGuard\Filament\Internal\Authorization\FilamentContext;
 use AzGuard\Kernel\Decision\AccessRequest;
 use AzGuard\Kernel\Identity\PermissionKey;
-use AzGuard\Kernel\Identity\SubjectRef;
 use AzGuard\Kernel\Identity\TenantRef;
 use AzGuard\Panels\Reads;
 use AzGuard\Support\ModelKey;
@@ -86,7 +86,7 @@ class AuthorizedExportCsv extends ExportCsv
         } elseif ($tenant !== null) {
             return [];
         }
-        $subject = SubjectRef::of($user->getMorphClass(), ModelKey::of($user));
+        $subject = FilamentContext::identity($access->definition(), $user);
 
         if (! $access->definition()->accepts($subject)) {
             return [];
