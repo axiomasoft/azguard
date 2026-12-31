@@ -78,8 +78,9 @@ Configuration errors behave differently depending on the caller:
 - **Direct API.** `hasPermission()` and `check()` throw on an unknown permission, panel or role
   (`UnknownPermissionException`, `PanelNotResolvedException` and so on). A typo fails loudly in development
   and tests.
-- **Laravel Gate.** When the AzGuard Gate bridge catches an evaluation error, it logs a warning and returns a
-  denial with code `gate_error`. Laravel normally renders that denial as 403 when `Gate::authorize()` throws.
+- **Laravel Gate.** A guest on an AzGuard-owned ability is denied with code `unauthenticated` without logging
+  a warning. When the AzGuard Gate bridge catches an evaluation error, it logs a warning and returns a denial
+  with code `gate_error`. Laravel normally renders those denials as 403 when `Gate::authorize()` throws.
   Blade's `@can` uses the Gate result to decide whether to render its block.
 - **Route middleware.** [`azguard.can`](../guides/checking-access.md#azguardcanpermissionparameter) applies the
   route's status settings on a denial. A definition error can propagate to Laravel's exception handler.

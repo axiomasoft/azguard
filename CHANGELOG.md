@@ -6,6 +6,10 @@ version) are documented here. Format: [Keep a Changelog](https://keepachangelog.
 
 ## [Unreleased]
 
+- Validated `model` grant fields strictly via `ModelKey::canHold()` and `ModelKey::find()` instead of `Rule::exists`, preventing database type and collation coercion on grant writes.
+- Canonicalized `GrantFields::decisionValues()` consistently with `GrantFields::stored()`.
+- Extended `PreventPrivilegeEscalation` to block non-super-admin actors from granting roles with wildcard permission patterns on dynamic panels.
+- Changed guest denials on AzGuard-owned abilities in `GateBridge` from `gate_error` to `unauthenticated` (documented in `docs/concepts/decisions.md`).
 - Hardened cache envelope inspection so authentic future-issued envelopes miss without evicting the entry while forged or expired envelopes are still removed.
 - Switched `PermissionSetCache::compiledIndex()` to LRU eviction on hits.
 - Deduplicated ignored role contribution notices per request and panel and allowed compiled-index memoization in the presence of stale role keys.
