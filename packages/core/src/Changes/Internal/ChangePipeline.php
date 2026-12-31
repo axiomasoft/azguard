@@ -410,15 +410,16 @@ final readonly class ChangePipeline
         $registry = $this->container->make(PanelRegistry::class);
         $build = [$registry, $registry->buildId(), $registry->fingerprint($panel->id())];
         $actorModel = null;
+        $unacceptedActor = false;
 
         if ($actor === null) {
-            [$actor, $actorModel] = $this->actors->resolve($panel);
+            [$actor, $actorModel, $unacceptedActor] = $this->actors->resolveWithStatus($panel);
         }
         $nested = $writer->inTransaction();
         $correlation = strtolower((string) Str::ulid());
 
         /** @var array{list<ChangeResult>, StateToken} $outcome */
-        $outcome = $writer->transaction(function () use ($writer, $panel, $tenant, $plan, $actor, $actorModel, $build, $correlation, $locked): array {
+        $outcome = $writer->transaction(function () use ($writer, $panel, $tenant, $plan, $actor, $actorModel, $unacceptedActor, $build, $correlation, $locked): array {
             $reads = $writer->lockedReads($panel);
             $this->assertBuild($panel, ...$build);
 
@@ -427,7 +428,7 @@ final readonly class ChangePipeline
             }
             $now = CarbonImmutable::now('UTC')->startOfSecond()->toDateTimeImmutable();
             $validator = new ChangeValidator($this->container, $panel, $tenant, $reads, $now, $reads->token(), $actor, $actorModel, $writer->isRolesOnly(), $writer->isDynamic());
-            $frame = new ChangeFrame($validator->context(...), $correlation, $now);
+            $frame = new ChangeFrame($validator->context(...), $correlation, $now, $unacceptedActor);
             $results = $events = $records = [];
             $effects = 0;
             foreach ($plan($reads, $actor) as $change) {

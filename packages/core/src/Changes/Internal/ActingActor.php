@@ -67,13 +67,25 @@ final class ActingActor
     /** @return array{?ActorRef, ?Model} the actor and, when it came from an auth guard, its model */
     public function resolve(Panel $panel): array
     {
+        [$actor, $model] = $this->resolveWithStatus($panel);
+
+        return [$actor, $model];
+    }
+
+    /**
+     * Resolves the acting actor along with whether an authenticated user was seen but not accepted by the panel.
+     *
+     * @return array{?ActorRef, ?Model, bool}
+     */
+    public function resolveWithStatus(Panel $panel): array
+    {
         $frames = $this->frames();
 
         if ($frames !== []) {
             ['actor' => $actor, 'model' => $model] = $frames[count($frames) - 1];
 
             if ($model === null) {
-                return [$actor, null];
+                return [$actor, null, false];
             }
 
             if ($panel->subjectResolver() !== null) {
@@ -86,19 +98,28 @@ final class ActingActor
                         throw $error;
                     }
 
-                    return [$actor, null];
+                    return [$actor, null, false];
                 }
 
-                return [$panel->accepts($subject) ? ActorRef::of($subject->type(), $subject->id()) : $actor, null];
+                return [$panel->accepts($subject) ? ActorRef::of($subject->type(), $subject->id()) : $actor, null, false];
             }
 
-            return [$panel->accepts($model) ? ActorRef::of($model->getMorphClass(), ModelKey::of($model)) : $actor, null];
+            return [$panel->accepts($model) ? ActorRef::of($model->getMorphClass(), ModelKey::of($model)) : $actor, null, false];
         }
 
         if ($this->container->bound('auth')) {
             $auth = $this->container->make(AuthFactory::class);
-            foreach ($panel->guards() as $guard) {
+            $panelGuards = $panel->guards();
+            $hasRequest = $this->container->bound('request');
+            $guards = $panelGuards !== [] ? $panelGuards : ($hasRequest ? [null] : []);
+            $sawAuthenticated = false;
+
+            foreach ($guards as $guard) {
                 $user = $auth->guard($guard)->user();
+
+                if ($user !== null) {
+                    $sawAuthenticated = true;
+                }
 
                 if (! $user instanceof Model) {
                     continue;
@@ -114,23 +135,31 @@ final class ActingActor
                     }
 
                     if ($panel->accepts($subject)) {
-                        return [ActorRef::of($subject->type(), $subject->id()), ModelSubjectResolver::given($panel, $user, $subject)];
+                        return [ActorRef::of($subject->type(), $subject->id()), ModelSubjectResolver::given($panel, $user, $subject), false];
                     }
 
                     continue;
                 }
 
                 if ($panel->accepts($user) && (is_int($user->getKey()) || is_string($user->getKey()))) {
-                    return [ActorRef::of($user->getMorphClass(), ModelKey::of($user)), $user];
+                    return [ActorRef::of($user->getMorphClass(), ModelKey::of($user)), $user, false];
                 }
+            }
+
+            if ($panelGuards !== [] && ! $sawAuthenticated && $hasRequest && $auth->guard()->user() !== null) {
+                $sawAuthenticated = true;
+            }
+
+            if ($sawAuthenticated) {
+                return [null, null, true];
             }
         }
 
         if ($this->container instanceof Application && $this->container->runningInConsole()) {
-            return [ActorRef::system('console'), null];
+            return [ActorRef::system('console'), null, false];
         }
 
-        return [null, null];
+        return [null, null, false];
     }
 
     /** @return list<array{actor: ?ActorRef, model: ?Model}> */

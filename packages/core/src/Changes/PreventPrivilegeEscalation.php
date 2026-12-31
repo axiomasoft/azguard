@@ -41,7 +41,15 @@ final readonly class PreventPrivilegeEscalation implements ChangePipe
         $context = $change->context();
         $actor = $context->actor;
 
-        if ($actor === null || $actor->type === ActorRef::SYSTEM_TYPE || $actor->id === null) {
+        if ($actor === null) {
+            if ($change->hasUnacceptedActor()) {
+                $change->cancel('Authenticated user is not an accepted subject of panel "'.$context->panel->id().'".');
+            }
+
+            return $next($change);
+        }
+
+        if ($actor->type === ActorRef::SYSTEM_TYPE || $actor->id === null) {
             return $next($change);
         }
 
