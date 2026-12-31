@@ -5,10 +5,7 @@ need of a design decision. Each was found by reading the code; none has a failin
 
 ## High
 
-| Where | Issue | Suggested fix |
-|---|---|---|
-| `packages/filament/src/Internal/Authorization/FilamentContext.php:298`, `packages/filament/src/Internal/Exports/ChecksPrepareCsvExport.php:66`, `packages/filament/src/Exports/AuthorizedExportCsv.php:89` | The subject is built from the raw model and ignores `PanelBuilder::subjectResolver()`. `FilamentGateAuthorizer` uses it for decisions and list filtering, so a panel that maps users to other subjects is checked against the wrong identity. `PanelAdmission` had the same defect; its fix and test are the pattern. | Resolve through `ModelSubjectResolver::resolveSubject()`. First decide how the Filament package may reach it, because the class is internal to the core. |
-| `packages/filament/src` `GrantEditor.php:443`, `TargetSelector.php:209` | The acting user is built from the raw morph class and key and ignores `subjectResolver()`. `ActingActor` had the same defect in the core and is fixed there. | As above. |
+None open. The `subjectResolver()` findings of the Filament package were fixed on this branch.
 
 ## Needs a design decision
 
@@ -32,3 +29,6 @@ need of a design decision. Each was found by reading the code; none has a failin
 | `packages/core/src/Storage/Internal/GrantFields.php` | A model field is validated with `Rule::exists`, which MySQL coerces (`5abc` matches 5) on panels without tenants. | Check the key as `ModelKey` does. |
 | `packages/core/src/Storage/Internal/GrantFields.php`, `decisionValues()` | A column value without a cast is returned with the type the driver gives, unlike `stored()`. | Canonicalise it the same way. |
 | `packages/core/src/Changes/PreventPrivilegeEscalation.php` | Only direct permission wildcards are refused on a dynamic panel; a role with a wildcard can later cover a dynamic permission the actor did not hold. | Apply the same rule to role patterns. |
+| `packages/core/src/Directories/Internal/ModelSubjectDirectory.php`, `packages/scopes/src/Internal/QueryScopeDirectory.php` | Membership is asked once per scanned candidate, up to 10 000 in one search. A membership that queries makes the search N+1. | Offer an optional batch membership contract. |
+| `packages/scopes/src/Internal/ScopeEligibility.php`, `adapterAllowsMany()` | A decision set calls `allowsMany()` of the access adapter once per check with a single scope, so the batch method of the adapter saves nothing. | Group the checks that share subject, role and grant. |
+| `packages/audit/src/Internal/JournalPruner.php`, `batch()` | The ids are ordered by primary key while the filter uses the `al_time` index, so the planner may walk the primary key and the last, empty batch may read the whole journal. | Order by `occurred_at, id`. Check the plan on each engine first. |
