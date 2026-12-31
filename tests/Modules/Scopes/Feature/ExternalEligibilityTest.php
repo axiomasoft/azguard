@@ -5,9 +5,11 @@ declare(strict_types=1);
 use AzGuard\Context\AssignmentScopePhase;
 use AzGuard\Context\AssignmentScopeRuntime;
 use AzGuard\Kernel\Decision\DecisionReason;
+use AzGuard\Kernel\Decision\Grant;
 use AzGuard\Kernel\Identity\AccessScope;
 use AzGuard\Kernel\Identity\ActorRef;
 use AzGuard\Kernel\Identity\AssignmentScopeRef;
+use AzGuard\Kernel\Identity\PermissionPattern;
 use AzGuard\Panels\PanelBuilder;
 use AzGuard\Scopes\ScopesPlugin;
 use AzGuard\Tests\Fixtures\Authorization\GeneratedSource;
@@ -73,4 +75,28 @@ it('resolves the external adapter class at each operation with live inputs', fun
         expect($engine->decide($panel, $request->inScope(ScopeWorld::scope(context: 1)))->allowed())->toBeTrue();
     }
     expect($created)->toBe(4);
+});
+
+it('skips external scope eligibility for contributions that do not cover the requested permission', function (): void {
+    $adapter = new EligibilityExternalAdapter(static function ($ref, AssignmentScopeRuntime $runtime): bool {
+        if ($runtime->grant instanceof Grant && $runtime->grant->pattern->local() === 'inventory.view') {
+            throw new RuntimeException('unrelated grant must not hit scope adapter');
+        }
+
+        return true;
+    });
+    $definition = new StoreScope;
+    $scope = ScopeWorld::scope(context: 1);
+    $unrelated = Grant::of(PermissionPattern::of('admin', 'inventory.view'), 'generated', $scope);
+    $matching = ScopeWorld::grant($scope);
+    $source = new GeneratedSource(direct: [$unrelated, $matching]);
+    [$engine, $panel, $request] = ScopeWorld::compile($source, definition: $definition, configure: fn (PanelBuilder $p) => $p->plugins([ScopesPlugin::inherit($definition)->accessAdapter('store', $adapter)]));
+
+    $decision = $engine->decide($panel, $request->inScope($scope));
+    $batch = $engine->decideMany([$request->inScope($scope)]);
+
+    expect($decision->allowed())->toBeTrue()
+        ->and($batch->get(0)->allowed())->toBeTrue()
+        ->and(array_map(static fn (AssignmentScopeRuntime $r): ?string => $r->grant instanceof Grant ? $r->grant->pattern->local() : null, $adapter->observed))
+        ->toBe([null, 'orders.view', null, 'orders.view']);
 });

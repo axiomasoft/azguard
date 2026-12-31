@@ -110,3 +110,33 @@ it('checks superadmin expiry and conditions without exempting mandatory restrict
     $source->roles = [RoleContribution::of(RoleKey::of('admin', 'root'), AccessScope::in(TenantRef::global()), 'generated', fields: ['weekdays' => [1]])];
     expect($engine->decide($panel, $request)->reason)->toBe(DecisionReason::SuperAdmin);
 });
+
+it('matches permission coverage before running grant conditions and scope evaluators', function (): void {
+    $checked = [];
+    $condition = new class($checked) implements GrantCondition
+    {
+        /** @param list<string> $checked */
+        public function __construct(public array &$checked) {}
+
+        public function allows(Grant|RoleContribution $grant, AccessRequest $request, EvaluationContext $context): bool
+        {
+            $permission = $grant instanceof Grant ? $grant->pattern->local() : 'role';
+            $this->checked[] = $permission;
+
+            if ($permission === 'inventory.view') {
+                throw new RuntimeException('unrelated grant condition must not run');
+            }
+
+            return true;
+        }
+    };
+    $matching = Grant::of(PermissionPattern::of('admin', 'orders.view'), 'generated', AccessScope::in(TenantRef::global()));
+    $unrelated = Grant::of(PermissionPattern::of('admin', 'inventory.view'), 'generated', AccessScope::in(TenantRef::global()));
+    $source = new GeneratedSource(direct: [$unrelated, $matching]);
+    [$engine, $panel, $request] = AuthorizationWorld::compile($source, fn (PanelBuilder $panel) => $panel->grantConditions([$condition]));
+
+    expect($engine->decide($panel, $request)->allowed())->toBeTrue()
+        ->and($checked)->toBe(['orders.view'])
+        ->and($engine->decideMany([$request])->get(0)->allowed())->toBeTrue()
+        ->and($checked)->toBe(['orders.view', 'orders.view']);
+});
