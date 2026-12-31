@@ -59,6 +59,7 @@ jobs:
           bash tests/Fixtures/Workers/test-cli.sh
       - name: Exercise persistent workers
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           WORKER_EVENT: ${{ github.event_name }}
           WORKER_MEMORY: ${{ inputs.memory == true || inputs.memory == 'true' }}
         run: |
