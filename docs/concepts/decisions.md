@@ -103,14 +103,23 @@ DB::transaction(function () use ($user, $post) {
 });
 ```
 
-Shared reads require a Laravel-managed, read-write `READ COMMITTED` transaction on the primary PostgreSQL
-connection, an initialized panel state and no separate authority transaction initializer. Other modes fail closed.
-Use Laravel for the entire transaction, including savepoints. Keep the same role, schema and execution context.
+Shared reads require a Laravel-managed transaction on the primary PostgreSQL connection, an initialized
+panel state and no separate authority transaction initializer. Use Laravel for the entire transaction,
+including savepoints. Select the role and schema before checking permissions and keep them stable throughout
+the transaction. These checks always bypass request and shared caches.
 
-The check takes a shared row lock on `panel_state` before reading grants, bypassing request and shared caches.
-Other readers can run concurrently. An AzGuard revocation that gets the write lock first takes effect before
-the check. A revocation arriving later waits for the host to finish. Rolling back a savepoint releases the
-locks it acquired. Repeat the check before retrying the protected work.
+Choose the contract with `AzGuard\Panels\TransactionReads` when calling `withSharedTransactionReads()`.
+
+- `Locked` (default) accepts only `READ COMMITTED READ WRITE`. A shared row lock on `panel_state` orders
+  grant checks against revocations while allowing concurrent checks. A revocation that took the write lock
+  first takes effect before the check. A revocation arriving later waits for the host to finish. Rolling
+  back a savepoint releases its locks. Repeat the check before retrying the protected work.
+- `Snapshot` accepts only `REPEATABLE READ READ ONLY`. A query sees assignments and data from its own
+  immutable snapshot, without locking `panel_state`. Revocations committed after that snapshot appear
+  in the next transaction. Use this mode only to read data from the same snapshot. Never use its decision
+  to trigger external effects, write data on another connection or authorize a later operation.
+- `LockedOrSnapshot` accepts both modes. The server transaction settings select the contract.
+  All other combinations fail closed.
 
 Keep transactions short and acquire the authority lock before application row locks where possible. Only
 AzGuard may write its tables. Keep changes to grants and shared reads in separate root transactions. A host

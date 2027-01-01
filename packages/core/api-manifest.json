@@ -23242,6 +23242,110 @@
             "methods": []
         },
         {
+            "name": "AzGuard\\Panels\\TransactionReads",
+            "publication": "api",
+            "since": "1.0",
+            "kind": "enum",
+            "final": true,
+            "abstract": false,
+            "readonly": false,
+            "parent": null,
+            "interfaces": [
+                "BackedEnum",
+                "UnitEnum"
+            ],
+            "namedArguments": true,
+            "contracts": [],
+            "enum": "closed",
+            "cases": [
+                {
+                    "name": "Locked",
+                    "value": "locked"
+                },
+                {
+                    "name": "Snapshot",
+                    "value": "snapshot"
+                },
+                {
+                    "name": "LockedOrSnapshot",
+                    "value": "locked_or_snapshot"
+                }
+            ],
+            "constants": [],
+            "properties": [
+                {
+                    "name": "name",
+                    "visibility": "public",
+                    "type": "string",
+                    "readonly": true,
+                    "static": false,
+                    "contracts": []
+                },
+                {
+                    "name": "value",
+                    "visibility": "public",
+                    "type": "string",
+                    "readonly": true,
+                    "static": false,
+                    "contracts": []
+                }
+            ],
+            "methods": [
+                {
+                    "name": "cases",
+                    "visibility": "public",
+                    "static": true,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "array",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
+                {
+                    "name": "from",
+                    "visibility": "public",
+                    "static": true,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "value",
+                            "type": "string|int",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "static",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                },
+                {
+                    "name": "tryFrom",
+                    "visibility": "public",
+                    "static": true,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "value",
+                            "type": "string|int",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "?static",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                }
+            ]
+        },
+        {
             "name": "AzGuard\\Permissions\\Describe",
             "publication": "api",
             "since": "1.0",
@@ -26624,7 +26728,16 @@
                     "static": false,
                     "abstract": false,
                     "final": false,
-                    "parameters": [],
+                    "parameters": [
+                        {
+                            "name": "mode",
+                            "type": "AzGuard\\Panels\\TransactionReads",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": true,
+                            "default": "\\AzGuard\\Panels\\TransactionReads::Locked"
+                        }
+                    ],
                     "return": "static",
                     "returnsReference": false,
                     "namedArguments": true,
