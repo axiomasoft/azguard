@@ -6,6 +6,7 @@ use AzGuard\Exceptions\Configuration\InvalidConfigurationException;
 use AzGuard\Kernel\Decision\DecisionReason;
 use AzGuard\Panels\Reads;
 use AzGuard\Panels\StateRefresh;
+use AzGuard\Panels\TransactionReads;
 use AzGuard\Sources\Database\DatabaseSource;
 use AzGuard\Storage\Internal\StorageMutation;
 use AzGuard\Tests\Engines\Support\AuthorityProcess;
@@ -108,7 +109,7 @@ it('binds the shared lock to the panel, primary PDO, fiber and exact Laravel sav
     try {
         $root = $source->openReadSession($frame);
         expect(fn () => $root->state('other'))->toThrow(InvalidConfigurationException::class)
-            ->and(fn () => DatabaseWorld::storage()->readSession(Reads::Default, 'admin', true))->toThrow(InvalidConfigurationException::class)
+            ->and(fn () => DatabaseWorld::storage()->readSession(Reads::Default, 'admin', TransactionReads::Locked))->toThrow(InvalidConfigurationException::class)
             ->and(fn () => (new Fiber(fn () => $source->openReadSession($frame)))->start())->toThrow(InvalidConfigurationException::class)
             ->and(fn () => (new Fiber(fn () => $root->confirm()))->start())->toThrow(InvalidConfigurationException::class);
         $connection->beginTransaction();
@@ -148,6 +149,88 @@ it('rejects unregistered raw transactions and raw PDO transaction replacement', 
         $pdo->rollBack();
         $pdo->beginTransaction();
         expect(fn () => $session->confirm())->toThrow(InvalidConfigurationException::class);
+    } finally {
+        $connection->rollBack(0);
+    }
+})->group('pg');
+
+it('authorizes only the immutable snapshot and sees revocation at the next snapshot without publishing to cache', function (bool $commit): void {
+    [$engine, $panel] = CacheWorld::database(DatabaseSource::make()->withSharedTransactionReads(TransactionReads::LockedOrSnapshot));
+    $connection = DatabaseWorld::storage()->connection();
+    $worker = new AuthorityProcess;
+    $store = app('cache')->store('array')->getStore();
+    $entries = static fn (): array => (new ReflectionProperty($store, 'storage'))->getValue($store);
+
+    try {
+        expect($engine->decide($panel, DatabaseWorld::request())->allowed())->toBeTrue();
+        $before = $entries();
+        expect($before)->not->toBeEmpty();
+
+        $connection->beginTransaction();
+        $connection->statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+        expect($engine->decide($panel, DatabaseWorld::request())->allowed())->toBeTrue();
+        // A revocation does not wait behind readers that cannot change application data.
+        expect($worker->command(['mode' => 'revoke'])['committed'])->toBeTrue();
+        expect($engine->decide($panel, DatabaseWorld::request())->allowed())->toBeTrue()
+            ->and($connection->scalar('select pg_current_xact_id_if_assigned()'))->toBeNull();
+        $commit ? $connection->commit() : $connection->rollBack();
+
+        $connection->transaction(function () use ($engine, $panel, $connection): void {
+            $connection->statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+            expect($engine->decide($panel, DatabaseWorld::request())->reason)->toBe(DecisionReason::NotGranted);
+        });
+        expect($entries())->toEqual($before);
+        $connection->transaction(function () use ($engine, $panel): void {
+            expect($engine->decide($panel, DatabaseWorld::request())->reason)->toBe(DecisionReason::NotGranted);
+        });
+        app()->forgetScopedInstances();
+        expect($engine->decide($panel, DatabaseWorld::request())->reason)->toBe(DecisionReason::NotGranted);
+    } finally {
+        $connection->rollBack(0);
+        $worker->close();
+    }
+})->with([true, false])->group('pg');
+
+it('never silently changes the selected transaction contract', function (TransactionReads $allowed, string $mode): void {
+    [$engine, $panel] = CacheWorld::database(DatabaseSource::make()->withSharedTransactionReads($allowed));
+    $connection = DatabaseWorld::storage()->connection();
+    $connection->transaction(function () use ($connection, $engine, $panel, $mode): void {
+        $connection->statement('SET TRANSACTION ISOLATION LEVEL '.$mode);
+        expect($engine->decide($panel, DatabaseWorld::request())->reason)->toBe(DecisionReason::SourceError)
+            ->and($connection->scalar('select 1'))->toBe(1);
+    });
+})->with([
+    [TransactionReads::Locked, 'REPEATABLE READ READ ONLY'],
+    [TransactionReads::Snapshot, 'READ COMMITTED READ WRITE'],
+    [TransactionReads::LockedOrSnapshot, 'READ COMMITTED READ ONLY'],
+    [TransactionReads::LockedOrSnapshot, 'REPEATABLE READ READ WRITE'],
+    [TransactionReads::LockedOrSnapshot, 'SERIALIZABLE READ ONLY'],
+])->group('pg');
+
+it('pins the read-only snapshot to one role, search path, savepoint and backend transaction', function (): void {
+    $source = DatabaseSource::make()->withSharedTransactionReads(TransactionReads::Snapshot);
+    [, $frame] = DatabaseWorld::compile($source);
+    $connection = DatabaseWorld::storage()->connection();
+    $pdo = $connection->getPdo();
+    $connection->beginTransaction();
+
+    try {
+        $connection->statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+        $root = $source->openReadSession($frame);
+        $connection->beginTransaction();
+        $child = $source->openReadSession($frame);
+        $child->confirm();
+        $connection->statement('SET LOCAL search_path = pg_catalog');
+        expect(fn () => $child->confirm())->toThrow(InvalidConfigurationException::class);
+        $connection->rollBack();
+        expect(fn () => $child->confirm())->toThrow(InvalidConfigurationException::class);
+        $root->confirm();
+
+        $pdo->rollBack();
+        $pdo->beginTransaction();
+        $connection->statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+        expect(fn () => $root->confirm())->toThrow(InvalidConfigurationException::class)
+            ->and(fn () => $source->openReadSession($frame))->toThrow(InvalidConfigurationException::class);
     } finally {
         $connection->rollBack(0);
     }
