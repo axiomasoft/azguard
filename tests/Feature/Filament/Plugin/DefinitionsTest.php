@@ -6,6 +6,7 @@ use AzGuard\Exceptions\Configuration\ConfigurationException;
 use AzGuard\Exceptions\Definitions\DuplicatePermissionException;
 use AzGuard\Exceptions\Definitions\InvalidPolicyStructureException;
 use AzGuard\Facades\AzGuard;
+use AzGuard\Filament\Authorization\FilamentGate;
 use AzGuard\Filament\AzGuardPlugin;
 use AzGuard\Filament\FilamentDefinitions;
 use AzGuard\Filament\Sources\FilamentSource;
@@ -15,9 +16,11 @@ use AzGuard\Schema\PermissionSchema;
 use AzGuard\Tests\Fixtures\Filament\FilamentFixture;
 use AzGuard\Tests\Fixtures\Filament\Guards\DuplicateOrderPermission;
 use AzGuard\Tests\Fixtures\Filament\Guards\OrderPolicy;
+use AzGuard\Tests\Fixtures\Filament\Models\Order;
 use AzGuard\Tests\Fixtures\Filament\Models\User;
 use AzGuard\Tests\Fixtures\Filament\Pages\ProbePage;
 use AzGuard\Tests\Fixtures\Filament\Resources\ArchivedOrderResource;
+use AzGuard\Tests\Fixtures\Filament\Resources\ReviewOrderResource;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
 
@@ -174,4 +177,33 @@ it('puts the definitions of FilamentSource into azguard:catalog:cache', function
     $locals = array_column($file['panels']['admin']['catalog']['permissions'], 'local');
 
     expect($locals)->toContain('orders.view_any', 'archived-orders.update', 'pages.probe');
+});
+
+it('compiles resource actions before freeze without adding them to another resource of the same model', function (): void {
+    resourcesMode();
+    FilamentFixture::$resources = [ReviewOrderResource::class, ArchivedOrderResource::class];
+    $this->bootFilament();
+    $permissions = adminPermissions();
+    Filament::setCurrentPanel('admin');
+    Filament::getPanel('admin')->boot();
+
+    expect($permissions)->toHaveKeys(['reviews.review_order', 'reviews.view_any', 'archived-orders.view_any'])
+        ->and($permissions)->not->toHaveKey('archived-orders.review_order')
+        ->and($permissions['reviews.review_order']->owner)->toBe('filament')
+        ->and(FilamentGate::before(null, 'reviewOrder', [Order::class]))->toBeFalse()
+        ->and(FilamentGate::before(null, 'reviewOrder', [User::class]))->toBeNull();
+
+    $user = User::query()->findOrFail(2);
+    $user->guard('admin')->grantPermission('reviews.review_order');
+    expect($user->guard('admin')->hasPermission('reviews.review_order'))->toBeTrue();
+});
+
+it('refuses late resource actions without mutating the frozen catalog', function (): void {
+    resourcesMode();
+    $this->bootFilament();
+    $panel = Filament::getPanel('admin');
+    $panel->resources([ReviewOrderResource::class]);
+
+    expect(fn () => $panel->boot())->toThrow(ConfigurationException::class, 'Register the resource before catalog compilation')
+        ->and(adminPermissions())->not->toHaveKey('reviews.review_order');
 });

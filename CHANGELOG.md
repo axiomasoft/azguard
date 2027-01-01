@@ -6,6 +6,9 @@ version) are documented here. Format: [Keep a Changelog](https://keepachangelog.
 
 ## [Unreleased]
 
+- Added `DeclaresResourceAbilities` and `ResourceAbilities` for resource-specific Filament actions. Standard actions are available before the package config has merged. Enforced panels reject missing resource definitions at boot.
+- Added opt-in `DatabaseSource::withSharedTransactionReads()` for PostgreSQL hosts that recheck grants on the write connection. Shared panel locks order revocations against protected work and transactional reads bypass the cache.
+
 - Implemented `BatchesRoleGrants` on `RelationSource` to load role grants across multiple subjects and scopes in one batched read.
 - Grouped compatible `Access`-phase checks in `ScopeEligibility::allowsMany()` so each access adapter receives one batched call per runtime group.
 - Added optional `BatchesTenantMembership` and `BatchesAssignmentScopeMembership` SPI contracts and wired per-chunk batching into `ModelSubjectDirectory::search()` and `QueryScopeDirectory::members()`.

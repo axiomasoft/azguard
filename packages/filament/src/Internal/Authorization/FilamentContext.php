@@ -183,7 +183,9 @@ final readonly class FilamentContext
      */
     public function before(?object $user, string $ability, array $arguments = []): ?bool
     {
-        return FilamentGateAuthorizer::beforeForAbilities($this->enforced(), $this->abilitiesOverride ?? $this->plugin->getAbilities(), $ability, $arguments);
+        $plugin = $this->panel->hasPlugin(AzGuardPlugin::ID) ? $this->panel->getPlugin(AzGuardPlugin::ID) : null;
+
+        return FilamentGateAuthorizer::beforeForAbilities($this->enforced(), $this->abilitiesOverride ?? $this->plugin->getAbilities(), $ability, $arguments, $plugin instanceof AzGuardPlugin ? $plugin : null);
     }
 
     /**
@@ -276,7 +278,7 @@ final readonly class FilamentContext
      */
     public static function beforeForPlugin(FilamentPanelPlugin $plugin, ?object $user, string $ability, array $arguments = []): ?bool
     {
-        return FilamentGateAuthorizer::beforeForAbilities($plugin->isEnforced(), $plugin->getAbilities(), $ability, $arguments);
+        return FilamentGateAuthorizer::beforeForAbilities($plugin->isEnforced(), $plugin->getAbilities(), $ability, $arguments, $plugin instanceof AzGuardPlugin ? $plugin : null);
     }
 
     public static function refused(string $code): Response

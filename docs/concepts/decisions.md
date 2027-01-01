@@ -87,30 +87,39 @@ Configuration errors behave differently depending on the caller:
 
 ## Checks inside database transactions
 
-AzGuard reads grants in a read-only snapshot of its own (see [Consistency](/advanced/consistency)). An open
-application transaction on the **same connection** may hold an old snapshot or uncommitted grant rows, and the
-engine cannot tell them apart. So a check inside
-such a transaction **denies**:
+By default AzGuard reads grants in its own [read-only snapshot](/advanced/consistency). A grant check in
+an application transaction on that same connection denies with `source_error` and logs
+`invalid_configuration.authority_transaction`. An open transaction could see stale or uncommitted assignments.
 
-- the reason is `source_error`;
-- the log code is `invalid_configuration.authority_transaction`.
+You can check before the transaction, use a [dedicated connection](/getting-started/installation#optional-a-dedicated-database-connection),
+or opt a database source into shared reads on PostgreSQL.
 
 ```php
-DB::transaction(function () use ($user) {
-    $user->hasPermission(PostPermission::View);   // false: grants are on the default connection
+$panel->permissions([PostPermission::class, DatabaseSource::make()->withSharedTransactionReads()]);
+
+DB::transaction(function () use ($user, $post) {
+    AzGuard::authorize($user, PostPermission::Update);
+    $post->update(['reviewed' => true]);
 });
 ```
 
-Pick one of these:
+Shared reads require a Laravel-managed, read-write `READ COMMITTED` transaction on the primary PostgreSQL
+connection, an initialized panel state and no separate authority transaction initializer. Other modes fail closed.
+Use Laravel for the entire transaction, including savepoints. Keep the same role, schema and execution context.
 
-- **Check before the transaction.** This is usually the right order anyway: authorize first, then write.
-- **Use a dedicated connection** to the same database: `AZGUARD_DB_CONNECTION=azguard` (see
-  [Installation](/getting-started/installation#optional-a-dedicated-database-connection)). Reads then happen
-  outside the application transaction, and the same check returns `true`.
+The check takes a shared row lock on `panel_state` before reading grants, bypassing request and shared caches.
+Other readers can run concurrently. An AzGuard revocation that gets the write lock first takes effect before
+the check. A revocation arriving later waits for the host to finish. Rolling back a savepoint releases the
+locks it acquired. Repeat the check before retrying the protected work.
 
-Changes are not affected. `grantRole()` and the other change methods may run inside an application
-transaction: they join it, and their events are published after the root commit. Tests under
-`RefreshDatabase` are handled by `InteractsWithAzGuard`.
+Keep transactions short and acquire the authority lock before application row locks where possible. Only
+AzGuard may write its tables. Keep changes to grants and shared reads in separate root transactions. A host
+transaction that has read with this option cannot upgrade to a grant mutation. Checks also reject outstanding
+writes to the authority tables. This lock only protects database assignments. For policies based on application
+records, the host still owns concurrency control on those records.
+
+Grant changes in other application transactions join them and publish events after root commit.
+Tests under `RefreshDatabase` are handled by `InteractsWithAzGuard`.
 
 ## Revocation and caching
 

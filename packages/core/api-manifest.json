@@ -26617,6 +26617,18 @@
                     "returnsReference": false,
                     "namedArguments": true,
                     "contracts": []
+                },
+                {
+                    "name": "withSharedTransactionReads",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "static",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
                 }
             ]
         },

@@ -6,6 +6,7 @@ use AzGuard\Exceptions\Configuration\ConfigurationException;
 use AzGuard\Filament\AzGuardFilamentServiceProvider;
 use AzGuard\Filament\AzGuardPlugin;
 use AzGuard\Filament\FilamentDefinitions;
+use AzGuard\Filament\ResourceAbilities;
 use AzGuard\Kernel\Decision\PermissionAuthority;
 use Filament\Facades\Filament;
 use Filament\Panel;
@@ -120,3 +121,10 @@ it('checks at boot that the guard panel and the managed panels are registered', 
     'guard panel' => ['ghost', ['backoffice'], 'names the AzGuard panel "ghost", which is not registered'],
     'managed panel' => ['backoffice', ['backoffice', 'ghost'], 'manages the AzGuard panel "ghost", which is not registered'],
 ]);
+
+it('uses the same standard abilities before package configuration is merged and preserves explicit empty lists', function (): void {
+    expect((new AzGuardPlugin(new Repository))->getAbilities())->toBe(ResourceAbilities::STANDARD)
+        ->and((new AzGuardPlugin(new Repository(['azguard-filament' => ['abilities' => []]])))->getAbilities())->toBe([])
+        ->and(fn () => new ResourceAbilities('notValid'))->toThrow(ConfigurationException::class, 'snake_case')
+        ->and(fn () => new AzGuardPlugin(new Repository(['azguard-filament' => ['abilities' => null]])))->toThrow(ConfigurationException::class);
+});
