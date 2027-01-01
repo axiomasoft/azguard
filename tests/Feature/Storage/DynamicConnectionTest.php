@@ -29,6 +29,7 @@ use AzGuard\Tests\Fixtures\Panels\User;
 use AzGuard\Tests\Fixtures\Sources\Database\DatabasePermission;
 use AzGuard\Tests\Fixtures\Sources\Database\DatabasePolicy;
 use Illuminate\Container\Container;
+use Illuminate\Database\Connection;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\DatabaseManager;
 use Illuminate\Database\Eloquent\Relations\Relation;
@@ -171,6 +172,17 @@ it('defers dynamic connection resolution during boot and switches storages clean
     TestDynamicConnectionResolver::$activeConnection = 'tenant_b';
     app()->forgetScopedInstances();
     expect($azguard->check($user, DatabasePermission::View))->toBeFalse();
+
+    foreach (['tenant_a' => true, 'tenant_b' => false] as $name => $allowed) {
+        TestDynamicConnectionResolver::$activeConnection = $name;
+        $calls = TestDynamicConnectionResolver::$calls;
+        $azguard->withinAuthorityTransaction('admin', function (Connection $writer) use ($name, $azguard, $calls, $allowed): void {
+            expect(TestDynamicConnectionResolver::$calls)->toBe($calls + 1)
+                ->and($writer)->toBe(DB::connection($name))
+                ->and($writer->transactionLevel())->toBe(1)
+                ->and($azguard->check(User::on($name)->findOrFail(1), DatabasePermission::View))->toBe($allowed);
+        });
+    }
 
     // Switching back restores tenant_a decision without cross-tenant contamination.
     TestDynamicConnectionResolver::$activeConnection = 'tenant_a';
