@@ -130,6 +130,31 @@ records, the host still owns concurrency control on those records.
 Grant changes in other application transactions join them and publish events after root commit.
 Tests under `RefreshDatabase` are handled by `InteractsWithAzGuard`.
 
+### Verify a grant before committing application data
+
+When application records and grants must change atomically, start a new root transaction through
+`AzGuard::withinAuthorityTransaction()`. The selected panel needs a `DatabaseSource` writer. Its connection
+must be outside any transaction. AzGuard locks panel state before calling the closure and passes the
+writer connection to it. Keep the same tenant, database and execution context for the entire call.
+
+```php
+use AzGuard\Facades\AzGuard;
+use Illuminate\Database\Connection;
+
+$result = AzGuard::withinAuthorityTransaction('admin', function (Connection $writer) use ($user) {
+    $subject = AzGuard::panel('admin')->for($user);
+    $subject->grantRole('editor');
+    AzGuard::authorize($user, PostPermission::Update, guard: 'admin');
+
+    return $writer->table('profiles')->where('user_id', $user->getKey())->update(['active' => true]);
+});
+```
+
+The callback runs once. Use the supplied connection for application writes and the grant API for authority
+changes. Checks still enforce actor, subject, tenant and assignment rules. They see tentative assignments
+without publishing them to the cache. An exception in the callback rolls back the transaction. The caller
+receives the callback result after commit. Schedule external effects after commit.
+
 ## Revocation and caching
 
 - **Revocation.** After a revocation commits, every new request or job no longer sees the revoked grant. With

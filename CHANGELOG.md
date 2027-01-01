@@ -6,6 +6,8 @@ version) are documented here. Format: [Keep a Changelog](https://keepachangelog.
 
 ## [Unreleased]
 
+- Added `AzGuard::withinAuthorityTransaction()` to verify grant changes and persist application data on the same writer before commit.
+
 - Added `DeclaresResourceAbilities` and `ResourceAbilities` for resource-specific Filament actions. Standard actions are available before the package config has merged. Enforced panels reject missing resource definitions at boot.
 - Added a separate opt-in for PostgreSQL `REPEATABLE READ READ ONLY` transactions. Grant checks can use the same immutable primary snapshot as application data.
 - Added opt-in `DatabaseSource::withSharedTransactionReads()` for PostgreSQL hosts that recheck grants on the write connection. Shared panel locks order revocations against protected work and transactional reads bypass the cache.

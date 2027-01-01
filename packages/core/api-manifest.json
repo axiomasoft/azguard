@@ -328,6 +328,35 @@
             ]
         },
         {
+            "name": "withinAuthorityTransaction",
+            "visibility": "public",
+            "static": false,
+            "abstract": false,
+            "final": false,
+            "parameters": [
+                {
+                    "name": "panel",
+                    "type": "string",
+                    "byRef": false,
+                    "variadic": false,
+                    "hasDefault": false
+                },
+                {
+                    "name": "work",
+                    "type": "Closure",
+                    "byRef": false,
+                    "variadic": false,
+                    "hasDefault": false
+                }
+            ],
+            "return": "mixed",
+            "returnsReference": false,
+            "namedArguments": true,
+            "contracts": [
+                "@template TResult"
+            ]
+        },
+        {
             "name": "withinScope",
             "visibility": "public",
             "static": false,
@@ -1036,6 +1065,35 @@
                     "namedArguments": true,
                     "contracts": [
                         "@return list<StorageDescriptor>"
+                    ]
+                },
+                {
+                    "name": "withinAuthorityTransaction",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "panel",
+                            "type": "string",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        },
+                        {
+                            "name": "work",
+                            "type": "Closure",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "mixed",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": [
+                        "@template TResult"
                     ]
                 },
                 {
@@ -31931,6 +31989,35 @@
                     "namedArguments": true,
                     "contracts": [
                         "@return list<StorageDescriptor>"
+                    ]
+                },
+                {
+                    "name": "withinAuthorityTransaction",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "panel",
+                            "type": "string",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        },
+                        {
+                            "name": "work",
+                            "type": "Closure",
+                            "byRef": false,
+                            "variadic": false,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": "mixed",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": [
+                        "@template TResult"
                     ]
                 },
                 {
