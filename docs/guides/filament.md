@@ -118,6 +118,34 @@ AzGuardPlugin::make()->guardPanel('admin')->definitions(FilamentDefinitions::Res
 ->permissions([DatabaseSource::make(), FilamentSource::make('admin')])
 ```
 
+### Declare extra actions on a resource
+
+Keep the common actions in the plugin configuration. A resource can contribute its own permissions before
+AzGuard compiles the catalog. For example, the following resource adds `posts.publish` and `posts.archive`.
+
+```php
+use AzGuard\Filament\Concerns\AuthorizesResource;
+use AzGuard\Filament\Contracts\DeclaresResourceAbilities;
+use AzGuard\Filament\ResourceAbilities;
+
+final class PostResource extends Resource implements DeclaresResourceAbilities
+{
+    use AuthorizesResource;
+
+    protected static ?string $slug = 'posts';
+
+    public static function azGuardAbilities(): ResourceAbilities
+    {
+        return new ResourceAbilities('publish', 'archive');
+    }
+}
+```
+
+The names must use snake case. Register resources and pages before catalog compilation and rebuild cached
+definitions on deployment. The class declaration must return the same names for every request. Resource
+definitions, the enum generator and diagnostics use the same set. A resource added after compilation with a
+missing permission fails the enforced panel's boot, leaving the frozen catalog intact.
+
 ## 4. Lists need query-capable rules
 
 Filtering a list means turning every rule that decides `{slug}.view` into SQL. The scalar check

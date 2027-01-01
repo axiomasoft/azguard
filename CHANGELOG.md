@@ -6,6 +6,7 @@ version) are documented here. Format: [Keep a Changelog](https://keepachangelog.
 
 ## [Unreleased]
 
+- Added `DeclaresResourceAbilities` and `ResourceAbilities` for resource-specific Filament actions. Standard actions are available before the package config has merged. Enforced panels reject missing resource definitions at boot.
 - Added opt-in `DatabaseSource::withSharedTransactionReads()` for PostgreSQL hosts that recheck grants on the write connection. Shared panel locks order revocations against protected work and transactional reads bypass the cache.
 
 - Implemented `BatchesRoleGrants` on `RelationSource` to load role grants across multiple subjects and scopes in one batched read.

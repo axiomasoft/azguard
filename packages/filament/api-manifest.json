@@ -1716,6 +1716,35 @@
             ]
         },
         {
+            "name": "AzGuard\\Filament\\Contracts\\DeclaresResourceAbilities",
+            "publication": "spi-implement",
+            "since": "2.1",
+            "kind": "interface",
+            "final": false,
+            "abstract": false,
+            "readonly": false,
+            "parent": null,
+            "interfaces": [],
+            "namedArguments": true,
+            "contracts": [],
+            "constants": [],
+            "properties": [],
+            "methods": [
+                {
+                    "name": "azGuardAbilities",
+                    "visibility": "public",
+                    "static": true,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [],
+                    "return": "AzGuard\\Filament\\ResourceAbilities",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                }
+            ]
+        },
+        {
             "name": "AzGuard\\Filament\\Contracts\\FilamentFormExtension",
             "publication": "spi-implement",
             "since": "1.0",
@@ -2693,6 +2722,74 @@
                     "final": false,
                     "parameters": [],
                     "return": "void",
+                    "returnsReference": false,
+                    "namedArguments": true,
+                    "contracts": []
+                }
+            ]
+        },
+        {
+            "name": "AzGuard\\Filament\\ResourceAbilities",
+            "publication": "api",
+            "since": "2.1",
+            "kind": "class",
+            "final": true,
+            "abstract": false,
+            "readonly": true,
+            "parent": null,
+            "interfaces": [],
+            "namedArguments": true,
+            "contracts": [],
+            "constants": [
+                {
+                    "name": "STANDARD",
+                    "visibility": "public",
+                    "final": false,
+                    "value": [
+                        "view_any",
+                        "view",
+                        "create",
+                        "update",
+                        "delete",
+                        "delete_any",
+                        "force_delete",
+                        "force_delete_any",
+                        "restore",
+                        "restore_any",
+                        "replicate",
+                        "reorder"
+                    ]
+                }
+            ],
+            "properties": [
+                {
+                    "name": "names",
+                    "visibility": "public",
+                    "type": "array",
+                    "readonly": true,
+                    "static": false,
+                    "contracts": [
+                        "@var list<string>"
+                    ]
+                }
+            ],
+            "methods": [
+                {
+                    "name": "__construct",
+                    "visibility": "public",
+                    "static": false,
+                    "abstract": false,
+                    "final": false,
+                    "parameters": [
+                        {
+                            "name": "names",
+                            "type": "string",
+                            "byRef": false,
+                            "variadic": true,
+                            "hasDefault": false
+                        }
+                    ],
+                    "return": null,
                     "returnsReference": false,
                     "namedArguments": true,
                     "contracts": []
